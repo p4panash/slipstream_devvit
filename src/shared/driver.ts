@@ -1,4 +1,12 @@
-import { BRAKE, CAR_LEN, LANES, S_PER_M, SLIDE_TOLERANCE, VMAX, accelAt } from './physics';
+import {
+  BRAKE,
+  CAR_LEN,
+  LANES,
+  S_PER_M,
+  SLIDE_TOLERANCE,
+  VMAX,
+  accelAt,
+} from './physics';
 import { occupies } from './recording';
 import type { InputKey } from './recording';
 import { makeRng } from './rng';
@@ -29,16 +37,25 @@ export type Skill = {
 
 export const CORNERS_PER_RACE = 9;
 
-export const constPlan = (lane: number): number[] => Array.from({ length: CORNERS_PER_RACE }, () => lane);
+export const constPlan = (lane: number): number[] =>
+  Array.from({ length: CORNERS_PER_RACE }, () => lane);
 
 /** A per-lap plan (one lane per corner of the lap) repeated for every lap. */
 export const lapPlan = (lanes: readonly number[]): number[] =>
-  Array.from({ length: CORNERS_PER_RACE }, (_, i) => lanes[i % lanes.length] ?? 1);
+  Array.from(
+    { length: CORNERS_PER_RACE },
+    (_, i) => lanes[i % lanes.length] ?? 1
+  );
 
 /** The inside lane of each corner of the lap. */
-export const insidePlan = (track: Track): number[] => lapPlan(corners(track).map((c) => (c.dir === 'R' ? LANES - 1 : 0)));
+export const insidePlan = (track: Track): number[] =>
+  lapPlan(corners(track).map((c) => (c.dir === 'R' ? LANES - 1 : 0)));
 
-export const makeDriver = (track: Track, skill: Skill, seed: string): Driver => {
+export const makeDriver = (
+  track: Track,
+  skill: Skill,
+  seed: string
+): Driver => {
   let cooldown = 0;
   let held = 0;
   /** Corner index we have already braked for (one press per corner, like a person). */
@@ -49,7 +66,10 @@ export const makeDriver = (track: Track, skill: Skill, seed: string): Driver => 
     const known = brakeNoise.get(ci);
     if (known !== undefined) return known;
     const rng = makeRng(`${seed}:corner:${ci}`);
-    const n = skill.noise === 0 ? 0 : Math.floor((rng.int(2001) - 1000) * skill.noise * S_PER_M / 1000);
+    const n =
+      skill.noise === 0
+        ? 0
+        : Math.floor(((rng.int(2001) - 1000) * skill.noise * S_PER_M) / 1000);
     brakeNoise.set(ci, n);
     return n;
   };
@@ -66,7 +86,10 @@ export const makeDriver = (track: Track, skill: Skill, seed: string): Driver => 
     const me = r.me;
     if (toward === me.lane) return;
     const dir = toward < me.lane ? -1 : 1;
-    if (alongside(r, me.lane + dir) >= 0 || hazardAhead(r, me.lane + dir) >= 0) {
+    if (
+      alongside(r, me.lane + dir) >= 0 ||
+      hazardAhead(r, me.lane + dir) >= 0
+    ) {
       cooldown = r.tick + 10;
       return;
     }
@@ -88,8 +111,14 @@ export const makeDriver = (track: Track, skill: Skill, seed: string): Driver => 
 
   const freeLane = (r: Race, prefer: number): number => {
     const me = r.me;
-    const opts = [me.lane - 1, me.lane + 1].filter((l) => l >= 0 && l < LANES && alongside(r, l) < 0);
-    opts.sort((a, b) => Math.abs(a - prefer) - Math.abs(b - prefer) || clearAhead(r, b) - clearAhead(r, a));
+    const opts = [me.lane - 1, me.lane + 1].filter(
+      (l) => l >= 0 && l < LANES && alongside(r, l) < 0
+    );
+    opts.sort(
+      (a, b) =>
+        Math.abs(a - prefer) - Math.abs(b - prefer) ||
+        clearAhead(r, b) - clearAhead(r, a)
+    );
     return opts[0] ?? -1;
   };
 
@@ -117,12 +146,20 @@ export const makeDriver = (track: Track, skill: Skill, seed: string): Driver => 
       if (me.brake) {
         if (arrive <= vt * vt || me.v <= vt) wantBrake = false;
       } else if (brakedFor !== nc.index) {
-        const need = Math.floor((me.v * me.v - vt * vt) / (2 * BRAKE)) + me.v * 2;
-        if (me.v > vt && arrive > vt * vt && dist <= need + skill.early * S_PER_M + noiseFor(nc.index)) {
+        const need =
+          Math.floor((me.v * me.v - vt * vt) / (2 * BRAKE)) + me.v * 2;
+        if (
+          me.v > vt &&
+          arrive > vt * vt &&
+          dist <= need + skill.early * S_PER_M + noiseFor(nc.index)
+        ) {
           wantBrake = true;
           brakedFor = nc.index;
         }
-      } else if (me.v * 100 > safeHere * SLIDE_TOLERANCE && dist < 25 * S_PER_M) {
+      } else if (
+        me.v * 100 > safeHere * SLIDE_TOLERANCE &&
+        dist < 25 * S_PER_M
+      ) {
         // About to arrive too hot after all (the throttle holds the safe speed, so only if above it): one more dab.
         wantBrake = true;
       }
@@ -146,7 +183,8 @@ export const makeDriver = (track: Track, skill: Skill, seed: string): Driver => 
       }
       // Traffic: held too long, or a full slingshot.
       const heldLong = skill.patience > 0 && held >= skill.patience;
-      const sling = skill.slingAt > 0 && me.draftOf >= 0 && me.meter >= skill.slingAt;
+      const sling =
+        skill.slingAt > 0 && me.draftOf >= 0 && me.meter >= skill.slingAt;
       const roomBeforeCorner = inCorner || dist > 45 * S_PER_M;
       if ((heldLong || sling) && (roomBeforeCorner || heldLong)) {
         const l = freeLane(r, inCorner ? me.lane : planned);
@@ -174,12 +212,48 @@ export type SkillTier = 'rookie' | 'club' | 'quick' | 'expert';
 export const tierSkill = (tier: SkillTier, plan: number[]): Skill => {
   switch (tier) {
     case 'rookie':
-      return { margin: 14, early: 10, noise: 8, plan, hazardSeeing: 25, patience: 0, slingAt: 0, decideM: 50 };
+      return {
+        margin: 14,
+        early: 10,
+        noise: 8,
+        plan,
+        hazardSeeing: 25,
+        patience: 0,
+        slingAt: 0,
+        decideM: 50,
+      };
     case 'club':
-      return { margin: 7, early: 4, noise: 5, plan, hazardSeeing: 55, patience: 90, slingAt: 0, decideM: 60 };
+      return {
+        margin: 7,
+        early: 4,
+        noise: 5,
+        plan,
+        hazardSeeing: 55,
+        patience: 90,
+        slingAt: 0,
+        decideM: 60,
+      };
     case 'quick':
-      return { margin: 3, early: 1, noise: 3, plan, hazardSeeing: 80, patience: 40, slingAt: 800, decideM: 70 };
+      return {
+        margin: 3,
+        early: 1,
+        noise: 3,
+        plan,
+        hazardSeeing: 80,
+        patience: 40,
+        slingAt: 800,
+        decideM: 70,
+      };
     case 'expert':
-      return { margin: 0, early: 0, noise: 0, plan, hazardSeeing: 100, patience: 15, slingAt: 600, decideM: 80 };
+      return {
+        margin: 0,
+        early: 0,
+        noise: 0,
+        plan,
+        hazardSeeing: 100,
+        patience: 15,
+        slingAt: 600,
+        decideM: 80,
+      };
   }
 };

@@ -1,7 +1,11 @@
 // Small synthesised WebAudio sounds: no files to load.
 let ctx: AudioContext | null = null;
 let muted = false;
-let engine: { osc: OscillatorNode; osc2: OscillatorNode; gain: GainNode } | null = null;
+let engine: {
+  osc: OscillatorNode;
+  osc2: OscillatorNode;
+  gain: GainNode;
+} | null = null;
 let wind: { gain: GainNode; filter: BiquadFilterNode } | null = null;
 
 export const setMuted = (m: boolean): void => {
@@ -28,7 +32,14 @@ export const unlock = (): void => {
   audio();
 };
 
-const tone = (freq: number, at: number, dur: number, gain: number, type: OscillatorType = 'sine', to?: number): void => {
+const tone = (
+  freq: number,
+  at: number,
+  dur: number,
+  gain: number,
+  type: OscillatorType = 'sine',
+  to?: number
+): void => {
   const a = audio();
   if (!a) return;
   const t = a.currentTime + at;
@@ -60,7 +71,15 @@ const noiseBuffer = (a: AudioContext): AudioBuffer => {
   return buf;
 };
 
-const noise = (at: number, dur: number, gain: number, type: BiquadFilterType, f0: number, f1: number, q = 1): void => {
+const noise = (
+  at: number,
+  dur: number,
+  gain: number,
+  type: BiquadFilterType,
+  f0: number,
+  f1: number,
+  q = 1
+): void => {
   const a = audio();
   if (!a) return;
   const t = a.currentTime + at;
@@ -107,18 +126,25 @@ export const sfx = {
   oil: (): void => noise(0, 0.4, 0.14, 'lowpass', 600, 180, 3),
   pass: (): void => tone(990, 0, 0.09, 0.05, 'sine', 1320),
   passed: (): void => tone(500, 0, 0.12, 0.04, 'sine', 360),
-  beep: (hi: boolean): void => tone(hi ? 880 : 440, 0, hi ? 0.4 : 0.18, 0.12, 'square'),
+  beep: (hi: boolean): void =>
+    tone(hi ? 880 : 440, 0, hi ? 0.4 : 0.18, 0.12, 'square'),
   lap: (): void => {
     tone(660, 0, 0.1, 0.06);
     tone(880, 0.1, 0.14, 0.06);
   },
   finish: (): void => {
-    [523, 659, 784, 1047].forEach((f, i) => tone(f, i * 0.09, 0.3, 0.08, 'triangle'));
+    [523, 659, 784, 1047].forEach((f, i) =>
+      tone(f, i * 0.09, 0.3, 0.08, 'triangle')
+    );
   },
 };
 
 /** Engine hum and draft wind follow the car each frame. */
-export const updateLoops = (speed01: number, drafting: boolean, on: boolean): void => {
+export const updateLoops = (
+  speed01: number,
+  drafting: boolean,
+  on: boolean
+): void => {
   const a = audio();
   if (!a || !on) {
     stopLoops();
@@ -159,7 +185,11 @@ export const updateLoops = (speed01: number, drafting: boolean, on: boolean): vo
   engine.osc.frequency.setTargetAtTime(55 + speed01 * 95, t, 0.05);
   engine.osc2.frequency.setTargetAtTime(27 + speed01 * 48, t, 0.05);
   engine.gain.gain.setTargetAtTime(0.018 + speed01 * 0.022, t, 0.08);
-  wind.gain.gain.setTargetAtTime(drafting ? 0.07 : 0.008 + speed01 * 0.01, t, 0.12);
+  wind.gain.gain.setTargetAtTime(
+    drafting ? 0.07 : 0.008 + speed01 * 0.01,
+    t,
+    0.12
+  );
   wind.filter.frequency.setTargetAtTime(drafting ? 1600 : 700, t, 0.15);
 };
 

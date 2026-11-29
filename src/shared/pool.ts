@@ -1,5 +1,11 @@
 import type { Skill, SkillTier } from './driver';
-import { constPlan, insidePlan, lapPlan, makeDriver, tierSkill } from './driver';
+import {
+  constPlan,
+  insidePlan,
+  lapPlan,
+  makeDriver,
+  tierSkill,
+} from './driver';
 import { LANES, S_PER_M, VMAX } from './physics';
 import type { Placed, Recording } from './recording';
 import { makeRng } from './rng';
@@ -11,15 +17,55 @@ export const FIELD_SIZE = 7;
 export const ROW_GAP = 7 * S_PER_M;
 
 const USERNAMES = [
-  'pebble', 'marrow', 'quillfox', 'tallowmoth', 'nightjar77', 'birchbark', 'emberwick', 'sleetcat',
-  'oatmilk_otto', 'frostfern', 'kettlebell_kai', 'lumen_ray', 'mossy_tern', 'drizzlebee', 'parsnip_pal',
-  'cinder_jo', 'woolhat', 'plum_static', 'tinsel_tom', 'gravelgrin', 'hearthmouse', 'slushpuppy',
-  'mapleknot', 'ravenrow', 'snowpea', 'coldbrew_cass', 'icicle_ivo', 'sprocket', 'juniper_jay',
-  'driftwood_dee', 'pinecone_pat', 'velvet_vole', 'mittens_mo', 'gingersnap', 'aurora_al', 'flintlock',
-  'puddle_jump', 'starling_sam', 'borealis_b', 'chestnut', 'wren_wheels', 'glacier_gus',
+  'pebble',
+  'marrow',
+  'quillfox',
+  'tallowmoth',
+  'nightjar77',
+  'birchbark',
+  'emberwick',
+  'sleetcat',
+  'oatmilk_otto',
+  'frostfern',
+  'kettlebell_kai',
+  'lumen_ray',
+  'mossy_tern',
+  'drizzlebee',
+  'parsnip_pal',
+  'cinder_jo',
+  'woolhat',
+  'plum_static',
+  'tinsel_tom',
+  'gravelgrin',
+  'hearthmouse',
+  'slushpuppy',
+  'mapleknot',
+  'ravenrow',
+  'snowpea',
+  'coldbrew_cass',
+  'icicle_ivo',
+  'sprocket',
+  'juniper_jay',
+  'driftwood_dee',
+  'pinecone_pat',
+  'velvet_vole',
+  'mittens_mo',
+  'gingersnap',
+  'aurora_al',
+  'flintlock',
+  'puddle_jump',
+  'starling_sam',
+  'borealis_b',
+  'chestnut',
+  'wren_wheels',
+  'glacier_gus',
 ];
 
-export type HouseSpec = { name: string; tier: SkillTier; line: 'expert' | 'inside' | 'middle' | 'outside' };
+export type HouseSpec = {
+  name: string;
+  tier: SkillTier;
+  line: 'expert' | 'inside' | 'middle' | 'outside';
+};
 /** House drivers: clearly labelled bots that fill the field when the pool is small. */
 export const HOUSE: HouseSpec[] = [
   { name: 'Pace car', tier: 'expert', line: 'expert' },
@@ -60,7 +106,8 @@ export const cachedExpertPlan = (track: Track): number[] => {
 export const soloTime = (track: Track, skill: Skill, seed: string): number =>
   runRace(track, [], makeDriver(track, skill, seed)).me.timeMs;
 
-const outsidePlan = (track: Track): number[] => insidePlan(track).map((l) => LANES - 1 - l);
+const outsidePlan = (track: Track): number[] =>
+  insidePlan(track).map((l) => LANES - 1 - l);
 
 export const linePlan = (track: Track, line: HouseSpec['line']): number[] => {
   switch (line) {
@@ -84,7 +131,9 @@ const startLaneOf = (skill: Skill): number => skill.plan[0] ?? 1;
  * offset / VMAX ticks, so at speed it is level with where its own clock says it should be.
  */
 export const placeField = (recs: Recording[]): Placed[] => {
-  const sorted = [...recs].sort((a, b) => a.timeMs - b.timeMs || a.id.localeCompare(b.id));
+  const sorted = [...recs].sort(
+    (a, b) => a.timeMs - b.timeMs || a.id.localeCompare(b.id)
+  );
   const rows = [0, 0, 0];
   return sorted.map((rec) => {
     const lane = Math.round((rec.x[0] ?? 100) / 100);
@@ -95,7 +144,11 @@ export const placeField = (recs: Recording[]): Placed[] => {
 };
 
 /** Pure time reference: no grid shift (used by the top-10 ghosts). */
-export const asGhost = (rec: Recording): Placed => ({ rec, offset: 0, delay: 0 });
+export const asGhost = (rec: Recording): Placed => ({
+  rec,
+  offset: 0,
+  delay: 0,
+});
 
 /** Runs closer together than this in time drive as one blob, so the field skips near-duplicates. */
 export const FIELD_SPACING_MS = 250;
@@ -104,32 +157,58 @@ export const FIELD_SPACING_MS = 250;
  * The 7 runs closest to `paceMs`, from the pool first, then house drivers.
  * Runs within FIELD_SPACING_MS of one already chosen are passed over while others are left.
  */
-export const chooseField = (pool: Recording[], house: Recording[], paceMs: number, exclude: string[] = []): Recording[] => {
+export const chooseField = (
+  pool: Recording[],
+  house: Recording[],
+  paceMs: number,
+  exclude: string[] = []
+): Recording[] => {
   const byPace = (a: Recording, b: Recording): number =>
-    Math.abs(a.timeMs - paceMs) - Math.abs(b.timeMs - paceMs) || a.id.localeCompare(b.id);
+    Math.abs(a.timeMs - paceMs) - Math.abs(b.timeMs - paceMs) ||
+    a.id.localeCompare(b.id);
   const cands = pool.filter((r) => !exclude.includes(r.id)).sort(byPace);
   const fromPool: Recording[] = [];
   for (const r of cands) {
     if (fromPool.length >= FIELD_SIZE) break;
-    if (fromPool.some((f) => Math.abs(f.timeMs - r.timeMs) < FIELD_SPACING_MS)) continue;
+    if (fromPool.some((f) => Math.abs(f.timeMs - r.timeMs) < FIELD_SPACING_MS))
+      continue;
     fromPool.push(r);
   }
   for (const r of cands) {
     if (fromPool.length >= FIELD_SIZE) break;
     if (!fromPool.includes(r)) fromPool.push(r);
   }
-  const fill = house.filter((r) => !exclude.includes(r.id)).sort(byPace).slice(0, FIELD_SIZE - fromPool.length);
+  const fill = house
+    .filter((r) => !exclude.includes(r.id))
+    .sort(byPace)
+    .slice(0, FIELD_SIZE - fromPool.length);
   return [...fromPool, ...fill];
 };
 
 export type Bot = { id: string; name: string; house: boolean; skill: Skill };
 
-export const raceBot = (track: Track, bot: Bot, field: Recording[], opts: RaceOpts = DEFAULT_OPTS): Race =>
-  runRace(track, placeField(field), makeDriver(track, bot.skill, bot.id), opts, startLaneOf(bot.skill));
+export const raceBot = (
+  track: Track,
+  bot: Bot,
+  field: Recording[],
+  opts: RaceOpts = DEFAULT_OPTS
+): Race =>
+  runRace(
+    track,
+    placeField(field),
+    makeDriver(track, bot.skill, bot.id),
+    opts,
+    startLaneOf(bot.skill)
+  );
 
 export const houseDrivers = (track: Track): Recording[] =>
   HOUSE.map((h, i) => {
-    const bot: Bot = { id: `house-${i}`, name: h.name, house: true, skill: tierSkill(h.tier, linePlan(track, h.line)) };
+    const bot: Bot = {
+      id: `house-${i}`,
+      name: h.name,
+      house: true,
+      skill: tierSkill(h.tier, linePlan(track, h.line)),
+    };
     return toRecording(raceBot(track, bot, []), bot.id, bot.name, true);
   });
 
@@ -140,9 +219,23 @@ export const poolBots = (track: Track, n: number): Bot[] => {
   const bots: Bot[] = [];
   for (let i = 0; i < n; i++) {
     const roll = rng.int(100);
-    const tier: SkillTier = roll < 20 ? 'rookie' : roll < 55 ? 'club' : roll < 85 ? 'quick' : 'expert';
+    const tier: SkillTier =
+      roll < 20
+        ? 'rookie'
+        : roll < 55
+          ? 'club'
+          : roll < 85
+            ? 'quick'
+            : 'expert';
     const lineRoll = rng.int(100);
-    const knows = tier === 'expert' ? 85 : tier === 'quick' ? 60 : tier === 'club' ? 35 : 10;
+    const knows =
+      tier === 'expert'
+        ? 85
+        : tier === 'quick'
+          ? 60
+          : tier === 'club'
+            ? 35
+            : 10;
     let plan: number[];
     if (lineRoll < knows) plan = cachedExpertPlan(track);
     else {
@@ -161,13 +254,22 @@ export const poolBots = (track: Track, n: number): Bot[] => {
   return bots;
 };
 
-export type Day = { track: Track; house: Recording[]; pool: Recording[]; bots: Bot[] };
+export type Day = {
+  track: Track;
+  house: Recording[];
+  pool: Recording[];
+  bots: Bot[];
+};
 
 /**
  * Simulate a day's pool in arrival order: each bot races the field chosen from the runs
  * already in the pool (house drivers fill the rest), and its run joins the pool.
  */
-export const simulateDay = (track: Track, n: number, opts: RaceOpts = DEFAULT_OPTS): Day => {
+export const simulateDay = (
+  track: Track,
+  n: number,
+  opts: RaceOpts = DEFAULT_OPTS
+): Day => {
   const house = houseDrivers(track);
   const bots = poolBots(track, n);
   const pool: Recording[] = [];
@@ -187,26 +289,54 @@ export const medianTime = (recs: Recording[]): number => {
 };
 
 export const topRuns = (recs: Recording[], n: number): Recording[] =>
-  [...recs].sort((a, b) => a.timeMs - b.timeMs || a.id.localeCompare(b.id)).slice(0, n);
+  [...recs]
+    .sort((a, b) => a.timeMs - b.timeMs || a.id.localeCompare(b.id))
+    .slice(0, n);
 
-export type CarDay = { raced: number; won: number; podiums: number; towedMs: number; heldMs: number; bestBeat: string };
+export type CarDay = {
+  raced: number;
+  won: number;
+  podiums: number;
+  towedMs: number;
+  heldMs: number;
+  bestBeat: string;
+};
 
 /**
  * Your car's day: your run joins the pool, and every bot of the day races again with a field
  * chosen by its pace. Count the races your car was in and how it did.
  */
-export const yourCarsDay = (day: Day, mine: Recording, opts: RaceOpts = DEFAULT_OPTS): CarDay => {
+export const yourCarsDay = (
+  day: Day,
+  mine: Recording,
+  opts: RaceOpts = DEFAULT_OPTS
+): CarDay => {
   const pool = [...day.pool, mine];
-  const out: CarDay = { raced: 0, won: 0, podiums: 0, towedMs: 0, heldMs: 0, bestBeat: '' };
+  const out: CarDay = {
+    raced: 0,
+    won: 0,
+    podiums: 0,
+    towedMs: 0,
+    heldMs: 0,
+    bestBeat: '',
+  };
   let bestBeatTime = Number.MAX_SAFE_INTEGER;
   for (const bot of day.bots) {
     const own = day.pool.find((r) => r.id === bot.id);
-    const field = chooseField(pool, day.house, own?.timeMs ?? medianTime(day.house), [bot.id]);
+    const field = chooseField(
+      pool,
+      day.house,
+      own?.timeMs ?? medianTime(day.house),
+      [bot.id]
+    );
     const idx = placeField(field).findIndex((p) => p.rec.id === mine.id);
     if (idx < 0) continue;
     const r = raceBot(day.track, bot, field, opts);
     out.raced++;
-    const times = [r.me.timeMs, ...field.filter((f) => f.id !== mine.id).map((f) => f.timeMs)].sort((a, b) => a - b);
+    const times = [
+      r.me.timeMs,
+      ...field.filter((f) => f.id !== mine.id).map((f) => f.timeMs),
+    ].sort((a, b) => a - b);
     const place = times.filter((t) => t < mine.timeMs).length;
     if (place === 0) out.won++;
     if (place < 3) out.podiums++;
@@ -221,5 +351,10 @@ export const yourCarsDay = (day: Day, mine: Recording, opts: RaceOpts = DEFAULT_
 };
 
 /** Your live race against a field. */
-export const raceDriver = (track: Track, field: Recording[], driver: Driver, startLane = 1, opts: RaceOpts = DEFAULT_OPTS): Race =>
-  runRace(track, placeField(field), driver, opts, startLane);
+export const raceDriver = (
+  track: Track,
+  field: Recording[],
+  driver: Driver,
+  startLane = 1,
+  opts: RaceOpts = DEFAULT_OPTS
+): Race => runRace(track, placeField(field), driver, opts, startLane);

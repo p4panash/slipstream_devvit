@@ -13,7 +13,15 @@ import {
   SLING_MIN,
   VMAX,
 } from './physics';
-import { FIELD_SIZE, FIELD_SPACING_MS, cachedExpertPlan, chooseField, houseDrivers, placeField, simulateDay } from './pool';
+import {
+  FIELD_SIZE,
+  FIELD_SPACING_MS,
+  cachedExpertPlan,
+  chooseField,
+  houseDrivers,
+  placeField,
+  simulateDay,
+} from './pool';
 import type { Placed, Recording } from './recording';
 import { playedFinishTick } from './recording';
 import type { Race } from './sim';
@@ -23,26 +31,64 @@ import { insideLane, makeCorner, makeTrack } from './track';
 
 /** A test track: a 300 m straight, then a right-hand hairpin, then 200 m. No hazards. */
 const testTrack = (): Track => {
-  const st: Straight = { kind: 'straight', start: 0, len: 300 * S_PER_M, name: 'the straight' };
+  const st: Straight = {
+    kind: 'straight',
+    start: 0,
+    len: 300 * S_PER_M,
+    name: 'the straight',
+  };
   const hp = makeCorner('hairpin', 'R', st.len, 'Test hairpin');
-  const st2: Straight = { kind: 'straight', start: st.len + hp.len, len: 200 * S_PER_M, name: 'out' };
+  const st2: Straight = {
+    kind: 'straight',
+    start: st.len + hp.len,
+    len: 200 * S_PER_M,
+    name: 'out',
+  };
   const lapLen = st2.start + st2.len;
-  return { seed: 'test', segments: [st, hp, st2], lapLen, raceLen: lapLen * 3, hazards: [] };
+  return {
+    seed: 'test',
+    segments: [st, hp, st2],
+    lapLen,
+    raceLen: lapLen * 3,
+    hazards: [],
+  };
 };
 
 /** A recording that sits in one lane at a constant speed (mm/s) from `start` (S units). */
-const steadyRun = (id: string, lane: number, v: number, start: number, ticks: number): Recording => {
+const steadyRun = (
+  id: string,
+  lane: number,
+  v: number,
+  start: number,
+  ticks: number
+): Recording => {
   const s: number[] = [];
   const x: number[] = [];
   for (let t = 0; t <= ticks; t += SAMPLE_EVERY) {
     s.push(start + v * t);
     x.push(lane * 100);
   }
-  return { id, name: id, house: false, seed: 'test', inputs: [], fx: [], s, x, finishTick: ticks + 10_000, timeMs: 99_999, field: [] };
+  return {
+    id,
+    name: id,
+    house: false,
+    seed: 'test',
+    inputs: [],
+    fx: [],
+    s,
+    x,
+    finishTick: ticks + 10_000,
+    timeMs: 99_999,
+    field: [],
+  };
 };
 const at = (rec: Recording): Placed => ({ rec, offset: 0, delay: 0 });
 
-const runTicks = (r: Race, n: number, keys: (t: number) => ('L' | 'R' | 'B' | 'b')[] = () => []): void => {
+const runTicks = (
+  r: Race,
+  n: number,
+  keys: (t: number) => ('L' | 'R' | 'B' | 'b')[] = () => []
+): void => {
   for (let i = 0; i < n; i++) step(r, keys(r.tick));
 };
 
@@ -50,7 +96,11 @@ describe('determinism', () => {
   test('the same seed and inputs give the same time, twice', () => {
     const track = makeTrack('dec-04');
     const plan = cachedExpertPlan(track);
-    const live = runRace(track, [], makeDriver(track, tierSkill('quick', plan), 'bot'));
+    const live = runRace(
+      track,
+      [],
+      makeDriver(track, tierSkill('quick', plan), 'bot')
+    );
     expect(live.me.finishTick).toBeGreaterThan(0);
     const a = replayInputs(makeTrack('dec-04'), [], live.inputs);
     const b = replayInputs(makeTrack('dec-04'), [], live.inputs);
@@ -68,7 +118,11 @@ describe('determinism', () => {
 
   test('every state value stays an integer', () => {
     const track = makeTrack('dec-06');
-    const r = runRace(track, [], makeDriver(track, tierSkill('club', constPlan(1)), 'int'));
+    const r = runRace(
+      track,
+      [],
+      makeDriver(track, tierSkill('club', constPlan(1)), 'int')
+    );
     expect(r.sS.every(Number.isInteger)).toBe(true);
     expect(r.sX.every(Number.isInteger)).toBe(true);
     expect(Number.isInteger(r.me.timeMs)).toBe(true);
@@ -114,8 +168,11 @@ describe('corners', () => {
     const r = createRace(testTrack(), [], undefined, lane);
     const cornerAt = 300 * S_PER_M;
     while (r.me.s < cornerAt + 5 * S_PER_M) {
-      const need = Math.floor((r.me.v * r.me.v - brakeTo * brakeTo) / (2 * BRAKE)) + r.me.v * 2;
-      const brake = r.me.v > brakeTo && r.me.s < cornerAt && cornerAt - r.me.s <= need;
+      const need =
+        Math.floor((r.me.v * r.me.v - brakeTo * brakeTo) / (2 * BRAKE)) +
+        r.me.v * 2;
+      const brake =
+        r.me.v > brakeTo && r.me.s < cornerAt && cornerAt - r.me.s <= need;
       step(r, brake && !r.me.brake ? ['B'] : !brake && r.me.brake ? ['b'] : []);
     }
     return r;
@@ -125,7 +182,9 @@ describe('corners', () => {
     const r = driveInto(2, hp.safe[2] ?? 0);
     expect(r.log.some((e) => e.k === 'slide')).toBe(false);
     expect(r.me.lane).toBe(2);
-    expect(r.me.v * 100).toBeLessThanOrEqual((hp.safe[2] ?? 0) * SLIDE_TOLERANCE);
+    expect(r.me.v * 100).toBeLessThanOrEqual(
+      (hp.safe[2] ?? 0) * SLIDE_TOLERANCE
+    );
   });
 
   test('entering the inside lane too fast slides one lane wide and costs speed', () => {
@@ -140,7 +199,8 @@ describe('corners', () => {
   test('a slide costs time over a clean entry', () => {
     const finish = (brakeTo: number): number => {
       const r = driveInto(2, brakeTo);
-      while (r.me.s < 300 * S_PER_M + hp.len + 100 * S_PER_M) step(r, r.me.brake ? ['b'] : []);
+      while (r.me.s < 300 * S_PER_M + hp.len + 100 * S_PER_M)
+        step(r, r.me.brake ? ['b'] : []);
       return r.tick;
     };
     expect(finish(VMAX)).toBeGreaterThan(finish(hp.safe[2] ?? 0));
@@ -253,7 +313,13 @@ describe('recordings', () => {
     const day = simulateDay(track, 10);
     const field = chooseField(day.pool, day.house, 62_000);
     const placed = placeField(field);
-    const live = runRace(track, placed, makeDriver(track, tierSkill('quick', cachedExpertPlan(track)), 'me'), undefined, 1);
+    const live = runRace(
+      track,
+      placed,
+      makeDriver(track, tierSkill('quick', cachedExpertPlan(track)), 'me'),
+      undefined,
+      1
+    );
     const rec = toRecording(live, 'me', 'me', false);
     const again = replayInputs(track, placeField(field), rec.inputs, 1);
     expect(again.me.timeMs).toBe(rec.timeMs);
@@ -286,8 +352,12 @@ describe('choosing the field', () => {
     const f = chooseField(pool, day.house, pace);
     expect(f).toHaveLength(FIELD_SIZE);
     expect(f.filter((r) => !r.house)).toHaveLength(3);
-    const chosenHouse = f.filter((r) => r.house).map((r) => Math.abs(r.timeMs - pace));
-    const leftOut = day.house.filter((h) => !f.includes(h)).map((r) => Math.abs(r.timeMs - pace));
+    const chosenHouse = f
+      .filter((r) => r.house)
+      .map((r) => Math.abs(r.timeMs - pace));
+    const leftOut = day.house
+      .filter((h) => !f.includes(h))
+      .map((r) => Math.abs(r.timeMs - pace));
     expect(Math.max(...chosenHouse)).toBeLessThanOrEqual(Math.min(...leftOut));
   });
 
@@ -299,22 +369,34 @@ describe('choosing the field', () => {
     // Every run left out is either further from the pace than the furthest chosen, or a near-duplicate.
     const worst = Math.max(...f.map((r) => Math.abs(r.timeMs - pace)));
     for (const r of day.pool.filter((x) => !f.includes(x))) {
-      const dupe = f.some((c) => Math.abs(c.timeMs - r.timeMs) < FIELD_SPACING_MS);
+      const dupe = f.some(
+        (c) => Math.abs(c.timeMs - r.timeMs) < FIELD_SPACING_MS
+      );
       expect(dupe || Math.abs(r.timeMs - pace) >= worst).toBe(true);
     }
     const times = f.map((r) => r.timeMs).sort((a, b) => a - b);
-    for (let i = 1; i < times.length; i++) expect((times[i] ?? 0) - (times[i - 1] ?? 0)).toBeGreaterThanOrEqual(FIELD_SPACING_MS);
+    for (let i = 1; i < times.length; i++)
+      expect((times[i] ?? 0) - (times[i - 1] ?? 0)).toBeGreaterThanOrEqual(
+        FIELD_SPACING_MS
+      );
   });
 
   test('the grid puts the slowest at the front and holds each car back by its head start', () => {
     const placed = placeField(chooseField(day.pool, day.house, 63_500));
     const front = [...placed].sort((a, b) => b.offset - a.offset);
     expect(placed.every((p) => p.offset > 0)).toBe(true);
-    expect(placed.every((p) => p.delay === Math.floor(p.offset / VMAX))).toBe(true);
+    expect(placed.every((p) => p.delay === Math.floor(p.offset / VMAX))).toBe(
+      true
+    );
     // In each start lane the slower run starts further up.
     for (const lane of [0, 1, 2]) {
-      const col = front.filter((p) => Math.round((p.rec.x[0] ?? 0) / 100) === lane);
-      for (let i = 1; i < col.length; i++) expect(col[i - 1]?.rec.timeMs ?? 0).toBeGreaterThanOrEqual(col[i]?.rec.timeMs ?? 0);
+      const col = front.filter(
+        (p) => Math.round((p.rec.x[0] ?? 0) / 100) === lane
+      );
+      for (let i = 1; i < col.length; i++)
+        expect(col[i - 1]?.rec.timeMs ?? 0).toBeGreaterThanOrEqual(
+          col[i]?.rec.timeMs ?? 0
+        );
     }
   });
 });

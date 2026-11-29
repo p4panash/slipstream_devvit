@@ -2,13 +2,28 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { makeDriver, tierSkill } from '../shared/driver';
 import { LAPS, S_PER_M } from '../shared/physics';
 import type { CarDay, Day } from '../shared/pool';
-import { asGhost, cachedExpertPlan, chooseField, medianTime, placeField, simulateDay, topRuns, yourCarsDay } from '../shared/pool';
+import {
+  asGhost,
+  cachedExpertPlan,
+  chooseField,
+  medianTime,
+  placeField,
+  simulateDay,
+  topRuns,
+  yourCarsDay,
+} from '../shared/pool';
 import type { InputKey, Placed, Recording } from '../shared/recording';
 import { formatGap, formatTime } from '../shared/recording';
 import type { Driver, Race } from '../shared/sim';
-import { createRace, finishPlace, runRace, step, toRecording } from '../shared/sim';
+import {
+  createRace,
+  finishPlace,
+  runRace,
+  step,
+  toRecording,
+} from '../shared/sim';
 import { displayName, raceStory } from '../shared/story';
-import { corners, makeTrack } from '../shared/track';
+import { corners, makeTrack, nextCorner } from '../shared/track';
 import { buildGeo, buildScenery } from './geometry';
 import type { Scene } from './render';
 import { readPalette } from './render';
@@ -38,9 +53,19 @@ type Result = {
   carDay: CarDay | null;
 };
 
-type Phase = { k: 'grid' } | { k: 'count'; n: number } | { k: 'race' } | { k: 'results'; result: Result } | { k: 'champions' };
+type Phase =
+  | { k: 'grid' }
+  | { k: 'count'; n: number }
+  | { k: 'race' }
+  | { k: 'results'; result: Result }
+  | { k: 'champions' };
 
-const autopilot = (day: Day): Driver => makeDriver(day.track, tierSkill('quick', cachedExpertPlan(day.track)), 'you-autopilot');
+const autopilot = (day: Day): Driver =>
+  makeDriver(
+    day.track,
+    tierSkill('quick', cachedExpertPlan(day.track)),
+    'you-autopilot'
+  );
 
 /** For quick looks: the first tick of the autopilot race where a moment happens. */
 const findMoment = (day: Day, field: Placed[], moment: string): number => {
@@ -49,10 +74,20 @@ const findMoment = (day: Day, field: Placed[], moment: string): number => {
   let since = -1;
   while (r.me.finishTick < 0 && r.tick < 60 * 120) {
     step(r, drive(r));
-    const seg = day.track.segments.find((g) => g.kind === 'corner' && Math.abs(((r.me.s % day.track.lapLen) - g.start) / S_PER_M) < 25);
+    const lp = r.me.s % day.track.lapLen;
+    const seg = day.track.segments.find(
+      (g) =>
+        g.kind === 'corner' &&
+        g.type !== 'gentle' &&
+        lp > g.start - 30 * S_PER_M &&
+        lp < g.start + g.len
+    );
     const ok =
       moment === 'draft'
-        ? r.me.draftOf >= 0 && r.me.meter > 500 && r.tick > 240
+        ? r.me.draftOf >= 0 &&
+          r.me.meter > 500 &&
+          r.tick > 900 &&
+          nextCorner(day.track, r.me.s).at - r.me.s > 60 * S_PER_M
         : moment === 'block'
           ? r.me.blockedBy >= 0 && seg !== undefined
           : moment === 'slide'
@@ -81,28 +116,52 @@ export const App = () => {
   const track = day.track;
   const scene = useMemo((): Scene => {
     const geo = buildGeo(track);
-    return { track, geo, trees: buildScenery(track, geo), pal: readPalette(document.documentElement), dark: theme === 'dark' };
+    return {
+      track,
+      geo,
+      trees: buildScenery(track, geo),
+      pal: readPalette(document.documentElement),
+      dark: theme === 'dark',
+    };
   }, [track, theme]);
 
   const pool = useMemo(() => [...day.pool, ...mine], [day, mine]);
   const myBest = mine.length ? Math.min(...mine.map((r) => r.timeMs)) : null;
   const pace = myBest ?? medianTime(day.pool.length ? day.pool : day.house);
-  const field = useMemo(() => chooseField(day.pool, day.house, pace), [day, pace]);
+  const field = useMemo(
+    () => chooseField(day.pool, day.house, pace),
+    [day, pace]
+  );
   const placed = useMemo(() => placeField(field), [field]);
   const ghosts = useMemo(() => topRuns(pool, 10).map(asGhost), [pool]);
 
   const finish = useCallback(
     (r: Race): void => {
       const rec = toRecording(r, `me-${mine.length + 1}`, 'you', false);
-      const all = [...field.map((f) => ({ rec: f, ms: f.timeMs, me: false })), { rec: null, ms: rec.timeMs, me: true }].sort((a, b) => a.ms - b.ms);
+      const all = [
+        ...field.map((f) => ({ rec: f, ms: f.timeMs, me: false })),
+        { rec: null, ms: rec.timeMs, me: true },
+      ].sort((a, b) => a.ms - b.ms);
       const best = topRuns([...pool, rec], 1)[0] ?? null;
-      const result: Result = { race: r, rec, place: finishPlace(r), standings: all, story: raceStory(r), dayBest: best, carDay: null };
+      const result: Result = {
+        race: r,
+        rec,
+        place: finishPlace(r),
+        standings: all,
+        story: raceStory(r),
+        dayBest: best,
+        carDay: null,
+      };
       setMine((m) => [...m, rec]);
       setPhase({ k: 'results', result });
       // Your car's day: race it in everyone else's field (a few hundred ms).
       window.setTimeout(() => {
         const cd = yourCarsDay(day, rec);
-        setPhase((p) => (p.k === 'results' && p.result.rec === rec ? { k: 'results', result: { ...p.result, carDay: cd } } : p));
+        setPhase((p) =>
+          p.k === 'results' && p.result.rec === rec
+            ? { k: 'results', result: { ...p.result, carDay: cd } }
+            : p
+        );
       }, 60);
     },
     [day, field, mine.length, pool]
@@ -124,13 +183,15 @@ export const App = () => {
     if (VIEW === 'results' || VIEW === 'champions') {
       const r = runRace(track, placed, autopilot(day), undefined, 1);
       finish(r);
-      if (VIEW === 'champions') window.setTimeout(() => setPhase({ k: 'champions' }), 80);
+      if (VIEW === 'champions')
+        window.setTimeout(() => setPhase({ k: 'champions' }), 80);
       return;
     }
     if (AT || MOMENT) {
       const tick = MOMENT ? findMoment(day, placed, MOMENT) : Number(AT);
       const drive = autopilot(day);
-      while (race.tick < tick && race.me.finishTick < 0) step(race, drive(race));
+      while (race.tick < tick && race.me.finishTick < 0)
+        step(race, drive(race));
       setFrozen(true);
       setPhase({ k: 'race' });
     }
@@ -149,7 +210,13 @@ export const App = () => {
   useEffect(() => {
     if (phase.k !== 'count') return;
     sfx.beep(phase.n === 0);
-    const id = window.setTimeout(() => setPhase(phase.n === 0 ? { k: 'race' } : { k: 'count', n: phase.n - 1 }), phase.n === 0 ? 350 : 650);
+    const id = window.setTimeout(
+      () =>
+        setPhase(
+          phase.n === 0 ? { k: 'race' } : { k: 'count', n: phase.n - 1 }
+        ),
+      phase.n === 0 ? 350 : 650
+    );
     return () => window.clearTimeout(id);
   }, [phase]);
 
@@ -178,15 +245,36 @@ export const App = () => {
           ghosts={ghosts}
           ghostsOn={ghostsOn}
           onPreStart={preStart}
-          mode={{ k: 'live', race, started, frozen, driver: AUTO ? autopilot(day) : null, onFinish: phase.k === 'race' ? finish : () => {} }}
+          mode={{
+            k: 'live',
+            // While the results are up, keep showing the race just run (the next one is already matched).
+            race: phase.k === 'results' ? phase.result.race : race,
+            started,
+            frozen,
+            driver: AUTO ? autopilot(day) : null,
+            onFinish: phase.k === 'race' ? finish : () => {},
+          }}
         />
       ) : (
-        <Stage key="champions" scene={scene} theme={theme} ghosts={[]} ghostsOn={false} mode={{ k: 'champions', field: champField, onDone: () => {} }} />
+        <Stage
+          key="champions"
+          scene={scene}
+          theme={theme}
+          ghosts={[]}
+          ghostsOn={false}
+          mode={{ k: 'champions', field: champField, onDone: () => {} }}
+        />
       )}
 
       <div className="toolbar">
         {live && (
-          <button type="button" className="chip" data-on={ghostsOn ? 1 : 0} onClick={() => setGhostsOn((g) => !g)} aria-pressed={ghostsOn}>
+          <button
+            type="button"
+            className="chip"
+            data-on={ghostsOn ? 1 : 0}
+            onClick={() => setGhostsOn((g) => !g)}
+            aria-pressed={ghostsOn}
+          >
             Top 10 {ghostsOn ? 'on' : 'off'}
           </button>
         )}
@@ -201,7 +289,12 @@ export const App = () => {
         >
           {sound ? '♪' : '×'}
         </button>
-        <button type="button" className="chip icon" aria-label="Switch colours" onClick={() => setTheme((t) => (t === 'dark' ? 'light' : 'dark'))}>
+        <button
+          type="button"
+          className="chip icon"
+          aria-label="Switch colours"
+          onClick={() => setTheme((t) => (t === 'dark' ? 'light' : 'dark'))}
+        >
           ◐
         </button>
       </div>
@@ -210,10 +303,14 @@ export const App = () => {
         <div className="card start">
           <h1>Slipstream</h1>
           <p className="lede">
-            Today · {LAPS} laps · {corners(track).map((c) => c.name).join(', ')}
+            Today · {LAPS} laps ·{' '}
+            {corners(track)
+              .map((c) => c.name)
+              .join(', ')}
           </p>
           <p>
-            The 7 cars ahead drove earlier today. <b>They're solid</b>: they hold you up, and you can ride their slipstream.
+            The 7 cars ahead drove earlier today. <b>They're solid</b>: they
+            hold you up, and you can ride their slipstream.
           </p>
           <p className="how">
             <span>Swipe ← → to change lane</span>
@@ -223,11 +320,16 @@ export const App = () => {
             <button type="button" className="go" onClick={begin}>
               Start
             </button>
-            <span className="small">Swipe now to pick your start lane: {['left', 'middle', 'right'][startLane]}</span>
+            <span className="small">
+              Swipe now to pick your start lane:{' '}
+              {['left', 'middle', 'right'][startLane]}
+            </span>
           </div>
         </div>
       )}
-      {phase.k === 'count' && <div className="count">{phase.n === 0 ? 'Go' : phase.n}</div>}
+      {phase.k === 'count' && (
+        <div className="count">{phase.n === 0 ? 'Go' : phase.n}</div>
+      )}
       {phase.k === 'results' && (
         <Results
           result={phase.result}
@@ -245,12 +347,24 @@ export const App = () => {
           </button>
         </div>
       )}
-      {phase.k === 'champions' && !hasRuns && <div className="card">No runs yet today.</div>}
+      {phase.k === 'champions' && !hasRuns && (
+        <div className="card">No runs yet today.</div>
+      )}
     </div>
   );
 };
 
-const Results = ({ result, onAgain, onChampions, poolSize }: { result: Result; onAgain: () => void; onChampions: () => void; poolSize: number }) => {
+const Results = ({
+  result,
+  onAgain,
+  onChampions,
+  poolSize,
+}: {
+  result: Result;
+  onAgain: () => void;
+  onChampions: () => void;
+  poolSize: number;
+}) => {
   const { rec, place, standings, story, dayBest, carDay } = result;
   const n = standings.length;
   const best = dayBest && dayBest.id !== rec.id ? dayBest : null;
@@ -266,11 +380,13 @@ const Results = ({ result, onAgain, onChampions, poolSize }: { result: Result; o
         <div className="res-time">
           <b>{formatTime(rec.timeMs)}</b>
           <span>
-            {best
-              ? `${formatGap(rec.timeMs - best.timeMs)} to #1 today (${displayName(best.name, best.house)})`
-              : poolSize === 0
-                ? 'First run of the day: yours is the time to beat'
-                : 'Fastest run of the day!'}
+            {best && best.id.startsWith('me-')
+              ? `${formatGap(rec.timeMs - best.timeMs)} to your best today`
+              : best
+                ? `${formatGap(rec.timeMs - best.timeMs)} to #1 today (${displayName(best.name, best.house)})`
+                : poolSize === 0
+                  ? 'First run of the day: yours is the time to beat'
+                  : 'Fastest run of the day!'}
           </span>
         </div>
       </div>
@@ -284,8 +400,14 @@ const Results = ({ result, onAgain, onChampions, poolSize }: { result: Result; o
       <ol className="standings">
         {standings.map((s) => (
           <li key={s.rec?.id ?? 'me'} data-me={s.me ? 1 : 0}>
-            <i style={{ background: s.me ? 'var(--c-me)' : colourFor(s.rec?.name ?? '') }} />
-            <span>{s.me ? 'You' : s.rec ? displayName(s.rec.name, s.rec.house) : ''}</span>
+            <i
+              style={{
+                background: s.me ? 'var(--c-me)' : colourFor(s.rec?.name ?? ''),
+              }}
+            />
+            <span>
+              {s.me ? 'You' : s.rec ? displayName(s.rec.name, s.rec.house) : ''}
+            </span>
             {s.rec?.house && <em className="bot">bot</em>}
             <time>{formatTime(s.ms)}</time>
           </li>
@@ -296,15 +418,25 @@ const Results = ({ result, onAgain, onChampions, poolSize }: { result: Result; o
         {carDay === null ? (
           <span>Racing your car in everyone else's field…</span>
         ) : poolSize === 0 || carDay.raced === 0 ? (
-          <span>No one has raced your car yet. It will be in the next drivers' fields at your pace.</span>
+          <span>
+            No one has raced your car yet. It will be in the next drivers'
+            fields at your pace.
+          </span>
         ) : (
           <span>
-            Your car raced {carDay.raced} time{carDay.raced === 1 ? '' : 's'}: won {carDay.won}, podium {carDay.podiums}, towed others for{' '}
-            {(carDay.towedMs / 1000).toFixed(1)} s and held them up for {(carDay.heldMs / 1000).toFixed(1)} s.
-            {carDay.bestBeat ? ` It beat ${displayName(carDay.bestBeat, false)}.` : ''}
+            Your car raced {carDay.raced} time{carDay.raced === 1 ? '' : 's'}:
+            won {carDay.won}, podium {carDay.podiums}, towed others for{' '}
+            {(carDay.towedMs / 1000).toFixed(1)} s and held them up for{' '}
+            {(carDay.heldMs / 1000).toFixed(1)} s.
+            {carDay.bestBeat
+              ? ` It beat ${displayName(carDay.bestBeat, false)}.`
+              : ''}
           </span>
         )}
-        <small>Simulated: the day's other drivers raced again with your run in their field.</small>
+        <small>
+          Simulated: the day's other drivers raced again with your run in their
+          field.
+        </small>
       </div>
       <div className="row">
         <button type="button" className="go" onClick={onAgain}>
@@ -314,7 +446,9 @@ const Results = ({ result, onAgain, onChampions, poolSize }: { result: Result; o
           Race of Champions
         </button>
       </div>
-      <small className="inputs">{rec.inputs.filter((i) => i.k !== 'b').length} inputs</small>
+      <small className="inputs">
+        {rec.inputs.filter((i) => i.k !== 'b').length} inputs
+      </small>
     </div>
   );
 };

@@ -45,7 +45,8 @@ export type Palette = Record<
 
 export const readPalette = (el: HTMLElement): Palette => {
   const cs = getComputedStyle(el);
-  const v = (name: string): string => cs.getPropertyValue(`--c-${name}`).trim() || '#f0f';
+  const v = (name: string): string =>
+    cs.getPropertyValue(`--c-${name}`).trim() || '#f0f';
   return {
     snow: v('snow'),
     snowShade: v('snow-shade'),
@@ -111,7 +112,13 @@ export type DrawCar = {
   phase: boolean;
 };
 
-export type DrawGhost = { key: string; s: number; x: number; rank: number; label: string };
+export type DrawGhost = {
+  key: string;
+  s: number;
+  x: number;
+  rank: number;
+  label: string;
+};
 
 export type Skid = { m: number; lat: number; age: number };
 
@@ -124,7 +131,13 @@ export type Frame = {
   showTags: boolean;
 };
 
-export type Scene = { track: Track; geo: Geo; trees: Tree[]; pal: Palette; dark: boolean };
+export type Scene = {
+  track: Track;
+  geo: Geo;
+  trees: Tree[];
+  pal: Palette;
+  dark: boolean;
+};
 
 type Cam = { h: number; init: boolean };
 export const makeCam = (): Cam => ({ h: 0, init: false });
@@ -139,9 +152,17 @@ const CONE_V: [number, number][] = [
 ];
 const LOOK_AHEAD_M = 140;
 
-export const pxPerM = (w: number, h: number): number => Math.max(6.5, Math.min(9, Math.min(w / 46, h / 66)));
+export const pxPerM = (w: number, h: number): number =>
+  Math.max(6.5, Math.min(9, Math.min(w / 46, h / 66)));
 
-export const render = (ctx: CanvasRenderingContext2D, w: number, h: number, scene: Scene, f: Frame, cam: Cam): void => {
+export const render = (
+  ctx: CanvasRenderingContext2D,
+  w: number,
+  h: number,
+  scene: Scene,
+  f: Frame,
+  cam: Cam
+): void => {
   const { geo, pal } = scene;
   const camM = f.camS / S_PER_M;
   const c = pointAt(geo, camM);
@@ -174,7 +195,8 @@ export const render = (ctx: CanvasRenderingContext2D, w: number, h: number, scen
   for (const s of f.skids) drawSkid(ctx, scene, s);
 
   // Wind lines first (under the cars).
-  for (const car of f.cars) if (car.wind && !car.done) drawWind(ctx, scene, car, f.time);
+  for (const car of f.cars)
+    if (car.wind && !car.done) drawWind(ctx, scene, car, f.time);
   // Shadows, then cars, so shadows never sit on top of a neighbour.
   for (const car of f.cars) drawShadow(ctx, scene, car);
   for (const car of f.cars) if (!car.me) drawCar(ctx, scene, car, f.time);
@@ -194,15 +216,36 @@ export const render = (ctx: CanvasRenderingContext2D, w: number, h: number, scen
       const p = pointAt(geo, m, lat);
       const dx = p.x - c.x;
       const dy = p.y - c.y;
-      return { x: w / 2 + (dx * cs - dy * sn) * k, y: h * 0.72 + (dx * sn + dy * cs) * k };
+      return {
+        x: w / 2 + (dx * cs - dy * sn) * k,
+        y: h * 0.72 + (dx * sn + dy * cs) * k,
+      };
     };
     const placed: { x0: number; x1: number; y0: number; y1: number }[] = [];
-    const tryTag = (x: number, y: number, text: string, ghost: boolean, bot: boolean, alert: boolean): void => {
+    const tryTag = (
+      x: number,
+      y: number,
+      text: string,
+      ghost: boolean,
+      bot: boolean,
+      alert: boolean
+    ): void => {
       if (y < 70 || y > h - 60) return;
       ctx.font = `${ghost ? 500 : 650} ${ghost ? 10 : 11}px system-ui, sans-serif`;
       const tw = ctx.measureText(bot ? `${text}  BOT` : text).width + 10;
-      const box = { x0: x - tw / 2 - 2, x1: x + tw / 2 + 2, y0: y - 9, y1: y + 9 };
-      if (placed.some((b) => b.x0 < box.x1 && box.x0 < b.x1 && b.y0 < box.y1 && box.y0 < b.y1)) return;
+      const box = {
+        x0: x - tw / 2 - 2,
+        x1: x + tw / 2 + 2,
+        y0: y - 9,
+        y1: y + 9,
+      };
+      if (
+        placed.some(
+          (b) =>
+            b.x0 < box.x1 && box.x0 < b.x1 && b.y0 < box.y1 && box.y0 < b.y1
+        )
+      )
+        return;
       placed.push(box);
       drawTag(ctx, x, y, text, pal, ghost, bot, alert);
     };
@@ -210,10 +253,22 @@ export const render = (ctx: CanvasRenderingContext2D, w: number, h: number, scen
     const meS = meCar ? meCar.s : f.camS;
     const solid = f.cars
       .filter((x) => !x.me && !x.done)
-      .sort((a, b) => Number(b.holding || b.refused || b.drafted) - Number(a.holding || a.refused || a.drafted) || Math.abs(a.s - meS) - Math.abs(b.s - meS));
+      .sort(
+        (a, b) =>
+          Number(b.holding || b.refused || b.drafted) -
+            Number(a.holding || a.refused || a.drafted) ||
+          Math.abs(a.s - meS) - Math.abs(b.s - meS)
+      );
     for (const car of solid) {
       const p = toScreen(car.s / S_PER_M, latOf(car.x));
-      tryTag(p.x, p.y - 2.9 * k, car.label, false, car.bot, car.holding || car.refused);
+      tryTag(
+        p.x,
+        p.y - 2.9 * k,
+        car.label,
+        false,
+        car.bot,
+        car.holding || car.refused
+      );
     }
     for (const g of f.ghosts) {
       if (g.rank > 3) continue;
@@ -223,7 +278,14 @@ export const render = (ctx: CanvasRenderingContext2D, w: number, h: number, scen
   }
 };
 
-const strokeAlong = (ctx: CanvasRenderingContext2D, g: Geo, m0: number, m1: number, lat: number, stepM = 1): void => {
+const strokeAlong = (
+  ctx: CanvasRenderingContext2D,
+  g: Geo,
+  m0: number,
+  m1: number,
+  lat: number,
+  stepM = 1
+): void => {
   ctx.beginPath();
   const start = Math.floor(m0 / stepM) * stepM;
   for (let m = start; m <= m1; m += stepM) {
@@ -234,7 +296,13 @@ const strokeAlong = (ctx: CanvasRenderingContext2D, g: Geo, m0: number, m1: numb
   ctx.stroke();
 };
 
-const drawRoad = (ctx: CanvasRenderingContext2D, scene: Scene, m0: number, m1: number, k: number): void => {
+const drawRoad = (
+  ctx: CanvasRenderingContext2D,
+  scene: Scene,
+  m0: number,
+  m1: number,
+  k: number
+): void => {
   const { geo, pal, track } = scene;
   ctx.lineCap = 'butt';
   ctx.lineJoin = 'round';
@@ -264,7 +332,11 @@ const drawRoad = (ctx: CanvasRenderingContext2D, scene: Scene, m0: number, m1: n
   ctx.setLineDash([]);
   // Kerbs on corners.
   const lapM = geo.lapM;
-  for (let lap = Math.max(0, Math.floor(m0 / lapM)); lap <= Math.floor(m1 / lapM); lap++) {
+  for (
+    let lap = Math.max(0, Math.floor(m0 / lapM));
+    lap <= Math.floor(m1 / lapM);
+    lap++
+  ) {
     for (const seg of track.segments) {
       if (seg.kind !== 'corner') continue;
       const a = lap * lapM + seg.start / S_PER_M;
@@ -274,10 +346,24 @@ const drawRoad = (ctx: CanvasRenderingContext2D, scene: Scene, m0: number, m1: n
         ctx.lineWidth = 0.6;
         ctx.setLineDash([1.2, 1.2]);
         ctx.strokeStyle = pal.kerbA;
-        strokeAlong(ctx, geo, Math.max(a, m0), Math.min(b, m1), side * (ROAD_HALF_M + 0.3), 0.5);
+        strokeAlong(
+          ctx,
+          geo,
+          Math.max(a, m0),
+          Math.min(b, m1),
+          side * (ROAD_HALF_M + 0.3),
+          0.5
+        );
         ctx.lineDashOffset = 1.2;
         ctx.strokeStyle = pal.kerbB;
-        strokeAlong(ctx, geo, Math.max(a, m0), Math.min(b, m1), side * (ROAD_HALF_M + 0.3), 0.5);
+        strokeAlong(
+          ctx,
+          geo,
+          Math.max(a, m0),
+          Math.min(b, m1),
+          side * (ROAD_HALF_M + 0.3),
+          0.5
+        );
         ctx.lineDashOffset = 0;
         ctx.setLineDash([]);
       }
@@ -303,11 +389,21 @@ const drawRoad = (ctx: CanvasRenderingContext2D, scene: Scene, m0: number, m1: n
 };
 
 /** Each lane's safe speed painted on the road before the corner, and chevrons at the turn-in. */
-const drawPaint = (ctx: CanvasRenderingContext2D, scene: Scene, m0: number, m1: number, f: Frame): void => {
+const drawPaint = (
+  ctx: CanvasRenderingContext2D,
+  scene: Scene,
+  m0: number,
+  m1: number,
+  f: Frame
+): void => {
   const { geo, pal, track } = scene;
   const lapM = geo.lapM;
   void f;
-  for (let lap = Math.max(0, Math.floor(m0 / lapM)); lap <= Math.floor(m1 / lapM) + 1; lap++) {
+  for (
+    let lap = Math.max(0, Math.floor(m0 / lapM));
+    lap <= Math.floor(m1 / lapM) + 1;
+    lap++
+  ) {
     for (const seg of track.segments) {
       if (seg.kind !== 'corner') continue;
       const entry = lap * lapM + seg.start / S_PER_M;
@@ -355,7 +451,12 @@ const drawPaint = (ctx: CanvasRenderingContext2D, scene: Scene, m0: number, m1: 
   }
 };
 
-const drawHazards = (ctx: CanvasRenderingContext2D, scene: Scene, m0: number, m1: number): void => {
+const drawHazards = (
+  ctx: CanvasRenderingContext2D,
+  scene: Scene,
+  m0: number,
+  m1: number
+): void => {
   const { geo, pal, track } = scene;
   const lapM = geo.lapM;
   for (let lap = 0; lap < 3; lap++) {
@@ -417,7 +518,11 @@ const drawHazards = (ctx: CanvasRenderingContext2D, scene: Scene, m0: number, m1
   }
 };
 
-const drawSkid = (ctx: CanvasRenderingContext2D, scene: Scene, s: Skid): void => {
+const drawSkid = (
+  ctx: CanvasRenderingContext2D,
+  scene: Scene,
+  s: Skid
+): void => {
   const p = pointAt(scene.geo, s.m, s.lat);
   ctx.save();
   ctx.globalAlpha = Math.max(0, 0.55 - s.age * 0.05);
@@ -429,14 +534,22 @@ const drawSkid = (ctx: CanvasRenderingContext2D, scene: Scene, s: Skid): void =>
   ctx.restore();
 };
 
-const carPose = (scene: Scene, car: { s: number; x: number; dx?: number }): { x: number; y: number; h: number; lean: number } => {
+const carPose = (
+  scene: Scene,
+  car: { s: number; x: number; dx?: number }
+): { x: number; y: number; h: number; lean: number } => {
   const m = car.s / S_PER_M - CAR_LEN / S_PER_M / 2;
   const p = pointAt(scene.geo, m, latOf(car.x));
   const lean = Math.max(-0.32, Math.min(0.32, (car.dx ?? 0) * 0.055));
   return { x: p.x, y: p.y, h: p.h, lean };
 };
 
-const drawWind = (ctx: CanvasRenderingContext2D, scene: Scene, car: DrawCar, t: number): void => {
+const drawWind = (
+  ctx: CanvasRenderingContext2D,
+  scene: Scene,
+  car: DrawCar,
+  t: number
+): void => {
   const { geo, pal } = scene;
   const rearM = car.s / S_PER_M - CAR_LEN / S_PER_M;
   const zone = DRAFT_RANGE / S_PER_M;
@@ -444,13 +557,20 @@ const drawWind = (ctx: CanvasRenderingContext2D, scene: Scene, car: DrawCar, t: 
   ctx.save();
   ctx.lineCap = 'round';
   const hot = car.drafted;
+  if (hot) {
+    // The draft zone itself, lit up while you are in it.
+    ctx.strokeStyle = pal.windHot;
+    ctx.globalAlpha = 0.16;
+    ctx.lineWidth = 2.4;
+    strokeAlong(ctx, geo, rearM - zone, rearM - 0.2, lat, 0.5);
+  }
   ctx.strokeStyle = hot ? pal.windHot : pal.wind;
   ctx.lineWidth = hot ? 0.3 : 0.17;
   ctx.globalAlpha = car.me ? 0.35 : hot ? 0.95 : 0.6;
   for (const dl of [-0.75, 0, 0.75]) {
     for (let k = 0; k < 3; k++) {
       // Streaks flow back from the car's tail through the draft zone.
-      const phase = ((t * 1.6 + k / 3 + dl * 0.37) % 1 + 1) % 1;
+      const phase = (((t * 1.6 + k / 3 + dl * 0.37) % 1) + 1) % 1;
       const a = rearM - 0.4 - phase * zone;
       const b = Math.max(rearM - zone, a - 1.6 - (hot ? 0.8 : 0));
       if (a <= b) continue;
@@ -466,7 +586,11 @@ const drawWind = (ctx: CanvasRenderingContext2D, scene: Scene, car: DrawCar, t: 
   ctx.restore();
 };
 
-const drawShadow = (ctx: CanvasRenderingContext2D, scene: Scene, car: DrawCar): void => {
+const drawShadow = (
+  ctx: CanvasRenderingContext2D,
+  scene: Scene,
+  car: DrawCar
+): void => {
   const q = carPose(scene, car);
   ctx.save();
   ctx.translate(q.x + 0.35, q.y + 0.5);
@@ -477,7 +601,14 @@ const drawShadow = (ctx: CanvasRenderingContext2D, scene: Scene, car: DrawCar): 
   ctx.restore();
 };
 
-const roundRect = (ctx: CanvasRenderingContext2D, x: number, y: number, w: number, h: number, r: number): void => {
+const roundRect = (
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  w: number,
+  h: number,
+  r: number
+): void => {
   ctx.beginPath();
   ctx.moveTo(x + r, y);
   ctx.arcTo(x + w, y, x + w, y + h, r);
@@ -487,7 +618,12 @@ const roundRect = (ctx: CanvasRenderingContext2D, x: number, y: number, w: numbe
   ctx.closePath();
 };
 
-const drawCar = (ctx: CanvasRenderingContext2D, scene: Scene, car: DrawCar, t: number): void => {
+const drawCar = (
+  ctx: CanvasRenderingContext2D,
+  scene: Scene,
+  car: DrawCar,
+  t: number
+): void => {
   const { pal } = scene;
   const q = carPose(scene, car);
   ctx.save();
@@ -520,7 +656,8 @@ const drawCar = (ctx: CanvasRenderingContext2D, scene: Scene, car: DrawCar, t: n
   }
   // Body.
   ctx.fillStyle = car.me ? pal.me : car.colour;
-  ctx.strokeStyle = car.refused && Math.floor(t * 10) % 2 === 0 ? pal.brake : pal.outline;
+  ctx.strokeStyle =
+    car.refused && Math.floor(t * 10) % 2 === 0 ? pal.brake : pal.outline;
   ctx.lineWidth = car.refused ? 0.35 : 0.2;
   roundRect(ctx, -1.0, -2.25, 2.0, 4.5, 0.62);
   ctx.fill();
@@ -569,7 +706,11 @@ const drawCar = (ctx: CanvasRenderingContext2D, scene: Scene, car: DrawCar, t: n
   ctx.restore();
 };
 
-const drawGhost = (ctx: CanvasRenderingContext2D, scene: Scene, g: DrawGhost): void => {
+const drawGhost = (
+  ctx: CanvasRenderingContext2D,
+  scene: Scene,
+  g: DrawGhost
+): void => {
   const q = carPose(scene, g);
   ctx.save();
   ctx.translate(q.x, q.y);
@@ -595,7 +736,12 @@ const drawGhost = (ctx: CanvasRenderingContext2D, scene: Scene, g: DrawGhost): v
   ctx.restore();
 };
 
-const drawTrees = (ctx: CanvasRenderingContext2D, scene: Scene, m0: number, m1: number): void => {
+const drawTrees = (
+  ctx: CanvasRenderingContext2D,
+  scene: Scene,
+  m0: number,
+  m1: number
+): void => {
   const { geo, pal, trees } = scene;
   const lapM = geo.lapM;
   for (let lap = Math.floor(m0 / lapM); lap <= Math.floor(m1 / lapM); lap++) {
@@ -645,7 +791,13 @@ const drawTrees = (ctx: CanvasRenderingContext2D, scene: Scene, m0: number, m1: 
       ctx.fill();
       ctx.fillStyle = pal.pineHi;
       ctx.beginPath();
-      ctx.arc(p.x - tr.r * 0.15, p.y - tr.r * 0.15, tr.r * 0.62, 0, Math.PI * 2);
+      ctx.arc(
+        p.x - tr.r * 0.15,
+        p.y - tr.r * 0.15,
+        tr.r * 0.62,
+        0,
+        Math.PI * 2
+      );
       ctx.fill();
       ctx.fillStyle = pal.snow;
       ctx.globalAlpha = 0.8;
@@ -657,7 +809,12 @@ const drawTrees = (ctx: CanvasRenderingContext2D, scene: Scene, m0: number, m1: 
   }
 };
 
-const drawLampGlow = (ctx: CanvasRenderingContext2D, scene: Scene, m0: number, m1: number): void => {
+const drawLampGlow = (
+  ctx: CanvasRenderingContext2D,
+  scene: Scene,
+  m0: number,
+  m1: number
+): void => {
   const { geo, pal, trees } = scene;
   const lapM = geo.lapM;
   ctx.save();

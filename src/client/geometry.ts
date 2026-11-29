@@ -5,7 +5,15 @@ import { makeRng } from '../shared/rng';
 import type { Track } from '../shared/track';
 
 /** Sampled centre line from `-pre` metres (a straight lead-in behind the grid) to the end of the race. */
-export type Geo = { step: number; n: number; pre: number; x: Float64Array; y: Float64Array; h: Float64Array; lapM: number };
+export type Geo = {
+  step: number;
+  n: number;
+  pre: number;
+  x: Float64Array;
+  y: Float64Array;
+  h: Float64Array;
+  lapM: number;
+};
 
 export const STEP_M = 0.5;
 
@@ -66,7 +74,12 @@ export const latOf = (x100: number): number => (x100 / 100 - 1) * LANE_WIDTH_M;
 
 export const ROAD_HALF_M = LANE_WIDTH_M * 1.5;
 
-export type Tree = { m: number; lat: number; r: number; kind: 'pine' | 'birch' | 'lamp' | 'cabin' };
+export type Tree = {
+  m: number;
+  lat: number;
+  r: number;
+  kind: 'pine' | 'birch' | 'lamp' | 'cabin';
+};
 
 /** Seeded scenery along one lap, kept clear of the road on every lap. */
 export const buildScenery = (track: Track, g: Geo): Tree[] => {
@@ -75,7 +88,11 @@ export const buildScenery = (track: Track, g: Geo): Tree[] => {
   const lapM = g.lapM;
   const clear = (px: number, py: number, r: number): boolean => {
     // Check the road over the first lap and a bit (neighbouring legs of a hairpin).
-    for (let i = Math.floor(g.pre / g.step); i < g.n && i * g.step - g.pre < lapM + 60; i += 4) {
+    for (
+      let i = Math.floor(g.pre / g.step);
+      i < g.n && i * g.step - g.pre < lapM + 60;
+      i += 4
+    ) {
       const dx = (g.x[i] ?? 0) - px;
       const dy = (g.y[i] ?? 0) - py;
       if (dx * dx + dy * dy < (ROAD_HALF_M + 3 + r) ** 2) return false;
@@ -90,7 +107,8 @@ export const buildScenery = (track: Track, g: Geo): Tree[] => {
       const p = pointAt(g, m, lat);
       if (!clear(p.x, p.y, r)) continue;
       const roll = rng.int(100);
-      const kind: Tree['kind'] = roll < 70 ? 'pine' : roll < 92 ? 'birch' : 'pine';
+      const kind: Tree['kind'] =
+        roll < 70 ? 'pine' : roll < 92 ? 'birch' : 'pine';
       trees.push({ m, lat, r, kind });
     }
   }

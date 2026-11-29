@@ -31,7 +31,15 @@ import {
   VMAX,
   accelAt,
 } from './physics';
-import type { Fx, FxKind, Input, InputKey, Placed, Pos, Recording } from './recording';
+import type {
+  Fx,
+  FxKind,
+  Input,
+  InputKey,
+  Placed,
+  Pos,
+  Recording,
+} from './recording';
 import { occupies, placedPos, timeMs } from './recording';
 import type { Corner, Track } from './track';
 import { insideLane, nextCorner, segmentAt, segmentIndexAt } from './track';
@@ -76,7 +84,13 @@ export type LogKind =
   | 'cone'
   | 'refused'
   | 'lap';
-export type LogEvent = { t: number; k: LogKind; car: number; seg: number; lap: number };
+export type LogEvent = {
+  t: number;
+  k: LogKind;
+  car: number;
+  seg: number;
+  lap: number;
+};
 
 export type Race = {
   track: Track;
@@ -101,11 +115,19 @@ export type Race = {
 };
 
 export const lateral = (c: Car): number =>
-  c.lc < 0 ? c.lane * 100 : c.lane * 100 + Math.trunc(((c.to - c.lane) * 100 * c.lc) / LANE_CHANGE_TICKS);
+  c.lc < 0
+    ? c.lane * 100
+    : c.lane * 100 +
+      Math.trunc(((c.to - c.lane) * 100 * c.lc) / LANE_CHANGE_TICKS);
 
 const racing = (r: Race, p: Pos): boolean => !p.done && p.s < r.track.raceLen;
 
-export const createRace = (track: Track, field: Placed[], opts: RaceOpts = DEFAULT_OPTS, startLane = 1): Race => {
+export const createRace = (
+  track: Track,
+  field: Placed[],
+  opts: RaceOpts = DEFAULT_OPTS,
+  startLane = 1
+): Race => {
   const pos = field.map((f) => placedPos(f, 0));
   return {
     track,
@@ -146,7 +168,8 @@ export const createRace = (track: Track, field: Placed[], opts: RaceOpts = DEFAU
 };
 
 const segIdx = (r: Race): number => segmentIndexAt(r.track, r.me.s);
-const lapOf = (r: Race): number => Math.min(2, Math.floor(Math.max(0, r.me.s) / r.track.lapLen));
+const lapOf = (r: Race): number =>
+  Math.min(2, Math.floor(Math.max(0, r.me.s) / r.track.lapLen));
 
 const log = (r: Race, k: LogKind, car = -1): void => {
   r.log.push({ t: r.tick, k, car, seg: segIdx(r), lap: lapOf(r) });
@@ -160,7 +183,11 @@ export const alongside = (r: Race, lane: number): number => {
   for (let i = 0; i < r.pos.length; i++) {
     const p = r.pos[i];
     if (!p || !racing(r, p)) continue;
-    if (occupies(p.x, lane) && Math.abs(p.s - r.me.s) < CAR_LEN + ALONGSIDE_MARGIN) return i;
+    if (
+      occupies(p.x, lane) &&
+      Math.abs(p.s - r.me.s) < CAR_LEN + ALONGSIDE_MARGIN
+    )
+      return i;
   }
   return -1;
 };
@@ -205,7 +232,8 @@ export const applyInput = (r: Race, k: InputKey): void => {
 };
 
 /** Safe speed for the lane(s) we are in on corner c: the destination lane while changing. */
-const cornerCap = (c: Corner, me: Car): number => (me.lc >= 0 ? c.safe[me.to] : c.safe[me.lane]) ?? VMAX;
+const cornerCap = (c: Corner, me: Car): number =>
+  (me.lc >= 0 ? c.safe[me.to] : c.safe[me.lane]) ?? VMAX;
 
 const laneLenNow = (c: Corner, me: Car): number => {
   const a = c.laneLen[me.lane] ?? c.len;
@@ -274,7 +302,10 @@ export const step = (r: Race, keys: readonly InputKey[] = []): void => {
   if (me.brake) me.v = Math.max(V_MIN, me.v - BRAKE);
   else if (me.slipT > 0) me.slipT--;
   else if (me.v < top) {
-    const a = accelAt(me.v, top) + (drafting ? DRAFT_ACCEL : 0) + (boosting ? SLING_ACCEL : 0);
+    const a =
+      accelAt(me.v, top) +
+      (drafting ? DRAFT_ACCEL : 0) +
+      (boosting ? SLING_ACCEL : 0);
     me.v = Math.min(top, me.v + a);
     if (corner) me.v = Math.min(me.v, Math.max(v0, cornerCap(corner, me)));
   } else me.v = Math.max(top, me.v - COAST_DRAG);
@@ -288,7 +319,9 @@ export const step = (r: Race, keys: readonly InputKey[] = []): void => {
 
   // Position.
   const sOld = me.s;
-  const ds = corner ? Math.floor((me.v * corner.len) / laneLenNow(corner, me)) : me.v;
+  const ds = corner
+    ? Math.floor((me.v * corner.len) / laneLenNow(corner, me))
+    : me.v;
   me.s += ds;
   if (me.lc >= 0) {
     me.lc++;
@@ -298,7 +331,11 @@ export const step = (r: Race, keys: readonly InputKey[] = []): void => {
     }
   }
   const x = lateral(me);
-  if (Math.floor(me.s / track.lapLen) > Math.floor(sOld / track.lapLen) && me.s < track.raceLen) log(r, 'lap');
+  if (
+    Math.floor(me.s / track.lapLen) > Math.floor(sOld / track.lapLen) &&
+    me.s < track.raceLen
+  )
+    log(r, 'lap');
 
   // Hazards (the same spots every lap).
   for (const h of track.hazards) {
@@ -340,7 +377,9 @@ export const step = (r: Race, keys: readonly InputKey[] = []): void => {
       const p = next[clampI];
       me.s = Math.max(sOld, clampS);
       if (p) {
-        const vEq = corner ? Math.floor((p.ds * laneLenNow(corner, me)) / corner.len) : p.ds;
+        const vEq = corner
+          ? Math.floor((p.ds * laneLenNow(corner, me)) / corner.len)
+          : p.ds;
         me.v = Math.max(0, Math.min(me.v, vEq));
       }
       me.blockedBy = clampI;
@@ -348,7 +387,11 @@ export const step = (r: Race, keys: readonly InputKey[] = []): void => {
       r.blockedTicksBy[clampI] = (r.blockedTicksBy[clampI] ?? 0) + 1;
     }
   }
-  if (me.blockedBy >= 0 && (r.log.length === 0 || !recent(r, 'blocked', me.blockedBy, 60))) log(r, 'blocked', me.blockedBy);
+  if (
+    me.blockedBy >= 0 &&
+    (r.log.length === 0 || !recent(r, 'blocked', me.blockedBy, 60))
+  )
+    log(r, 'blocked', me.blockedBy);
 
   // Drafting: within DRAFT_RANGE behind a car in our lane, on a straight, not changing lane.
   const prevDraft = me.draftOf;
@@ -370,7 +413,8 @@ export const step = (r: Race, keys: readonly InputKey[] = []): void => {
     me.meter = Math.min(METER_MAX, me.meter + METER_CHARGE);
     r.draftTicks++;
     r.draftTicksBy[me.draftOf] = (r.draftTicksBy[me.draftOf] ?? 0) + 1;
-    if (me.draftOf !== prevDraft && !recent(r, 'draft', me.draftOf, 120)) log(r, 'draft', me.draftOf);
+    if (me.draftOf !== prevDraft && !recent(r, 'draft', me.draftOf, 120))
+      log(r, 'draft', me.draftOf);
   } else me.meter = Math.max(0, me.meter - METER_DECAY);
 
   // Passes, with half a car length of hysteresis.
@@ -391,7 +435,11 @@ export const step = (r: Race, keys: readonly InputKey[] = []): void => {
   // Recording and the finish.
   if (me.s >= track.raceLen) {
     me.finishTick = r.tick;
-    me.timeMs = timeMs(r.tick - 1, track.raceLen - sOld, Math.max(1, me.s - sOld));
+    me.timeMs = timeMs(
+      r.tick - 1,
+      track.raceLen - sOld,
+      Math.max(1, me.s - sOld)
+    );
     // The last sample is the finish, clamped to the line, at the finish tick.
     r.sS.push(track.raceLen);
     r.sX.push(x);
@@ -451,7 +499,12 @@ export const replayInputs = (
   return runRace(track, field, driver, opts, startLane);
 };
 
-export const toRecording = (r: Race, id: string, name: string, house: boolean): Recording => ({
+export const toRecording = (
+  r: Race,
+  id: string,
+  name: string,
+  house: boolean
+): Recording => ({
   id,
   name,
   house,
@@ -466,6 +519,7 @@ export const toRecording = (r: Race, id: string, name: string, house: boolean): 
 });
 
 /** Finishing position among the field by time (1 = won). */
-export const finishPlace = (r: Race): number => 1 + r.field.filter((f) => f.rec.timeMs < r.me.timeMs).length;
+export const finishPlace = (r: Race): number =>
+  1 + r.field.filter((f) => f.rec.timeMs < r.me.timeMs).length;
 
 export { CAR_LEN, TICK_HZ };

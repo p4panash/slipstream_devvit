@@ -3,7 +3,18 @@ import { SKID_TICKS } from '../shared/physics';
 import type { Placed, Recording } from '../shared/recording';
 import { placedPos } from '../shared/recording';
 
-const CAR_COLOURS = ['#3b6fd8', '#2f9e78', '#c9354a', '#8a56c9', '#d6b23a', '#4fa3c7', '#6b7a8f', '#b4508f', '#5d8f3a', '#2c4f8f'];
+const CAR_COLOURS = [
+  '#3b6fd8',
+  '#2f9e78',
+  '#c9354a',
+  '#8a56c9',
+  '#d6b23a',
+  '#4fa3c7',
+  '#6b7a8f',
+  '#b4508f',
+  '#5d8f3a',
+  '#2c4f8f',
+];
 
 export const colourFor = (name: string): string => {
   let h = 0;
@@ -11,7 +22,10 @@ export const colourFor = (name: string): string => {
   return CAR_COLOURS[Math.abs(h) % CAR_COLOURS.length] ?? '#3b6fd8';
 };
 
-export type RecVisual = { braking: (t: number) => boolean; skid: (t: number) => boolean };
+export type RecVisual = {
+  braking: (t: number) => boolean;
+  skid: (t: number) => boolean;
+};
 
 const cache = new WeakMap<Recording, RecVisual>();
 
@@ -28,7 +42,9 @@ export const recVisual = (rec: Recording): RecVisual => {
     }
   }
   if (on >= 0) spans.push([on, rec.finishTick]);
-  const skids = rec.fx.filter((f) => f.k === 'slide' || f.k === 'verge' || f.k === 'bump').map((f) => f.t);
+  const skids = rec.fx
+    .filter((f) => f.k === 'slide' || f.k === 'verge' || f.k === 'bump')
+    .map((f) => f.t);
   const v: RecVisual = {
     braking: (t) => spans.some(([a, b]) => t >= a && t < b),
     skid: (t) => skids.some((s) => t >= s && t < s + SKID_TICKS),
