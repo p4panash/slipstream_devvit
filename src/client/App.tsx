@@ -111,11 +111,12 @@ export const App = () => {
   // The live race object for the current attempt.
   const race = useMemo(() => {
     void raceKey;
-    const r = createRace(track, placed, undefined, startLane);
-    // Dev hook for tools/play.mjs (a scripted player that reads car positions like eyes would).
-    if (params.get('debug') === '1') Object.assign(window, { __slip: r });
-    return r;
+    return createRace(track, placed, undefined, startLane);
   }, [track, placed, startLane, raceKey]);
+  useEffect(() => {
+    // Dev hook for tools/play.mjs (a scripted player that reads car positions like eyes would).
+    if (params.get('debug') === '1') Object.assign(window, { __slip: race });
+  }, [race]);
 
   // Quick looks from the URL.
   const [frozen, setFrozen] = useState(false);
@@ -264,7 +265,13 @@ const Results = ({ result, onAgain, onChampions, poolSize }: { result: Result; o
         </div>
         <div className="res-time">
           <b>{formatTime(rec.timeMs)}</b>
-          <span>{best ? `${formatGap(rec.timeMs - best.timeMs)} to #1 today (${displayName(best.name, best.house)})` : 'Fastest run of the day!'}</span>
+          <span>
+            {best
+              ? `${formatGap(rec.timeMs - best.timeMs)} to #1 today (${displayName(best.name, best.house)})`
+              : poolSize === 0
+                ? 'First run of the day: yours is the time to beat'
+                : 'Fastest run of the day!'}
+          </span>
         </div>
       </div>
       {story.length > 0 && (

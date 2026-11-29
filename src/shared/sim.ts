@@ -265,7 +265,7 @@ export const step = (r: Race, keys: readonly InputKey[] = []): void => {
     const nc = nextCorner(track, me.s);
     if (nc.at - me.s <= COAST_ZONE) {
       const safe = nc.corner.safe[me.lc >= 0 ? me.to : me.lane] ?? VMAX;
-      if (me.v <= safe) top = Math.min(top, safe);
+      if (me.v * 100 <= safe * SLIDE_TOLERANCE) top = Math.min(top, safe);
     }
   }
 
