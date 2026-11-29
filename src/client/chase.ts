@@ -311,6 +311,11 @@ const headAt = (sc: ChaseScene, m: number): number => {
 
 // Camera.
 const SEG = 2; // metres per road strip
+/**
+ * The first strip starts behind the camera (the pitched camera still sees ground there in front of
+ * the lens), so the bottom of the screen is always road, never a gap that flickers as strips pass.
+ */
+const Z0 = -4;
 const DRAW_M = 320;
 const N = DRAW_M / SEG;
 /** The camera sits this far behind the focus (your car). */
@@ -391,6 +396,9 @@ type Road = {
 
 let camCache: Cam | null = null;
 let camLat = 0;
+/** The camera turns toward the road ahead (tan of its yaw), smoothed. */
+let camYaw = 0;
+const LOOK_M = 18;
 let skidSmoke: { x: number; y: number; r: number; a: number }[] = [];
 
 export const renderChase = (
@@ -425,9 +433,9 @@ export const renderChase = (
   const frac = camM / SEG - Math.floor(camM / SEG);
   let x = 0;
   let dx = 0;
-  let zPrev = 0;
+  let zPrev = Z0 - frac * SEG;
   for (let i = 0; i <= N; i++) {
-    const z = (i - frac) * SEG + SEG;
+    const z = (i - frac) * SEG + Z0;
     const m = camM + z;
     const step = z - zPrev;
     dx += curvAt(sc, m - step / 2) * step;
@@ -437,9 +445,15 @@ export const renderChase = (
     road.y[i] = hillAt(sc, m);
     road.z[i] = z;
   }
+  // Turn the camera toward where the road is LOOK_M ahead, as a chase camera would.
+  {
+    const li = Math.max(0, Math.min(N, Math.round((LOOK_M - Z0) / SEG)));
+    const target = ((road.x[li] ?? 0) - camLat) / LOOK_M;
+    camYaw += (target * 0.75 - camYaw) * 0.1;
+  }
   const at = (m: number): { x: number; y: number; z: number; i: number } => {
     const z = m - camM;
-    const fi = (z - SEG + frac * SEG) / SEG;
+    const fi = (z - Z0) / SEG + frac;
     const i = Math.max(0, Math.min(N - 1, Math.floor(fi)));
     const t = Math.max(0, Math.min(1, fi - i));
     const x0 = road.x[i] ?? 0;
@@ -450,7 +464,12 @@ export const renderChase = (
   };
   const pt = (m: number, lat: number, up = 0): P => {
     const a = at(m);
-    return project(cam, a.x + lat - road.camX, a.y + up - road.camY, a.z);
+    return project(
+      cam,
+      a.x + lat - road.camX - a.z * camYaw,
+      a.y + up - road.camY,
+      a.z
+    );
   };
 
   drawSky(ctx, w, h, cam, sc, pal, headAt(sc, focusM));
@@ -460,7 +479,7 @@ export const renderChase = (
   const eq = (i: number, lat: number, up = 0): P =>
     project(
       cam,
-      (road.x[i] ?? 0) + lat - road.camX,
+      (road.x[i] ?? 0) + lat - road.camX - (road.z[i] ?? 0) * camYaw,
       (road.y[i] ?? 0) + up - road.camY,
       road.z[i] ?? 1
     );
@@ -471,11 +490,11 @@ export const renderChase = (
     const b = eq(i + 1, 0);
     if (b.y >= maxY || b.d <= 0.2) continue;
     const strip = Math.floor(m / SEG);
-    const alt = strip % 2 === 0;
+    // Kerb blocks are 4 m long. The road and snow are flat colours: alternating shades strobe at speed.
+    const alt = Math.floor(m / 4) % 2 === 0;
     const y0 = Math.min(a.y, maxY);
     const y1 = b.y;
-    // Snow, banded.
-    ctx.fillStyle = Math.floor(m / (SEG * 3)) % 2 === 0 ? pal.snowA : pal.snowB;
+    ctx.fillStyle = pal.snowA;
     ctx.fillRect(0, y1, w, y0 - y1);
     const half = ROAD_HALF_M;
     const kerb = 0.9;
@@ -497,7 +516,7 @@ export const renderChase = (
       eq(i, half),
       eq(i + 1, half),
       eq(i + 1, -half),
-      alt ? pal.roadA : pal.roadB,
+      pal.roadA,
       maxY
     );
     // White edge lines and dashed lane lines.
@@ -625,7 +644,8 @@ export const renderChase = (
   const meS = meCar ? meCar.s : f.camS;
   for (const g of f.ghosts) {
     // Ghosts mark where the day's best are; once behind you they'd only hide your car.
-    if (g.s < meS) continue;
+    // Hidden once more than a couple of metres behind you (they start on your spot).
+    if (g.s < meS - 2 * S_PER_M) continue;
     const m = g.s / S_PER_M;
     add(m, (clip) =>
       drawCarRear(ctx, pal, pt(m, latOf(g.x)), clip, {
@@ -797,7 +817,7 @@ const drawPaint = (
       ctx.globalAlpha = 1;
     }
     if (bl.m > camM + 1) {
-      const pulse = bl.urgent ? 0.75 + 0.25 * Math.sin(f.time * 18) : 0.95;
+      const pulse = bl.urgent ? 0.85 + 0.15 * Math.sin(f.time * 8) : 0.95;
       ctx.globalAlpha = pulse;
       fillStrip(ctx, pt, bl.m - 1.6, bl.m, lat - hw, lat + hw, pal.brakeBand);
       ctx.globalAlpha = 1;
@@ -958,8 +978,7 @@ const drawProp = (
     ctx.fillRect(x - bw / 2, top, bw, bh);
     ctx.fillStyle = pal.chevronArrow;
     const dir = p.size;
-    const blink = Math.floor(time * 4) % 2 === 0 ? 1 : 0.75;
-    ctx.globalAlpha = blink;
+    void time;
     for (let k = -1; k <= 1; k++) {
       const cx = x + k * bw * 0.28;
       ctx.beginPath();
@@ -1013,7 +1032,11 @@ const drawGantry = (
   clip: number
 ): void => {
   const s = a.s;
+  // Fades out close to the camera, so it never fills the screen on the start card.
+  const fade = Math.max(0, Math.min(1, (a.d - 12) / 18));
+  if (fade <= 0) return;
   ctx.save();
+  ctx.globalAlpha = fade;
   clipAbove(ctx, clip, a.y);
   ctx.fillStyle = pal.post;
   ctx.fillRect(a.x - 0.25 * s, a.y - 6.4 * s, 0.5 * s, 6.4 * s);
@@ -1440,6 +1463,9 @@ const speedLines = (
   ctx.restore();
 };
 
+/** Tags shown last frame keep their place, so names don't flicker when two overlap. */
+let lastTags = new Set<string>();
+
 const drawTags = (
   ctx: CanvasRenderingContext2D,
   w: number,
@@ -1463,9 +1489,12 @@ const drawTags = (
       (a, b) =>
         Number(b.holding || b.refused || b.drafted) -
           Number(a.holding || a.refused || a.drafted) ||
+        Number(lastTags.has(b.key)) - Number(lastTags.has(a.key)) ||
         Math.abs(a.s - meS) - Math.abs(b.s - meS)
     );
+  const shown = new Set<string>();
   const tag = (
+    key: string,
     x: number,
     y: number,
     text: string,
@@ -1486,6 +1515,7 @@ const drawTags = (
     )
       return;
     placed.push(box);
+    shown.add(key);
     ctx.globalAlpha = ghost ? 0.75 : 1;
     ctx.fillStyle = alert ? pal.tagAlert : hot ? pal.draft : pal.tagBg;
     ctx.beginPath();
@@ -1500,6 +1530,7 @@ const drawTags = (
   for (const c of solid) {
     const p = pt(c.s / S_PER_M, latOf(c.x), 1.6);
     tag(
+      c.key,
       p.x,
       p.y - 12,
       c.label,
@@ -1510,8 +1541,9 @@ const drawTags = (
     );
   }
   for (const g of f.ghosts) {
-    if (g.s < meS || g.s > meS + 150 * S_PER_M) continue;
+    if (g.s < meS + 4 * S_PER_M || g.s > meS + 150 * S_PER_M) continue;
     const p = pt(g.s / S_PER_M, latOf(g.x), 1.6);
-    tag(p.x, p.y - 12, g.label, true, false, false, false);
+    tag(g.key, p.x, p.y - 12, g.label, true, false, false, false);
   }
+  lastTags = shown;
 };

@@ -24,6 +24,13 @@ The user asked for (1) a 3D arcade vibe in the spirit of a modern arcade racer (
 - **Measured** (pool 40): 0.9–2.4 traps dropped per run, 0.3–1.0 hits per run, 2.5–7.6 live traps on the road in later runs, a mean 0.13–0.36 s lost to traps per race.
 - **Inputs:** traps add up to 3 more inputs per race (already over target).
 
+## Feedback round 3 (29 Nov, night)
+
+- **Start on your spot:** `placeField(recs, startLane)` gives every car offset 0, delay 0 and `fromX` = your start lane; `placedPos` eases x from `fromX` into the recorded line over `MERGE_TICKS` (90). `Race.phased[i]` starts true for cars within a car length (+0.5 m) of you and turns false for good once that gap opens; phased cars don't block, refuse lane changes or tow. Drawn see-through. The top-3 ghosts start on your spot too. The Race of Champions starts each car in its own lane. Tune after: drafting changes the finishing position in 60% of races; blocking mean cost 0.23 s (was 0.88), costs over 0.3 s in 32% (was 67%); best line changes on 4 of 7 circuits with 3 strangers' runs, 7 of 7 at pool 40.
+- **Flashing:** road strips now start 4 m behind the camera (the bottom band used to flip between road and snow every 2 m), the road and snow are flat colours (alternating shades strobed), kerb blocks are 4 m, the chevrons no longer blink, the brake band pulses gently, and name tags keep their place frame to frame.
+- **Camera:** it turns toward the road 18 m ahead (smoothed yaw), so hairpins stay on screen. The start gantry fades out close to the camera.
+- **Keys:** Enter drops the trap (↓ and X still work), Enter starts from the start card, and Space/Enter never trigger a focused button mid-race.
+
 ## Where things are
 
 - **Repo:** `~/Personal Projects/slipstream_devvit`, its own local git repo on `main`.
@@ -117,7 +124,7 @@ The user asked for (1) a 3D arcade vibe in the spirit of a modern arcade racer (
 
 ### Tests and tools
 
-- **Tests:** 29 Vitest tests in `src/shared/sim.test.ts`: determinism, lane timing, corner safe speed and slides, blocking and refusal, drafting and slingshot, recording playback and replay, field choice (by pace, house fill, random mix), and the S-bend shape.
+- **Tests:** 30 Vitest tests in `src/shared/sim.test.ts`: determinism, lane timing, corner safe speed and slides, blocking and refusal, drafting and slingshot, recording playback and replay, field choice (by pace, house fill, random mix), and the S-bend shape.
 - **`npm run tune`:** the bot tuning report, written to `docs/tuning/tune.txt` in about 15 s.
 - **`tools/play.mjs`:** a real-time scripted player with a 180 ms reaction time. Its `sighted` mode reads car positions through `?debug=1`. Use it as a smoke test, not a judge of fun.
 - **Screenshots:** `docs/screens/`, numbered 01–11 at 390×844 and 20–27 at 390×512.

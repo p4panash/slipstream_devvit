@@ -6,7 +6,7 @@ import {
   makeDriver,
   tierSkill,
 } from './driver';
-import { LANES, S_PER_M, VMAX } from './physics';
+import { LANES } from './physics';
 import type { Placed, Recording } from './recording';
 import { makeRng } from './rng';
 import type { Driver, Race, RaceOpts } from './sim';
@@ -17,7 +17,6 @@ import { corners, insideLane } from './track';
 export const FIELD_SIZE = 5;
 /** How many of the field are chosen by pace; the rest are drawn at random from the day's board. */
 export const FIELD_BY_PACE = 3;
-export const ROW_GAP = 7 * S_PER_M;
 
 const USERNAMES = [
   'pebble',
@@ -140,28 +139,22 @@ export const linePlan = (track: Track, line: HouseSpec['line']): number[] => {
 const startLaneOf = (skill: Skill): number => skill.plan[0] ?? 1;
 
 /**
- * Place recorded runs on the grid ahead of the live car (which starts in row 0).
- * Slowest at the front. Each column is a start lane. A car `offset` ahead is held back by
- * offset / VMAX ticks, so at speed it is level with where its own clock says it should be.
+ * Place recorded runs in a race. Like ghosts in other racing games, every car starts on your spot:
+ * on the line, in your start lane (`startLane`), easing into its own line over MERGE_TICKS. They
+ * pass through you until a gap opens (see `Race.phased`). Without a start lane (the Race of
+ * Champions) each car starts in its own lane. Sorted fastest first.
  */
-export const placeField = (recs: Recording[]): Placed[] => {
-  const sorted = [...recs].sort(
-    (a, b) => a.timeMs - b.timeMs || a.id.localeCompare(b.id)
-  );
-  const rows = [0, 0, 0];
-  return sorted.map((rec) => {
-    const lane = Math.round((rec.x[0] ?? 100) / 100);
-    rows[lane] = (rows[lane] ?? 0) + 1;
-    const offset = (rows[lane] ?? 1) * ROW_GAP;
-    return { rec, offset, delay: Math.floor(offset / VMAX) };
-  });
-};
+export const placeField = (recs: Recording[], startLane = -1): Placed[] =>
+  [...recs]
+    .sort((a, b) => a.timeMs - b.timeMs || a.id.localeCompare(b.id))
+    .map((rec) => asGhost(rec, startLane));
 
-/** Pure time reference: no grid shift (used by the top-10 ghosts). */
-export const asGhost = (rec: Recording): Placed => ({
+/** A run on the line with no shift: used for the field and the top-3 ghosts. */
+export const asGhost = (rec: Recording, startLane = -1): Placed => ({
   rec,
   offset: 0,
   delay: 0,
+  fromX: startLane >= 0 ? startLane * 100 : (rec.x[0] ?? 100),
 });
 
 /** Runs closer together than this in time drive as one blob, so the field skips near-duplicates. */
@@ -223,7 +216,7 @@ export const raceBot = (
 ): Race =>
   runRace(
     track,
-    placeField(field),
+    placeField(field, startLaneOf(bot.skill)),
     makeDriver(track, bot.skill, bot.id),
     opts,
     startLaneOf(bot.skill),
@@ -403,4 +396,5 @@ export const raceDriver = (
   driver: Driver,
   startLane = 1,
   opts: RaceOpts = DEFAULT_OPTS
-): Race => runRace(track, placeField(field), driver, opts, startLane);
+): Race =>
+  runRace(track, placeField(field, startLane), driver, opts, startLane);

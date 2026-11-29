@@ -6,6 +6,7 @@ import {
   CAR_LEN,
   DRAFT_RANGE,
   LANE_CHANGE_TICKS,
+  MERGE_TICKS,
   METER_MAX,
   S_PER_M,
   SAMPLE_EVERY,
@@ -26,7 +27,7 @@ import {
   simulateDay,
 } from './pool';
 import type { Placed, Recording } from './recording';
-import { playedFinishTick, trapId } from './recording';
+import { playback, placedPos, playedFinishTick, trapId } from './recording';
 import type { Race } from './sim';
 import { createRace, replayInputs, runRace, step, toRecording } from './sim';
 import type { Straight, Track } from './track';
@@ -89,7 +90,12 @@ const steadyRun = (
     spent: [],
   };
 };
-const at = (rec: Recording): Placed => ({ rec, offset: 0, delay: 0 });
+const at = (rec: Recording): Placed => ({
+  rec,
+  offset: 0,
+  delay: 0,
+  fromX: rec.x[0] ?? 100,
+});
 
 const runTicks = (
   r: Race,
@@ -231,18 +237,34 @@ describe('the solid field', () => {
   });
 
   test('you cannot change into a lane where a car is alongside', () => {
-    const side = steadyRun('side', 0, 2_000, 0, 1200);
-    const slow = steadyRun('slow', 1, 15_000, 40 * S_PER_M, 1200);
+    // A slow car 20 m up the road in lane 0 (solid: it never started on our spot).
+    const side = steadyRun('side', 0, 4_000, 20 * S_PER_M, 1200);
+    const slow = steadyRun('slow', 1, 25_000, 60 * S_PER_M, 1200);
     const r = createRace(testTrack(), [at(side), at(slow)]);
-    runTicks(r, 30);
-    // Rolling off the line we are still alongside the lane-0 car.
-    expect(Math.abs((r.pos[0]?.s ?? 0) - r.me.s)).toBeLessThan(CAR_LEN);
+    expect(r.phased).toEqual([false, false]);
+    while (Math.abs((r.pos[0]?.s ?? 0) - r.me.s) >= CAR_LEN / 2) step(r);
     step(r, ['L']);
     expect(r.me.lc).toBe(-1);
     expect(r.log.some((e) => e.k === 'refused' && e.car === 0)).toBe(true);
     // The other way is clear.
     step(r, ['R']);
     expect(r.me.to).toBe(2);
+  });
+
+  test('a car that starts on your spot passes through until a gap opens, then is solid', () => {
+    // It starts with us in lane 1 and drives slowly: we pull away, then come up behind it later.
+    const buddy = steadyRun('buddy', 1, 9_000, 0, 1200);
+    const r = createRace(testTrack(), [at(buddy)], undefined, 1);
+    expect(r.phased).toEqual([true]);
+    runTicks(r, 10);
+    expect(r.blockedTicks).toBe(0);
+    expect(r.me.draftOf).toBe(-1);
+    // Changing lane while level with it is allowed (it is still passing through).
+    step(r, ['L']);
+    expect(r.me.to).toBe(0);
+    runTicks(r, 400);
+    expect(Math.abs((r.pos[0]?.s ?? 0) - r.me.s)).toBeGreaterThan(CAR_LEN);
+    expect(r.phased).toEqual([false]);
   });
 
   test('a recorded car that catches you from behind passes through (collisions are one-way)', () => {
@@ -391,23 +413,16 @@ describe('choosing the field', () => {
       );
   });
 
-  test('the grid puts the slowest at the front and holds each car back by its head start', () => {
-    const placed = placeField(chooseField(day.pool, day.house, 63_500));
-    const front = [...placed].sort((a, b) => b.offset - a.offset);
-    expect(placed.every((p) => p.offset > 0)).toBe(true);
-    expect(placed.every((p) => p.delay === Math.floor(p.offset / VMAX))).toBe(
-      true
-    );
-    // In each start lane the slower run starts further up.
-    for (let lane = 0; lane < LANES; lane++) {
-      const col = front.filter(
-        (p) => Math.round((p.rec.x[0] ?? 0) / 100) === lane
-      );
-      for (let i = 1; i < col.length; i++)
-        expect(col[i - 1]?.rec.timeMs ?? 0).toBeGreaterThanOrEqual(
-          col[i]?.rec.timeMs ?? 0
-        );
+  test('everyone starts on your spot and eases into their own line', () => {
+    const placed = placeField(chooseField(day.pool, day.house, 63_500), 2);
+    expect(placed.every((p) => p.offset === 0 && p.delay === 0)).toBe(true);
+    for (const p of placed) {
+      expect(placedPos(p, 0)).toMatchObject({ s: 0, x: 200 });
+      expect(placedPos(p, MERGE_TICKS).x).toBe(playback(p.rec, MERGE_TICKS).x);
     }
+    // Without a start lane (the Race of Champions) each starts in its own lane.
+    for (const p of placeField(day.pool.slice(0, 5)))
+      expect(placedPos(p, 0).x).toBe(p.rec.x[0]);
   });
 
   test('with a mix seed, 3 are closest to your pace and 2 are drawn at random from the board', () => {

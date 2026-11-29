@@ -165,14 +165,20 @@ export const Stage = ({
       braking = false;
       start = null;
     };
+    const racing = (): boolean => {
+      const m = modeRef.current;
+      return m.k === 'live' && m.started && !m.frozen;
+    };
     const kd = (e: KeyboardEvent): void => {
+      // While racing, Space and Enter belong to the car, never to a focused button.
+      if (racing() && (e.key === ' ' || e.key === 'Enter')) e.preventDefault();
       if (e.repeat) {
         if (e.key === ' ') e.preventDefault();
         return;
       }
       if (e.key === 'ArrowLeft' || e.key === 'a') push('L');
       else if (e.key === 'ArrowRight' || e.key === 'd') push('R');
-      else if (e.key === 'ArrowDown' || e.key === 'x') {
+      else if (e.key === 'Enter' || e.key === 'ArrowDown' || e.key === 'x') {
         e.preventDefault();
         push('T');
       } else if (e.key === ' ' || e.key === 's') {
@@ -181,6 +187,7 @@ export const Stage = ({
       }
     };
     const ku = (e: KeyboardEvent): void => {
+      if (racing() && e.key === ' ') e.preventDefault();
       if (e.key === ' ' || e.key === 's') push('b');
     };
     el.addEventListener('pointerdown', down);
@@ -452,7 +459,8 @@ export const Stage = ({
             skid: vis.skid(t),
             sling: 0,
             done: pos.done || pos.s >= r.track.raceLen,
-            phase: false,
+            // Still passing through you (started on your spot, no gap yet): drawn see-through.
+            phase: r.phased[i] ?? false,
           };
         });
         cars.push({

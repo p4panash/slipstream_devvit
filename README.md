@@ -5,11 +5,13 @@ A daily lane racer against other players' recorded runs. The 5 cars in your fiel
 ```sh
 npm install
 npm run dev        # http://localhost:5320/
-npm test           # engine tests (29)
+npm test           # engine tests (30)
 npm run tune       # bot tuning report → docs/tuning/tune.txt (about 15 s)
 ```
 
-Controls: swipe left/right (or ← →, A/D) to change lane; hold anywhere (or Space/S) to brake; swipe down (or ↓/X) to drop the trap you carry. Brake when you reach the red BRAKE band in your lane, until your speed reaches the number shown under it ("brake to 71"), then let go: the car holds that speed through the corner. Swipe on the start card to pick your start lane.
+Controls: swipe left/right (or ← →, A/D) to change lane; hold anywhere (or Space/S) to brake; swipe down (or Enter, ↓, X) to drop the trap you carry. Enter also starts the race from the start card.
+
+The start: like ghosts in other racing games, every recorded car (and every top-3 ghost) starts on your spot, in your start lane, and eases into its own recorded line over 1.5 s. A recorded car passes through you (drawn see-through) until a gap of more than a car length plus 0.5 m opens between you; from then on it is solid for the rest of the race. So there is no instant slipstream off the line. Brake when you reach the red BRAKE band in your lane, until your speed reaches the number shown under it ("brake to 71"), then let go: the car holds that speed through the corner. Swipe on the start card to pick your start lane.
 
 Traps: one row of gold crates per lap, in 2 of the 4 lanes. Drive through one with empty hands to carry a trap; swipe down to drop it a car length behind you. A recorded car's trap lands on the road when that car drops it in your race, unless an earlier driver already hit it: the first driver to hit a trap spends it for everyone after. Hitting one spins you (58% of your speed kept, no throttle for 0.8 s). Each run stores the traps it dropped, the ones it hit, and the ones already spent when it started, so it still replays exactly.
 

@@ -1,4 +1,4 @@
-import { CAR_LEN, OCCUPY, SAMPLE_EVERY, TICK_HZ } from './physics';
+import { CAR_LEN, MERGE_TICKS, OCCUPY, SAMPLE_EVERY, TICK_HZ } from './physics';
 
 /** A player input. L/R = swipe, B = brake pressed, b = brake released, T = drop the trap you carry. */
 export type InputKey = 'L' | 'R' | 'B' | 'b' | 'T';
@@ -95,12 +95,26 @@ const sampleAt = (rec: Recording, tick: number): Pos => {
   };
 };
 
-/** A recorded car placed in a race: shifted forward on the grid and held back by `delay` ticks. */
-export type Placed = { rec: Recording; offset: number; delay: number };
+/**
+ * A recorded car placed in a race: shifted by `offset` and held back by `delay` ticks (both 0 now
+ * that everyone starts on the line). It starts at lateral `fromX` (your start lane) and eases into
+ * its own recorded line over MERGE_TICKS.
+ */
+export type Placed = {
+  rec: Recording;
+  offset: number;
+  delay: number;
+  fromX: number;
+};
 
 export const placedPos = (p: Placed, tick: number): Pos => {
-  const q = sampleAt(p.rec, tick - p.delay);
-  return { ...q, s: q.s + p.offset };
+  const t = tick - p.delay;
+  const q = sampleAt(p.rec, t);
+  const x =
+    t >= MERGE_TICKS
+      ? q.x
+      : p.fromX + Math.trunc(((q.x - p.fromX) * Math.max(0, t)) / MERGE_TICKS);
+  return { ...q, s: q.s + p.offset, x };
 };
 
 export const playback = sampleAt;

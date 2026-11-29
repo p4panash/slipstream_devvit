@@ -63,5 +63,8 @@ export const TRAP_SLIP_TICKS = 48; // spinning: no acceleration for 0.8 s
 /** A trap lands this far behind the car that drops it. */
 export const TRAP_BACK = CAR_LEN;
 
+/** Recorded cars start on your spot and ease from your start lane into their own line over this. */
+export const MERGE_TICKS = 90;
+
 export const LAPS = 3;
 export const SAMPLE_EVERY = 6; // 10 Hz recording

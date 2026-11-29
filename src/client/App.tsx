@@ -160,8 +160,15 @@ export const App = () => {
     () => chooseField(day.pool, day.house, pace, [], `${SEED}:${mine.length}`),
     [day, pace, mine.length]
   );
-  const placed = useMemo(() => placeField(field), [field]);
-  const ghosts = useMemo(() => topRuns(pool, 3).map(asGhost), [pool]);
+  // Everyone starts on your spot (your start lane), like ghosts in other racing games.
+  const placed = useMemo(
+    () => placeField(field, startLane),
+    [field, startLane]
+  );
+  const ghosts = useMemo(
+    () => topRuns(pool, 3).map((r) => asGhost(r, startLane)),
+    [pool, startLane]
+  );
   // Today's board: every run ranked by time.
   const rankOf = useMemo(
     () => new Map(topRuns(pool, pool.length).map((r, i) => [r.id, i + 1])),
@@ -260,6 +267,19 @@ export const App = () => {
     return () => window.clearTimeout(id);
   }, [phase]);
 
+  // Enter starts the race from the start card.
+  useEffect(() => {
+    if (phase.k !== 'grid') return;
+    const kd = (e: KeyboardEvent): void => {
+      if (e.key !== 'Enter' || e.repeat) return;
+      e.preventDefault();
+      unlock();
+      setPhase({ k: 'count', n: 3 });
+    };
+    window.addEventListener('keydown', kd);
+    return () => window.removeEventListener('keydown', kd);
+  }, [phase.k]);
+
   const preStart = (k: InputKey): void => {
     setStartLane((l) =>
       Math.max(0, Math.min(LANES - 1, l + (k === 'L' ? -1 : 1)))
@@ -355,8 +375,9 @@ export const App = () => {
             {[...new Set(corners(track).map((c) => c.name))].join(', ')}
           </p>
           <p>
-            The 5 cars ahead drove earlier today. <b>They're solid</b>: they
-            hold you up, and you can ride their slipstream.
+            The 5 cars on your spot drove earlier today. They pass through you
+            until a gap opens, then <b>they're solid</b>: they hold you up, and
+            you can ride their slipstream.
           </p>
           <p className="how">
             <span>Swipe ← → to change lane</span>
@@ -364,13 +385,15 @@ export const App = () => {
             <span>
               Drive through a gold crate for a trap, swipe ↓ to drop it
             </span>
+            <span>Keys: ← → lane · Space brake · Enter trap</span>
           </p>
           <div className="row center">
             <button type="button" className="go" onClick={begin}>
               Start
             </button>
             <span className="small">
-              Swipe now to pick your start lane: {startLane + 1} of {LANES}
+              Swipe (or ← →) to pick your start lane: {startLane + 1} of {LANES}{' '}
+              · Enter to start
             </span>
           </div>
         </div>
