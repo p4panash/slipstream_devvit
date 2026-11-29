@@ -1,12 +1,21 @@
 import { CAR_LEN, OCCUPY, SAMPLE_EVERY, TICK_HZ } from './physics';
 
-/** A player input. L/R = swipe, B = brake pressed, b = brake released. */
-export type InputKey = 'L' | 'R' | 'B' | 'b';
+/** A player input. L/R = swipe, B = brake pressed, b = brake released, T = drop the trap you carry. */
+export type InputKey = 'L' | 'R' | 'B' | 'b' | 'T';
 export type Input = { t: number; k: InputKey };
 
 /** Cosmetic engine events kept with a run so a replay can draw them without re-simulating. */
 export type FxKind =
-  'slide' | 'verge' | 'bump' | 'oil' | 'cone' | 'sling' | 'refused';
+  | 'slide'
+  | 'verge'
+  | 'bump'
+  | 'oil'
+  | 'cone'
+  | 'sling'
+  | 'refused'
+  | 'crate'
+  | 'drop'
+  | 'trap';
 export type Fx = { t: number; k: FxKind };
 
 export type Recording = {
@@ -28,7 +37,19 @@ export type Recording = {
   timeMs: number;
   /** Ids of the recorded runs that were in this run's field (needed to replay it). */
   field: string[];
+  /** Traps this run dropped, in its own coordinates (the race places them with its grid shift). */
+  traps: DroppedTrap[];
+  /** Ids of the field's traps this run hit (each is then spent for every later driver). */
+  hits: string[];
+  /** Ids of the field's traps that were already spent when this run started (needed to replay it). */
+  spent: string[];
 };
+
+/** A trap on the road: dropped at tick `t`, at position `s` (S units), in `lane`. */
+export type DroppedTrap = { t: number; s: number; lane: number };
+
+/** A trap's id: the run that dropped it and its number in that run. */
+export const trapId = (recId: string, n: number): string => `${recId}#${n}`;
 
 export type Pos = {
   s: number;

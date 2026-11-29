@@ -24,6 +24,7 @@ import {
 } from '../shared/sim';
 import { displayName, raceStory } from '../shared/story';
 import { corners, makeTrack, nextCorner } from '../shared/track';
+import { buildChase } from './chase';
 import { buildGeo, buildScenery } from './geometry';
 import type { Scene } from './render';
 import { readPalette } from './render';
@@ -42,6 +43,7 @@ const VIEW = params.get('view');
 const AUTO = params.get('drive') === 'bot';
 const AT = params.get('at');
 const MOMENT = params.get('moment');
+const CAM = params.get('cam') === 'top' ? 'top' : 'chase';
 
 type Result = {
   race: Race;
@@ -72,8 +74,13 @@ const autopilot = (day: Day): Driver =>
   );
 
 /** For quick looks: the first tick of the autopilot race where a moment happens. */
-const findMoment = (day: Day, field: Placed[], moment: string): number => {
-  const r = createRace(day.track, field, undefined, 1);
+const findMoment = (
+  day: Day,
+  field: Placed[],
+  moment: string,
+  spent: readonly string[]
+): number => {
+  const r = createRace(day.track, field, undefined, 1, spent);
   const drive = autopilot(day);
   let since = -1;
   while (r.me.finishTick < 0 && r.tick < 60 * 120) {
@@ -96,15 +103,22 @@ const findMoment = (day: Day, field: Placed[], moment: string): number => {
           ? r.me.blockedBy >= 0 && seg !== undefined
           : moment === 'slide'
             ? r.me.skidT > 20
-            : false;
+            : moment === 'trap'
+              ? r.log.some((e) => e.k === 'trap' && r.tick - e.t === 4)
+              : moment === 'carry'
+                ? r.me.trap &&
+                  r.log.some((e) => e.k === 'crate' && r.tick - e.t === 40)
+                : false;
     since = ok ? (since < 0 ? r.tick : since) : -1;
-    if (ok && r.tick - since >= (moment === 'block' ? 20 : 8)) return r.tick;
+    const hold =
+      moment === 'block' ? 20 : moment === 'trap' || moment === 'carry' ? 0 : 8;
+    if (ok && r.tick - since >= hold) return r.tick;
   }
   return 600;
 };
 
 export const App = () => {
-  const [theme, setTheme] = useState<string>(params.get('theme') ?? 'dark');
+  const [theme, setTheme] = useState<string>(params.get('theme') ?? 'light');
   const [ghostsOn, setGhostsOn] = useState(params.get('ghosts') !== 'off');
   const [sound, setSound] = useState(!isMuted());
   const [mine, setMine] = useState<Recording[]>([]);
@@ -128,8 +142,17 @@ export const App = () => {
       dark: theme === 'dark',
     };
   }, [track, theme]);
+  const chase = useMemo(
+    () => buildChase(track, theme === 'dark'),
+    [track, theme]
+  );
 
   const pool = useMemo(() => [...day.pool, ...mine], [day, mine]);
+  // Traps spent today: by the day's drivers, then by your own earlier attempts.
+  const spent = useMemo(
+    () => [...day.spent, ...mine.flatMap((r) => r.hits)],
+    [day, mine]
+  );
   const myBest = mine.length ? Math.min(...mine.map((r) => r.timeMs)) : null;
   const pace = myBest ?? medianTime(day.pool.length ? day.pool : day.house);
   // 3 runs near your pace and 2 strangers drawn at random from today's board, new each attempt.
@@ -187,8 +210,8 @@ export const App = () => {
   // The live race object for the current attempt.
   const race = useMemo(() => {
     void raceKey;
-    return createRace(track, placed, undefined, startLane);
-  }, [track, placed, startLane, raceKey]);
+    return createRace(track, placed, undefined, startLane, spent);
+  }, [track, placed, startLane, raceKey, spent]);
   useEffect(() => {
     // Dev hook for tools/play.mjs (a scripted player that reads car positions like eyes would).
     if (params.get('debug') === '1') Object.assign(window, { __slip: race });
@@ -198,14 +221,14 @@ export const App = () => {
   const [frozen, setFrozen] = useState(false);
   const quickLook = (): void => {
     if (VIEW === 'results' || VIEW === 'champions') {
-      const r = runRace(track, placed, autopilot(day), undefined, 1);
+      const r = runRace(track, placed, autopilot(day), undefined, 1, spent);
       finish(r);
       if (VIEW === 'champions')
         window.setTimeout(() => setPhase({ k: 'champions' }), 80);
       return;
     }
     if (AT || MOMENT) {
-      const tick = MOMENT ? findMoment(day, placed, MOMENT) : Number(AT);
+      const tick = MOMENT ? findMoment(day, placed, MOMENT, spent) : Number(AT);
       const drive = autopilot(day);
       while (race.tick < tick && race.me.finishTick < 0)
         step(race, drive(race));
@@ -264,6 +287,8 @@ export const App = () => {
           ghosts={ghosts}
           ghostsOn={ghostsOn}
           rankOf={rankOf}
+          cam={CAM}
+          chase={chase}
           onPreStart={preStart}
           mode={{
             k: 'live',
@@ -283,6 +308,8 @@ export const App = () => {
           ghosts={[]}
           ghostsOn={false}
           rankOf={rankOf}
+          cam={CAM}
+          chase={chase}
           mode={{ k: 'champions', field: champField, onDone: () => {} }}
         />
       )}
@@ -334,6 +361,9 @@ export const App = () => {
           <p className="how">
             <span>Swipe ← → to change lane</span>
             <span>Hold to brake to your lane's number</span>
+            <span>
+              Drive through a gold crate for a trap, swipe ↓ to drop it
+            </span>
           </p>
           <div className="row center">
             <button type="button" className="go" onClick={begin}>
@@ -472,6 +502,16 @@ const Results = ({
             {(carDay.heldMs / 1000).toFixed(1)} s.
             {carDay.bestBeat
               ? ` It beat ${displayName(carDay.bestBeat, false)}.`
+              : ''}
+          </span>
+        )}
+        {carDay !== null && carDay.dropped > 0 && (
+          <span className="traps-line">
+            {carDay.trapped.length > 0
+              ? `Your traps spun ${carDay.trapped.map((n) => displayName(n, false)).join(', ')}.`
+              : 'Your traps are still lying in wait.'}
+            {carDay.dropped > carDay.trapped.length && carDay.trapped.length > 0
+              ? ` ${carDay.dropped - carDay.trapped.length} still lying in wait.`
               : ''}
           </span>
         )}

@@ -26,12 +26,16 @@ import {
   SLING_TICKS,
   SLING_V,
   TICK_HZ,
+  TRAP_BACK,
+  TRAP_KEEP,
+  TRAP_SLIP_TICKS,
   V_MIN,
   VERGE_KEEP,
   VMAX,
   accelAt,
 } from './physics';
 import type {
+  DroppedTrap,
   Fx,
   FxKind,
   Input,
@@ -40,7 +44,7 @@ import type {
   Pos,
   Recording,
 } from './recording';
-import { occupies, placedPos, timeMs } from './recording';
+import { occupies, placedPos, timeMs, trapId } from './recording';
 import type { Corner, Track } from './track';
 import { insideLane, nextCorner, segmentAt, segmentIndexAt } from './track';
 
@@ -64,6 +68,8 @@ export type Car = {
   draftOf: number;
   /** Field car index we last tried to pull alongside of and were refused (for the UI), or -1. */
   refusedT: number;
+  /** Carrying a trap (from a crate) to drop. */
+  trap: boolean;
   finishTick: number;
   timeMs: number;
 };
@@ -83,7 +89,10 @@ export type LogKind =
   | 'oil'
   | 'cone'
   | 'refused'
-  | 'lap';
+  | 'lap'
+  | 'crate' // picked up a trap
+  | 'drop' // dropped our trap
+  | 'trap'; // hit field car `car`'s trap
 export type LogEvent = {
   t: number;
   k: LogKind;
@@ -92,9 +101,27 @@ export type LogEvent = {
   lap: number;
 };
 
+/** A field car's trap in this race: it lands at `from` (race tick), at race position `s`. */
+export type RoadTrap = {
+  id: string;
+  car: number;
+  s: number;
+  lane: number;
+  from: number;
+  hit: boolean;
+};
+
 export type Race = {
   track: Track;
   field: Placed[];
+  /** The field's traps that were still live when this race started. */
+  traps: RoadTrap[];
+  /** Ids of the field traps spent before this race (stored with the run, so it replays). */
+  spent: string[];
+  /** Traps we dropped. */
+  dropped: DroppedTrap[];
+  /** Ids of field traps we hit. */
+  hits: string[];
   opts: RaceOpts;
   tick: number;
   me: Car;
@@ -124,16 +151,48 @@ const LANE_LIST = Array.from({ length: LANES }, (_, i) => i);
 
 const racing = (r: Race, p: Pos): boolean => !p.done && p.s < r.track.raceLen;
 
+/** The field's traps still live (not in `spent`), placed on this race's grid. */
+export const roadTraps = (
+  field: readonly Placed[],
+  spent: readonly string[]
+): RoadTrap[] => {
+  const out: RoadTrap[] = [];
+  field.forEach((f, car) => {
+    f.rec.traps.forEach((t, n) => {
+      const id = trapId(f.rec.id, n);
+      if (spent.includes(id)) return;
+      out.push({
+        id,
+        car,
+        s: t.s + f.offset,
+        lane: t.lane,
+        from: t.t + f.delay,
+        hit: false,
+      });
+    });
+  });
+  return out;
+};
+
 export const createRace = (
   track: Track,
   field: Placed[],
   opts: RaceOpts = DEFAULT_OPTS,
-  startLane = 1
+  startLane = 1,
+  spent: readonly string[] = []
 ): Race => {
   const pos = field.map((f) => placedPos(f, 0));
+  const traps = roadTraps(field, spent);
   return {
     track,
     field,
+    traps,
+    // Only the spent ids that matter to this field, so the stored list stays short.
+    spent: spent.filter((id) =>
+      field.some((f) => id.startsWith(`${f.rec.id}#`))
+    ),
+    dropped: [],
+    hits: [],
     opts,
     tick: 0,
     me: {
@@ -151,6 +210,7 @@ export const createRace = (
       blockedBy: -1,
       draftOf: -1,
       refusedT: -1,
+      trap: false,
       finishTick: -1,
       timeMs: 0,
     },
@@ -227,10 +287,26 @@ export const applyInput = (r: Race, k: InputKey): void => {
     if (!r.me.brake) r.inputCount++;
     r.me.brake = true;
   } else if (k === 'b') r.me.brake = false;
-  else {
+  else if (k === 'T') {
+    r.inputCount++;
+    dropTrap(r);
+  } else {
     r.inputCount++;
     startLaneChange(r, k === 'L' ? -1 : 1, false);
   }
+};
+
+const dropTrap = (r: Race): void => {
+  const me = r.me;
+  if (!me.trap) return;
+  me.trap = false;
+  r.dropped.push({
+    t: r.tick,
+    s: Math.max(0, me.s - TRAP_BACK),
+    lane: Math.max(0, Math.min(LANES - 1, Math.round(lateral(me) / 100))),
+  });
+  log(r, 'drop');
+  fx(r, 'drop');
 };
 
 /** Speed the throttle holds in corner c (the first half of an S holds the slower half's speed). */
@@ -358,6 +434,37 @@ export const step = (r: Race, keys: readonly InputKey[] = []): void => {
     }
   }
 
+  // Crates: drive through one with empty hands to carry a trap.
+  for (const c of track.crates) {
+    for (let lap = 0; lap < 3; lap++) {
+      const at = lap * track.lapLen + c.at;
+      if (
+        !me.trap &&
+        sOld < at &&
+        me.s >= at &&
+        c.lanes.some((l) => occupies(x, l))
+      ) {
+        me.trap = true;
+        log(r, 'crate');
+        fx(r, 'crate');
+      }
+    }
+  }
+
+  // The field's traps, once they have landed: each one you hit spins you and is spent.
+  for (const t of r.traps) {
+    if (t.hit || r.tick < t.from) continue;
+    if (sOld < t.s && me.s >= t.s && occupies(x, t.lane)) {
+      t.hit = true;
+      r.hits.push(t.id);
+      me.v = Math.floor((me.v * TRAP_KEEP) / 100);
+      me.slipT = TRAP_SLIP_TICKS;
+      me.skidT = SKID_TICKS;
+      log(r, 'trap', t.car);
+      fx(r, 'trap');
+    }
+  }
+
   // The field moves to the next tick; we may be held behind a car ahead.
   r.tick++;
   const prev = r.pos;
@@ -476,9 +583,10 @@ export const runRace = (
   field: Placed[],
   driver: Driver,
   opts: RaceOpts = DEFAULT_OPTS,
-  startLane = 1
+  startLane = 1,
+  spent: readonly string[] = []
 ): Race => {
-  const r = createRace(track, field, opts, startLane);
+  const r = createRace(track, field, opts, startLane, spent);
   while (r.me.finishTick < 0 && r.tick < MAX_TICKS) step(r, driver(r));
   return r;
 };
@@ -489,7 +597,8 @@ export const replayInputs = (
   field: Placed[],
   inputs: readonly Input[],
   startLane = 1,
-  opts: RaceOpts = DEFAULT_OPTS
+  opts: RaceOpts = DEFAULT_OPTS,
+  spent: readonly string[] = []
 ): Race => {
   let i = 0;
   const driver: Driver = (r) => {
@@ -502,7 +611,7 @@ export const replayInputs = (
     }
     return keys;
   };
-  return runRace(track, field, driver, opts, startLane);
+  return runRace(track, field, driver, opts, startLane, spent);
 };
 
 export const toRecording = (
@@ -522,6 +631,9 @@ export const toRecording = (
   finishTick: r.me.finishTick,
   timeMs: r.me.timeMs,
   field: r.field.map((f) => f.rec.id),
+  traps: r.dropped,
+  hits: r.hits,
+  spent: r.spent,
 });
 
 /** Finishing position among the field by time (1 = won). */

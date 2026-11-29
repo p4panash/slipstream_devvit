@@ -218,14 +218,16 @@ export const raceBot = (
   track: Track,
   bot: Bot,
   field: Recording[],
-  opts: RaceOpts = DEFAULT_OPTS
+  opts: RaceOpts = DEFAULT_OPTS,
+  spent: readonly string[] = []
 ): Race =>
   runRace(
     track,
     placeField(field),
     makeDriver(track, bot.skill, bot.id),
     opts,
-    startLaneOf(bot.skill)
+    startLaneOf(bot.skill),
+    spent
   );
 
 export const houseDrivers = (track: Track): Recording[] =>
@@ -286,6 +288,8 @@ export type Day = {
   house: Recording[];
   pool: Recording[];
   bots: Bot[];
+  /** Ids of every trap hit so far today: spent for all later drivers. */
+  spent: string[];
 };
 
 /**
@@ -301,13 +305,15 @@ export const simulateDay = (
   const bots = poolBots(track, n);
   const pool: Recording[] = [];
   const paceGuess = medianTime(house);
+  const spent: string[] = [];
   for (const bot of bots) {
     const solo = soloTime(track, bot.skill, bot.id);
     const field = chooseField(pool, house, pool.length > 0 ? solo : paceGuess);
-    const r = raceBot(track, bot, field, opts);
+    const r = raceBot(track, bot, field, opts, spent);
+    spent.push(...r.hits);
     pool.push(toRecording(r, bot.id, bot.name, false));
   }
-  return { track, house, pool, bots };
+  return { track, house, pool, bots, spent };
 };
 
 export const medianTime = (recs: Recording[]): number => {
@@ -327,6 +333,10 @@ export type CarDay = {
   towedMs: number;
   heldMs: number;
   bestBeat: string;
+  /** Who hit each of your traps, in the order the day's drivers raced (one name per trap at most). */
+  trapped: string[];
+  /** Traps you dropped. */
+  dropped: number;
 };
 
 /**
@@ -346,8 +356,12 @@ export const yourCarsDay = (
     towedMs: 0,
     heldMs: 0,
     bestBeat: '',
+    trapped: [],
+    dropped: mine.traps.length,
   };
   let bestBeatTime = Number.MAX_SAFE_INTEGER;
+  // Your traps start live; the first driver to hit one spends it for everyone after.
+  const spent = [...day.spent];
   for (const bot of day.bots) {
     const own = day.pool.find((r) => r.id === bot.id);
     const field = chooseField(
@@ -358,7 +372,12 @@ export const yourCarsDay = (
     );
     const idx = placeField(field).findIndex((p) => p.rec.id === mine.id);
     if (idx < 0) continue;
-    const r = raceBot(day.track, bot, field, opts);
+    const r = raceBot(day.track, bot, field, opts, spent);
+    for (const id of r.hits) {
+      if (spent.includes(id)) continue;
+      spent.push(id);
+      if (id.startsWith(`${mine.id}#`)) out.trapped.push(bot.name);
+    }
     out.raced++;
     const times = [
       r.me.timeMs,

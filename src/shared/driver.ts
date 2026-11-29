@@ -34,6 +34,11 @@ export type Skill = {
   slingAt: number;
   /** How far before a corner the bot moves to its planned lane. */
   decideM: number;
+  /**
+   * When to drop a trap it carries: 'corner' waits for the run-in to the next corner, where the
+   * drivers behind line up in the bot's lane; 'soon' drops it about a second after the pickup.
+   */
+  dropAt: 'corner' | 'soon';
 };
 
 /** The same lane at every corner of the race. */
@@ -60,6 +65,7 @@ export const makeDriver = (
   let held = 0;
   /** Corner index we have already braked for (one press per corner, like a person). */
   let brakedFor = -1;
+  let pickedAt = -1;
   const brakeNoise = new Map<number, number>();
   const hazardSeen = new Map<number, boolean>();
   const noiseFor = (ci: number): number => {
@@ -97,8 +103,14 @@ export const makeDriver = (
     cooldown = r.tick + 20;
   };
 
-  /** Index of a hazard within 40 m ahead in `lane` that this bot notices, or -1. */
+  /** Index of a hazard or landed trap within 40 m ahead in `lane` that this bot notices, or -1. */
   const hazardAhead = (r: Race, lane: number): number => {
+    for (let ti = 0; ti < r.traps.length; ti++) {
+      const t = r.traps[ti];
+      if (!t || t.hit || t.lane !== lane || r.tick < t.from) continue;
+      const d = t.s - r.me.s;
+      if (d > 0 && d < 40 * S_PER_M && sees(1000 + ti)) return 100 + ti;
+    }
     for (let hi = 0; hi < track.hazards.length; hi++) {
       const h = track.hazards[hi];
       if (!h || h.lane !== lane) continue;
@@ -167,6 +179,19 @@ export const makeDriver = (
     if (wantBrake && !me.brake) keys.push('B');
     if (!wantBrake && me.brake) keys.push('b');
 
+    // A trap from a crate.
+    if (me.trap) {
+      if (pickedAt < 0) pickedAt = r.tick;
+      const drop =
+        skill.dropAt === 'soon'
+          ? r.tick - pickedAt >= 60
+          : !inCorner && dist < 35 * S_PER_M;
+      if (drop) {
+        keys.push('T');
+        pickedAt = -1;
+      }
+    }
+
     // Lane changes.
     if (me.lc < 0 && r.tick >= cooldown) {
       // A hazard ahead in our lane.
@@ -221,6 +246,7 @@ export const tierSkill = (tier: SkillTier, plan: number[]): Skill => {
         patience: 0,
         slingAt: 0,
         decideM: 50,
+        dropAt: 'soon',
       };
     case 'club':
       return {
@@ -232,6 +258,7 @@ export const tierSkill = (tier: SkillTier, plan: number[]): Skill => {
         patience: 90,
         slingAt: 0,
         decideM: 60,
+        dropAt: 'soon',
       };
     case 'quick':
       return {
@@ -243,6 +270,7 @@ export const tierSkill = (tier: SkillTier, plan: number[]): Skill => {
         patience: 40,
         slingAt: 800,
         decideM: 70,
+        dropAt: 'corner',
       };
     case 'expert':
       return {
@@ -254,6 +282,7 @@ export const tierSkill = (tier: SkillTier, plan: number[]): Skill => {
         patience: 15,
         slingAt: 600,
         decideM: 80,
+        dropAt: 'corner',
       };
   }
 };

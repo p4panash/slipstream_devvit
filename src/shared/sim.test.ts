@@ -12,6 +12,7 @@ import {
   SLIDE_KEEP,
   SLIDE_TOLERANCE,
   SLING_MIN,
+  TRAP_KEEP,
   VMAX,
 } from './physics';
 import {
@@ -25,7 +26,7 @@ import {
   simulateDay,
 } from './pool';
 import type { Placed, Recording } from './recording';
-import { playedFinishTick } from './recording';
+import { playedFinishTick, trapId } from './recording';
 import type { Race } from './sim';
 import { createRace, replayInputs, runRace, step, toRecording } from './sim';
 import type { Straight, Track } from './track';
@@ -53,6 +54,7 @@ const testTrack = (): Track => {
     lapLen,
     raceLen: lapLen * 3,
     hazards: [],
+    crates: [],
   };
 };
 
@@ -82,6 +84,9 @@ const steadyRun = (
     finishTick: ticks + 10_000,
     timeMs: 99_999,
     field: [],
+    traps: [],
+    hits: [],
+    spent: [],
   };
 };
 const at = (rec: Recording): Placed => ({ rec, offset: 0, delay: 0 });
@@ -457,5 +462,107 @@ describe('circuits', () => {
         );
       }
     }
+  });
+});
+
+describe('traps', () => {
+  const crateTrack = (): Track => ({
+    ...testTrack(),
+    crates: [{ at: 100 * S_PER_M, lanes: [1, 2] }],
+  });
+
+  test('driving through a crate lane picks up a trap; other lanes do not', () => {
+    const inLane = createRace(crateTrack(), [], undefined, 1);
+    runTicks(inLane, 400);
+    expect(inLane.me.trap).toBe(true);
+    expect(inLane.log.some((e) => e.k === 'crate')).toBe(true);
+    const outside = createRace(crateTrack(), [], undefined, 0);
+    runTicks(outside, 400);
+    expect(outside.me.trap).toBe(false);
+  });
+
+  test('dropping lays the trap a car length behind, in your lane, once', () => {
+    const r = createRace(crateTrack(), [], undefined, 2);
+    runTicks(r, 400);
+    const sAt = r.me.s;
+    step(r, ['T']);
+    step(r, ['T']);
+    expect(r.dropped).toHaveLength(1);
+    expect(r.dropped[0]?.lane).toBe(2);
+    expect(r.dropped[0]?.s).toBe(sAt - CAR_LEN);
+    expect(r.me.trap).toBe(false);
+  });
+
+  test("a field car's trap spins you once it has landed, and is spent after", () => {
+    const owner: Recording = {
+      ...steadyRun('owner', 3, 30_000, 600 * S_PER_M, 4000),
+      traps: [{ t: 0, s: 150 * S_PER_M, lane: 1 }],
+    };
+    const hitRace = createRace(testTrack(), [at(owner)], undefined, 1);
+    let vBefore = 0;
+    while (hitRace.me.s < 150 * S_PER_M) {
+      vBefore = hitRace.me.v;
+      step(hitRace);
+    }
+    expect(hitRace.hits).toEqual([trapId('owner', 0)]);
+    expect(hitRace.me.v).toBeLessThanOrEqual(
+      Math.floor((vBefore * TRAP_KEEP) / 100) + 100
+    );
+    expect(hitRace.log.some((e) => e.k === 'trap' && e.car === 0)).toBe(true);
+
+    // Another lane misses it.
+    const miss = createRace(testTrack(), [at(owner)], undefined, 0);
+    runTicks(miss, 600);
+    expect(miss.hits).toEqual([]);
+
+    // Spent before the race: it is not on the road.
+    const spentRace = createRace(testTrack(), [at(owner)], undefined, 1, [
+      trapId('owner', 0),
+    ]);
+    runTicks(spentRace, 600);
+    expect(spentRace.hits).toEqual([]);
+    expect(spentRace.spent).toEqual([trapId('owner', 0)]);
+
+    // Not landed yet when you pass: no hit.
+    const late: Recording = {
+      ...owner,
+      traps: [{ t: 3000, s: 150 * S_PER_M, lane: 1 }],
+    };
+    const early = createRace(testTrack(), [at(late)], undefined, 1);
+    runTicks(early, 600);
+    expect(early.hits).toEqual([]);
+  });
+
+  test('a run with traps replays exactly from its inputs and spent list', () => {
+    const track = makeTrack('dec-04');
+    const day = simulateDay(track, 12);
+    const field = placeField(day.pool.slice(0, 5));
+    const drive = makeDriver(
+      track,
+      tierSkill('quick', cachedExpertPlan(track)),
+      'trap-replay'
+    );
+    const spent = day.spent.slice(0, 2);
+    const r = runRace(track, field, drive, undefined, 1, spent);
+    const rec = toRecording(r, 'me-1', 'you', false);
+    const again = replayInputs(
+      track,
+      field,
+      rec.inputs,
+      1,
+      undefined,
+      rec.spent
+    );
+    expect(again.me.timeMs).toBe(r.me.timeMs);
+    expect(again.hits).toEqual(r.hits);
+    expect(again.dropped).toEqual(r.dropped);
+  });
+
+  test('over a day each trap is hit at most once, and runs drop traps', () => {
+    const day = simulateDay(makeTrack('dec-02'), 40);
+    const hits = day.pool.flatMap((r) => r.hits);
+    expect(new Set(hits).size).toBe(hits.length);
+    expect(day.spent).toEqual(hits);
+    expect(day.pool.some((r) => r.traps.length > 0)).toBe(true);
   });
 });

@@ -1,4 +1,4 @@
-# Slipstream: handoff (state at 29 Nov 2026, evening)
+# Slipstream: handoff (state at 29 Nov 2026, late evening)
 
 Read this first, then `REPORT.md` (findings and numbers) and `README.md` (commands and URL parameters).
 
@@ -9,10 +9,20 @@ A daily lane racer for Reddit's Game of the Day Hackathon (Devvit Web). The dead
 **Hook:** "Every day, race real redditors. They drove earlier; their cars still race." The cars in your field are **solid recorded runs**: they hold you up, and you can draft them. Ghost racers in the hackathon field (Ghost Run, Updraft, Skyline Gauntlet, Maist) all use harmless pass-through ghosts. Solid, draftable recorded cars are the difference.
 
 **Two tests every idea must pass:**
+
 1. It's fun with no one else around.
 2. A stranger's action changes my next move.
 
 Today it is a **local prototype only**: a Vite page, with no Devvit server, Redis or upload. The user played it on a phone, liked it ("I can see it having a good chance"), and has more feedback coming.
+
+## Latest session (29 Nov, late): arcade chase view and traps
+
+The user asked for (1) a 3D arcade vibe in the spirit of a modern arcade racer (behind-the-car, curvy road, kerbs; no sun or skyline needed; "the way we handle the race is good", so the rules stay) and (2) traps you leave behind, which carry into later players' runs while nobody has hit them.
+
+- **Chase view** (`src/client/chase.ts`, now the default; `cam=top` keeps the old view): a pitched pseudo-3D camera (5.5 m up, 6.5 m back, solved so your car sits at 75% of the screen height), road strips every 2 m out to 320 m, curvature from the corners (capped at 1/29 m), cosmetic seeded hills, red/white kerbs, chevron boards on the outside of corners, pines, birches, lamps, chalets, a far ridge that slides with the heading, a start gantry and chequered line. Cars are drawn from behind with a flank sliver, brake lights, and a stripe and spoiler on yours. Cars behind you are see-through, ghosts behind you are hidden, the draft is a cyan tunnel on the road, spins rock the car with tyre smoke, and the slingshot adds speed lines. The light scheme (bright alpine day) is now the default; dark is a vivid dusk. Tokens are `--a-*`.
+- **Traps** (engine, pure and deterministic, 5 new tests): `Track.crates` (one row per lap, 2 of 4 lanes, its own RNG stream so circuits and hazards didn't change); input `T` drops the trap you carry a car length behind you; `Race.traps` are the field's still-live traps (landing at their drop tick + grid delay); a hit keeps 58% of speed with 0.8 s of no throttle and spends the trap. `Recording` gained `traps`, `hits`, `spent`. `simulateDay` spends traps in arrival order (`Day.spent`). Bots: quick/expert drop on the run-in to a corner, rookie/club about a second after pickup; bots dodge traps they see like hazards. Your car's day reports who your traps spun.
+- **Measured** (pool 40): 0.9–2.4 traps dropped per run, 0.3–1.0 hits per run, 2.5–7.6 live traps on the road in later runs, a mean 0.13–0.36 s lost to traps per race.
+- **Inputs:** traps add up to 3 more inputs per race (already over target).
 
 ## Where things are
 
@@ -44,6 +54,7 @@ Today it is a **local prototype only**: a Vite page, with no Devvit server, Redi
   - a medium or gentle bend.
 
   There is a short run to the line and **2 hazards** per lap: an oil slick or cones in one lane. They slow you, never crash you.
+
 - **Corners:** each lane has its own length and safe speed (2.45 × r^0.625, built from square roots only).
   - The inside lane is shorter but slower.
   - Entering above 103% of your lane's safe speed **slides** you one lane wide, costing speed plus 0.67 s without acceleration. Off the outside lane it's the snow, which costs more.
@@ -106,22 +117,22 @@ Today it is a **local prototype only**: a Vite page, with no Devvit server, Redi
 
 ### Tests and tools
 
-- **Tests:** 24 Vitest tests in `src/shared/sim.test.ts`: determinism, lane timing, corner safe speed and slides, blocking and refusal, drafting and slingshot, recording playback and replay, field choice (by pace, house fill, random mix), and the S-bend shape.
+- **Tests:** 29 Vitest tests in `src/shared/sim.test.ts`: determinism, lane timing, corner safe speed and slides, blocking and refusal, drafting and slingshot, recording playback and replay, field choice (by pace, house fill, random mix), and the S-bend shape.
 - **`npm run tune`:** the bot tuning report, written to `docs/tuning/tune.txt` in about 15 s.
 - **`tools/play.mjs`:** a real-time scripted player with a 180 ms reaction time. Its `sighted` mode reads car positions through `?debug=1`. Use it as a smoke test, not a judge of fun.
 - **Screenshots:** `docs/screens/`, numbered 01–11 at 390×844 and 20–27 at 390×512.
 
 ## Latest numbers (5 cars, 4 lanes, S-bends)
 
-| Measure | Value |
-|---|---|
-| Expert race time | about 62.3 s |
-| Drafting changes the finishing position | 66% of races |
-| Blocking: mean cost / costs over 0.3 s | 0.88 s / 67% of races |
-| Net effect of the field | about 0 s |
-| Expert line over naive line, solo / in a field | 2.5 s / 2.7 s |
-| Best line changed by the field | 7 of 7 circuits with pool 3 or 40; 5 of 7 with only 3 strangers' runs; 1 of 7 with house drivers only |
-| Inputs per race | 17–22 (scripted human-like player) |
+| Measure                                        | Value                                                                                                 |
+| ---------------------------------------------- | ----------------------------------------------------------------------------------------------------- |
+| Expert race time                               | about 62.3 s                                                                                          |
+| Drafting changes the finishing position        | 66% of races                                                                                          |
+| Blocking: mean cost / costs over 0.3 s         | 0.88 s / 67% of races                                                                                 |
+| Net effect of the field                        | about 0 s                                                                                             |
+| Expert line over naive line, solo / in a field | 2.5 s / 2.7 s                                                                                         |
+| Best line changed by the field                 | 7 of 7 circuits with pool 3 or 40; 5 of 7 with only 3 strangers' runs; 1 of 7 with house drivers only |
+| Inputs per race                                | 17–22 (scripted human-like player)                                                                    |
 
 ## Known issues and open questions
 

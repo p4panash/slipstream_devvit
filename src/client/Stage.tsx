@@ -15,6 +15,8 @@ import type { Driver, Race } from '../shared/sim';
 import { finishPlace, lateral, step } from '../shared/sim';
 import { displayName } from '../shared/story';
 import { nextCorner, segmentAt } from '../shared/track';
+import type { ChaseScene, DrawTrap } from './chase';
+import { readArcade, renderChase } from './chase';
 import { latOf } from './geometry';
 import type {
   BrakeLine,
@@ -50,6 +52,9 @@ type Props = {
   theme: string;
   /** Day rank by time of each run (pool runs only; house drivers have none). */
   rankOf: Map<string, number>;
+  /** 'chase': the behind-the-car arcade view; 'top': the earlier tilted top-down view. */
+  cam: 'chase' | 'top';
+  chase: ChaseScene;
 };
 
 /** The chase-camera tilt: the road plane leans back by TILT under a perspective of PERSP × height. */
@@ -68,6 +73,8 @@ export const Stage = ({
   onPreStart,
   theme,
   rankOf,
+  cam: camKind,
+  chase,
 }: Props) => {
   const wrap = useRef<HTMLDivElement>(null);
   const canvas = useRef<HTMLCanvasElement>(null);
@@ -80,6 +87,7 @@ export const Stage = ({
   const speedEl = useRef<HTMLDivElement>(null);
   const meterEl = useRef<HTMLDivElement>(null);
   const meterLabel = useRef<HTMLDivElement>(null);
+  const trapEl = useRef<HTMLDivElement>(null);
   const toastEl = useRef<HTMLDivElement>(null);
   const board = useRef<HTMLOListElement>(null);
   const keys = useRef<InputKey[]>([]);
@@ -106,6 +114,7 @@ export const Stage = ({
       }
       keys.current.push(k);
       if (k === 'L' || k === 'R') sfx.swipe();
+      if (k === 'T' && m.race.me.trap) sfx.drop();
       if (k === 'B') sfx.brake();
     };
     let start: { x: number; y: number; id: number } | null = null;
@@ -127,6 +136,18 @@ export const Stage = ({
     const move = (e: PointerEvent): void => {
       if (!start || e.pointerId !== start.id || swiped) return;
       const dx = e.clientX - start.x;
+      const dy = e.clientY - start.y;
+      if (dy > 26 && dy > Math.abs(dx) * 1.2) {
+        // Swipe down: drop the trap you carry behind you.
+        swiped = true;
+        window.clearTimeout(timer);
+        if (braking) {
+          braking = false;
+          push('b');
+        }
+        push('T');
+        return;
+      }
       if (Math.abs(dx) > 22 && Math.abs(dx) > Math.abs(e.clientY - start.y)) {
         swiped = true;
         window.clearTimeout(timer);
@@ -151,13 +172,16 @@ export const Stage = ({
       }
       if (e.key === 'ArrowLeft' || e.key === 'a') push('L');
       else if (e.key === 'ArrowRight' || e.key === 'd') push('R');
-      else if (e.key === ' ' || e.key === 'ArrowDown' || e.key === 's') {
+      else if (e.key === 'ArrowDown' || e.key === 'x') {
+        e.preventDefault();
+        push('T');
+      } else if (e.key === ' ' || e.key === 's') {
         e.preventDefault();
         push('B');
       }
     };
     const ku = (e: KeyboardEvent): void => {
-      if (e.key === ' ' || e.key === 'ArrowDown' || e.key === 's') push('b');
+      if (e.key === ' ' || e.key === 's') push('b');
     };
     el.addEventListener('pointerdown', down);
     window.addEventListener('pointermove', move);
@@ -184,6 +208,7 @@ export const Stage = ({
     const tctx = tcv ? tcv.getContext('2d') : null;
     if (!ctx) return;
     const pal = readPalette(el);
+    const apal = readArcade(el);
     const sc: Scene = { ...scene, pal };
     const cam = makeCam();
     let raf = 0;
@@ -197,7 +222,8 @@ export const Stage = ({
     let finishedSent = false;
     let wasDrafting = false;
     let doneAt = 0;
-    let camOff = -16 * S_PER_M;
+    const preOff = (camKind === 'chase' ? -7 : -16) * S_PER_M;
+    let camOff = preOff;
 
     const toast = (text: string, kind: string): void => {
       const t = toastEl.current;
@@ -227,7 +253,23 @@ export const Stage = ({
       const ch = Math.ceil(topU + 4);
       const cw = Math.ceil((w * (p + topU * sn)) / p + 8);
       const dpr = Math.min(1.5, window.devicePixelRatio || 1);
-      if (
+      if (camKind === 'chase') {
+        // The chase view draws flat, full screen, tags included.
+        const cdpr = Math.min(2, window.devicePixelRatio || 1);
+        if (
+          cv.width !== Math.round(w * cdpr) ||
+          cv.height !== Math.round(h * cdpr)
+        ) {
+          cv.width = Math.round(w * cdpr);
+          cv.height = Math.round(h * cdpr);
+          cv.style.width = `${w}px`;
+          cv.style.height = `${h}px`;
+          cv.style.left = '0px';
+          cv.style.top = '0px';
+          cv.style.transform = 'none';
+        }
+        ctx.setTransform(cdpr, 0, 0, cdpr, 0, 0);
+      } else if (
         cv.width !== Math.round(cw * dpr) ||
         cv.height !== Math.round(ch * dpr)
       ) {
@@ -240,7 +282,7 @@ export const Stage = ({
         cv.style.transformOrigin = '50% 100%';
         cv.style.transform = `perspective(${p}px) rotateX(${TILT}rad)`;
       }
-      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      if (camKind !== 'chase') ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
       const tdpr = Math.min(2, window.devicePixelRatio || 1);
       if (
         tcv &&
@@ -284,6 +326,9 @@ export const Stage = ({
       };
 
       let f: Frame;
+      let traps: DrawTrap[];
+      let carrying = false;
+      let spin = 0;
       if (m.k === 'live') {
         const r = m.race;
         if (m.started && !m.frozen && r.me.finishTick < 0) {
@@ -349,6 +394,14 @@ export const Stage = ({
                 `Lap ${Math.min(LAPS, Math.floor(r.me.s / r.track.lapLen) + 1)} of ${LAPS}`,
                 'info'
               );
+            } else if (e.k === 'crate') {
+              sfx.crate();
+              toast('Trap! Swipe ↓ to drop it', 'good');
+            } else if (e.k === 'drop') {
+              toast('Trap dropped: it waits for later drivers', 'good');
+            } else if (e.k === 'trap') {
+              sfx.trap();
+              toast(`Spun on ${who}'s trap!`, 'bad');
             } else if (e.k === 'draft' && !wasDrafting) sfx.draft();
           }
         } else logSeen = r.log.length;
@@ -435,6 +488,27 @@ export const Stage = ({
             })
           : [];
         skids = skids.filter((s) => s.m > r.me.s / S_PER_M - 40).slice(-240);
+        // Traps on the road: the field's (once landed, until hit) and the ones you dropped.
+        traps = [
+          ...r.traps
+            .filter((t) => !t.hit && r.tick >= t.from)
+            .map((t) => ({ key: t.id, s: t.s, lane: t.lane, mine: false })),
+          ...r.dropped.map((t, i) => ({
+            key: `mine-${i}`,
+            s: t.s,
+            lane: t.lane,
+            mine: true,
+          })),
+        ];
+        carrying = r.me.trap;
+        const lastTrap = [...r.log].reverse().find((e) => e.k === 'trap');
+        spin =
+          lastTrap && r.tick - lastTrap.t < 48
+            ? 1 - (r.tick - lastTrap.t) / 48
+            : 0;
+        if (trapEl.current)
+          trapEl.current.dataset.on =
+            r.me.trap && r.me.finishTick < 0 ? '1' : '0';
         // Recorded cars pass through each other: draw the one behind see-through while they overlap.
         for (let i = 0; i < cars.length; i++) {
           const a = cars[i];
@@ -446,8 +520,7 @@ export const Stage = ({
               a.phase = true;
           }
         }
-        camOff +=
-          ((m.started ? 0 : -16 * S_PER_M) - camOff) * Math.min(1, dt * 3);
+        camOff += ((m.started ? 0 : preOff) - camOff) * Math.min(1, dt * 3);
         // The brake line: where you must start braking, at your speed, for your lane of the next corner.
         let brakeLine: BrakeLine | null = null;
         {
@@ -609,6 +682,16 @@ export const Stage = ({
             phase: false,
           };
         });
+        traps = field.flatMap((p, i) =>
+          p.rec.traps
+            .filter((t) => champTick >= t.t + p.delay)
+            .map((t, n) => ({
+              key: `${i}-${n}`,
+              s: t.s + p.offset,
+              lane: t.lane,
+              mine: false,
+            }))
+        );
         f = {
           camS,
           cars,
@@ -651,7 +734,10 @@ export const Stage = ({
       if (toastEl.current && now > toastUntil)
         toastEl.current.classList.remove('show');
       for (const s of f.skids) s.age += dt;
-      render(ctx, cw, ch, sc, f, cam, view);
+      if (camKind === 'chase') {
+        tctx?.clearRect(0, 0, w, h);
+        renderChase(ctx, w, h, chase, apal, f, { traps, carrying, spin });
+      } else render(ctx, cw, ch, sc, f, cam, view);
       raf = requestAnimationFrame(frame);
     };
     raf = requestAnimationFrame(frame);
@@ -660,11 +746,11 @@ export const Stage = ({
       updateLoops(0, false, false);
     };
     // The loop reads the latest mode from a ref; restart only for a new scene or theme.
-  }, [scene, theme]);
+  }, [scene, theme, chase, camKind]);
 
   const champions = mode.k === 'champions';
   return (
-    <div className="stage" ref={wrap}>
+    <div className="stage" ref={wrap} data-cam={camKind}>
       <canvas ref={canvas} className="road" />
       <canvas ref={tagCanvas} className="tags" />
       <div className="hud-top">
@@ -692,6 +778,10 @@ export const Stage = ({
             <div className="meter-label" ref={meterLabel}>
               Slipstream
             </div>
+          </div>
+          <div className="trap-slot" ref={trapEl} data-on="0">
+            <span>✸</span>
+            <small>Swipe ↓</small>
           </div>
         </div>
       )}

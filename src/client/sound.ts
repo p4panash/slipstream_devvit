@@ -132,6 +132,18 @@ export const sfx = {
     tone(660, 0, 0.1, 0.06);
     tone(880, 0.1, 0.14, 0.06);
   },
+  crate: (): void => {
+    tone(740, 0, 0.08, 0.07, 'square');
+    tone(1110, 0.07, 0.12, 0.07, 'square');
+  },
+  drop: (): void => {
+    tone(220, 0, 0.12, 0.1, 'triangle', 110);
+    noise(0.02, 0.12, 0.08, 'lowpass', 900, 300, 1);
+  },
+  trap: (): void => {
+    tone(880, 0, 0.5, 0.08, 'sawtooth', 160);
+    noise(0, 0.45, 0.18, 'bandpass', 1500, 400, 2);
+  },
   finish: (): void => {
     [523, 659, 784, 1047].forEach((f, i) =>
       tone(f, i * 0.09, 0.3, 0.08, 'triangle')

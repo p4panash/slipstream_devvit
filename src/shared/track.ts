@@ -45,12 +45,16 @@ export type Hazard = {
   len: number;
 };
 
+/** A row of trap crates across some lanes, at lap position `at`. Drive through one to carry a trap. */
+export type Crate = { at: number; lanes: number[] };
+
 export type Track = {
   seed: string;
   segments: Segment[];
   lapLen: number;
   raceLen: number;
   hazards: Hazard[];
+  crates: Crate[];
 };
 
 type CornerSpec = { radiusM: number; degrees: number };
@@ -206,7 +210,24 @@ export const makeTrack = (seed: string): Track => {
     hazards.push({ kind, lane, at, len: (kind === 'oil' ? 6 : 1) * S_PER_M });
   }
   hazards.sort((a, b) => a.at - b.at);
-  return { seed, segments, lapLen, raceLen: lapLen * LAPS, hazards };
+
+  // One crate row per lap, in 2 of the 4 lanes, on a long straight and clear of the hazards.
+  // Its own random stream, so adding crates left the circuits and hazards unchanged.
+  const crng = makeRng(`crates:${seed}`);
+  const crates: Crate[] = [];
+  const longest = [...straights].sort((a, b) => b.len - a.len);
+  for (const st of longest) {
+    const room = st.len - 50 * S_PER_M;
+    if (room <= 0) continue;
+    const at =
+      st.start + 20 * S_PER_M + Math.floor((room / 1000) * crng.int(1000));
+    if (hazards.some((h) => Math.abs(h.at - at) < 20 * S_PER_M)) continue;
+    const a = crng.int(LANES);
+    const b = (a + 1 + crng.int(LANES - 1)) % LANES;
+    crates.push({ at, lanes: [a, b].sort((x, y) => x - y) });
+    break;
+  }
+  return { seed, segments, lapLen, raceLen: lapLen * LAPS, hazards, crates };
 };
 
 /** Lap coordinate of a race position. */

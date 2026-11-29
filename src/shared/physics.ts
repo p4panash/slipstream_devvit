@@ -57,5 +57,11 @@ export const OIL_KEEP = 82; // % of speed kept
 export const OIL_SLIP_TICKS = 30; // no acceleration while slipping
 export const CONE_KEEP = 68;
 
+// Traps: picked up from a crate row (one per lap), dropped behind you, waiting for later drivers.
+export const TRAP_KEEP = 58; // % of speed kept when you hit one
+export const TRAP_SLIP_TICKS = 48; // spinning: no acceleration for 0.8 s
+/** A trap lands this far behind the car that drops it. */
+export const TRAP_BACK = CAR_LEN;
+
 export const LAPS = 3;
 export const SAMPLE_EVERY = 6; // 10 Hz recording
