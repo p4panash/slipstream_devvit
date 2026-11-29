@@ -15,7 +15,7 @@ Why it's still only a conditional go:
 
 ## What was built
 
-`~/Personal Projects/slipstream_devvit`, its own local git repo, 9 commits, not pushed.
+`~/Personal Projects/slipstream_devvit`, its own local git repo, committed as it went, not pushed.
 
 - **`src/shared/`: a pure, deterministic engine.**
   - Fixed 60 Hz step.
