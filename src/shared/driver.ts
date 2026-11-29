@@ -14,7 +14,7 @@ import { makeRng } from './rng';
 import type { Driver, Race } from './sim';
 import { alongside } from './sim';
 import type { Track } from './track';
-import { corners, nextCorner } from './track';
+import { corners, hazardOn, nextCorner } from './track';
 
 /** How a bot drives. All distances in metres, all percentages 0–100. */
 export type Skill = {
@@ -113,8 +113,8 @@ export const makeDriver = (
     }
     for (let hi = 0; hi < track.hazards.length; hi++) {
       const h = track.hazards[hi];
-      if (!h || h.lane !== lane) continue;
       const lap = Math.floor(r.me.s / track.lapLen);
+      if (!h || h.lane !== lane || !hazardOn(h, lap)) continue;
       const d = lap * track.lapLen + h.at - r.me.s;
       if (d > 0 && d < 40 * S_PER_M && sees(lap * 10 + hi)) return hi;
     }

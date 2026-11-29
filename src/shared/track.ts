@@ -1,4 +1,12 @@
-import { LANE_WIDTH_M, LANES, LAPS, S_PER_M, S_PER_MM, VMAX } from './physics';
+import {
+  HAZARD_FROM_LINE,
+  LANE_WIDTH_M,
+  LANES,
+  LAPS,
+  S_PER_M,
+  S_PER_MM,
+  VMAX,
+} from './physics';
 import { makeRng } from './rng';
 
 export type CornerKind = 'gentle' | 'medium' | 'hairpin' | 'esse' | 'carousel';
@@ -38,6 +46,13 @@ export type Corner = {
 export type Segment = Straight | Corner;
 
 export type HazardKind = 'oil' | 'cone';
+/**
+ * Is hazard h on the road on `lap` (0 = the first)? The field leaves the grid bunched up, so a
+ * hazard close after the line appears from lap 2.
+ */
+export const hazardOn = (h: Hazard, lap: number): boolean =>
+  lap >= 1 || h.at >= HAZARD_FROM_LINE;
+
 export type Hazard = {
   kind: HazardKind;
   lane: number;
@@ -339,17 +354,21 @@ const finishTrack = (
   lapLen: number,
   rng: ReturnType<typeof makeRng>
 ): Track => {
-  // Two hazards per lap, on the longer straights, at least 30 m from either end.
+  // Two hazards per lap, on straights with room: 15 m in (30 m after the line), 20 m before the
+  // braking zone. A hazard in the first HAZARD_FROM_LINE after the line appears from lap 2 (see
+  // `hazardOn`), once the field has spread out.
   const hazards: Hazard[] = [];
+  const lo = (g: Straight): number =>
+    g.start + (g.start === 0 ? 30 : 15) * S_PER_M;
+  const hi = (g: Straight): number => g.start + g.len - 20 * S_PER_M;
   const straights = segments.filter(
-    (g): g is Straight => g.kind === 'straight' && g.len >= 70 * S_PER_M
+    (g): g is Straight => g.kind === 'straight' && hi(g) - lo(g) >= 10 * S_PER_M
   );
-  for (let i = 0; i < 2 && straights.length > 0; i++) {
+  for (let i = 0; hazards.length < 2 && i < 8 && straights.length > 0; i++) {
     const st = straights[(i + rng.int(straights.length)) % straights.length];
     if (!st) continue;
-    const room = st.len - 60 * S_PER_M;
-    const at =
-      st.start + 30 * S_PER_M + Math.floor((room / 1000) * rng.int(1000));
+    const room = hi(st) - lo(st);
+    const at = lo(st) + Math.floor((room / 1000) * rng.int(1000));
     const kind: HazardKind = rng.int(2) === 0 ? 'oil' : 'cone';
     const lane = rng.int(LANES);
     if (hazards.some((h) => Math.abs(h.at - at) < 25 * S_PER_M)) continue;

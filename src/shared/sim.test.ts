@@ -3,6 +3,7 @@ import type { SkillTier } from './driver';
 import { constPlan, makeDriver, tierSkill } from './driver';
 import {
   BRAKE,
+  HAZARD_FROM_LINE,
   LANES,
   CAR_LEN,
   DRAFT_RANGE,
@@ -52,7 +53,7 @@ import {
   toRecording,
 } from './sim';
 import type { Straight, Track } from './track';
-import { insideLane, makeCorner, makeTrack } from './track';
+import { hazardOn, insideLane, makeCorner, makeTrack } from './track';
 
 /** A test track: a 300 m straight, then a right-hand hairpin, then 200 m. No hazards. */
 const testTrack = (): Track => {
@@ -702,8 +703,6 @@ describe('rivals are solid traffic', () => {
     earlyMoves: number;
     unfinished: number;
     refusedFromBehind: number;
-    hazards: number;
-    boxedHits: number;
     races: number;
   };
 
@@ -714,8 +713,6 @@ describe('rivals are solid traffic', () => {
       earlyMoves: 0,
       unfinished: 0,
       refusedFromBehind: 0,
-      hazards: 0,
-      boxedHits: 0,
       races: 0,
     };
     const tiers: SkillTier[] = ['rookie', 'club', 'quick', 'expert'];
@@ -747,17 +744,10 @@ describe('rivals are solid traffic', () => {
         );
         const lanes = r.rv.map((v) => v.lane);
         let logged = 0;
-        // Was each side blocked (a car beside you, or the edge), tick by tick?
-        const boxed: boolean[] = [];
         while (
           r.tick < MAX_TICKS &&
           (r.me.finishTick < 0 || r.rv.some((v) => v.s < track.raceLen))
         ) {
-          const L = r.me.lane;
-          boxed.push(
-            (L === 0 || alongside(r, L - 1) >= 0) &&
-              (L === LANES - 1 || alongside(r, L + 1) >= 0)
-          );
           const beforeS = r.rv.map((v) => v.s);
           const meBefore = r.me.s;
           step(r, r.me.finishTick < 0 ? driver(r) : []);
@@ -767,10 +757,6 @@ describe('rivals are solid traffic', () => {
               (beforeS[e.car] ?? 0) - meBefore <= -CAR_LEN
             )
               out.refusedFromBehind++;
-            if (e.k === 'cone' || e.k === 'oil') {
-              out.hazards++;
-              if (boxed.slice(-45).every(Boolean)) out.boxedHits++;
-            }
           }
           logged = r.log.length;
           const cars = r.pos
@@ -841,11 +827,6 @@ describe('rivals are solid traffic', () => {
     expect(alongside(r2, 0)).toBe(0);
   });
 
-  test('nobody boxes you into a hazard: a car beside you lifts to let you over', () => {
-    // A hit with both sides blocked for the 0.75 s before it.
-    expect(result.boxedHits).toBe(0);
-  });
-
   test('within a grid row, cars start in the order of the lanes they head for', () => {
     const track = makeTrack('dec-04');
     const day = simulateDay(track, 16);
@@ -859,6 +840,54 @@ describe('rivals are solid traffic', () => {
           expect(ha).toBeLessThanOrEqual(hb);
         }
     }
+  });
+
+  test('the start is clear: lap 1 has no hazard in the first HAZARD_FROM_LINE after the line', () => {
+    let total = 0;
+    for (let d = 1; d <= 60; d++) {
+      const track = makeTrack(`day-${d}`);
+      expect(track.hazards.length).toBeGreaterThan(0);
+      total += track.hazards.length;
+      for (const h of track.hazards) {
+        if (h.at < HAZARD_FROM_LINE) expect(hazardOn(h, 0)).toBe(false);
+        expect(hazardOn(h, 1)).toBe(true);
+      }
+    }
+    expect(total / 60).toBeGreaterThan(1.5);
+    // Driving through a start-straight hazard's lane on lap 1 costs nothing.
+    const track = makeTrack('day-1');
+    const early = track.hazards.find((h) => h.at < HAZARD_FROM_LINE);
+    if (early) {
+      const r = createRace(track, [], undefined, early.lane);
+      while (r.me.s < early.at + 10 * S_PER_M) step(r);
+      expect(r.log.some((e) => e.k === 'cone' || e.k === 'oil')).toBe(false);
+    }
+  });
+
+  test('a rival makes lost time back only in a slipstream', () => {
+    // Two cars in lane 2 on the long straight: a leader, and a rival 6 m behind it that has lost 3 m.
+    const lead = steadyRun('lead', 2, 30_000, 60 * S_PER_M, 1500);
+    const back = steadyRun('back', 2, 30_000, 54 * S_PER_M - CAR_LEN, 1500);
+    const alone = steadyRun('alone', 0, 30_000, 54 * S_PER_M - CAR_LEN, 1500);
+    const r = createRace(
+      testTrack(),
+      [at(lead), at(back), at(alone)],
+      undefined,
+      3
+    );
+    r.tick = DRAFT_FROM_TICK;
+    syncField(r);
+    for (const i of [1, 2]) {
+      const v = r.rv[i];
+      if (v) {
+        v.lag = 3 * S_PER_M;
+        v.s -= v.lag;
+      }
+    }
+    runTicks(r, 30);
+    // In the leader's slipstream it gains; on its own it doesn't.
+    expect(r.rv[1]?.lag ?? 0).toBeLessThan(3 * S_PER_M);
+    expect(r.rv[2]?.lag ?? 0).toBe(3 * S_PER_M);
   });
 
   test('a rival held up loses time in this race, and the race place counts it', () => {

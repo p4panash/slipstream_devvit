@@ -11,7 +11,6 @@ import {
   DRAFT_RANGE,
   START_BACK,
   DRAFT_V,
-  GIVE_LOOK,
   LANE_CHANGE_TICKS,
   LANES,
   METER_CHARGE,
@@ -22,10 +21,8 @@ import {
   S_PER_MM,
   RIVAL_CUT_TICKS,
   RIVAL_GAP,
-  RIVAL_GIVE,
   RIVAL_HAZARD_LOOK,
   RIVAL_PASS_AFTER,
-  RIVAL_RECOVER,
   SAMPLE_EVERY,
   SKID_TICKS,
   SLIDE_KEEP,
@@ -56,7 +53,13 @@ import type {
 } from './recording';
 import { occupies, playback, timeMs, trapId } from './recording';
 import type { Corner, Track } from './track';
-import { insideLane, nextCorner, segmentAt, segmentIndexAt } from './track';
+import {
+  hazardOn,
+  insideLane,
+  nextCorner,
+  segmentAt,
+  segmentIndexAt,
+} from './track';
 
 export type Car = {
   s: number;
@@ -234,46 +237,10 @@ const hazardAhead = (
   for (const h of track.hazards)
     for (let lap = 0; lap < 3; lap++) {
       const d = lap * track.lapLen + h.at - s;
+      if (!hazardOn(h, lap)) continue;
       if (h.lane === lane && d > from && d < look) return true;
     }
   return false;
-};
-
-/** Racing rivals beside us (at `meS`) in `lane` (see `alongside`). */
-const besideIn = (r: Race, lane: number, meS: number): number[] => {
-  const out: number[] = [];
-  for (let i = 0; i < r.rv.length; i++) {
-    const v = r.rv[i];
-    if (!v || v.s >= r.track.raceLen) continue;
-    const d = v.s - meS;
-    if (rivalIn(v, lane) && d > -CAR_LEN && d < CAR_LEN + ALONGSIDE_MARGIN)
-      out.push(i);
-  }
-  return out;
-};
-
-/**
- * Who gives you room: with a hazard ahead in your lane and both sides blocked by cars beside you
- * (or the edge), the cars on the side that needs the least room lift, so you can slot in behind
- * them. Empty if nobody needs to.
- */
-export const givesRoom = (r: Race, meS = r.me.s): number[] => {
-  const me = r.me;
-  if (me.finishTick >= 0 || me.lc >= 0 || meS < 0) return [];
-  if (!hazardAhead(r.track, meS, me.lane, 0, GIVE_LOOK)) return [];
-  let best: number[] = [];
-  let bestNeed = Number.MAX_SAFE_INTEGER;
-  for (const side of [me.lane - 1, me.lane + 1]) {
-    if (side < 0 || side >= LANES) continue;
-    const cars = besideIn(r, side, meS);
-    if (cars.length === 0) return [];
-    const need = Math.max(...cars.map((i) => (r.rv[i]?.s ?? 0) - meS));
-    if (need < bestNeed) {
-      bestNeed = need;
-      best = cars;
-    }
-  }
-  return best;
 };
 
 /**
@@ -296,20 +263,40 @@ const laneClear = (
     return -d >= RIVAL_GAP + Math.max(0, ds - v.ds) * RIVAL_CUT_TICKS;
   };
   if (meOn && carIn(r.me, lane) && !room(r.me.s, r.me.v)) return false;
-  // Never move in beside you when your lane has a hazard ahead: that lane is your way round it.
-  if (
-    meOn &&
-    Math.abs(lane - r.me.lane) === 1 &&
-    Math.abs(r.me.s - v.s) < RIVAL_GAP + CAR_LEN &&
-    hazardAhead(r.track, r.me.s, r.me.lane, 0, GIVE_LOOK)
-  )
-    return false;
   for (let j = 0; j < r.rv.length; j++) {
     const o = r.rv[j];
     if (j === i || !o || o.s >= r.track.raceLen) continue;
     if (rivalIn(o, lane) && !room(o.s, o.ds)) return false;
   }
   return true;
+};
+
+/**
+ * Is rival i in a slipstream (last tick's positions): on a straight, not changing lane, within
+ * DRAFT_RANGE behind a car (you or a rival) in its lane, once the start window is over?
+ */
+const rivalDrafting = (
+  r: Race,
+  i: number,
+  meS: number | null,
+  prevS: readonly number[]
+): boolean => {
+  const v = r.rv[i];
+  if (!v || v.lc >= 0 || r.tick < DRAFT_FROM_TICK || !r.opts.drafting)
+    return false;
+  if (segmentAt(r.track, v.s).kind !== 'straight') return false;
+  const tows = (s: number): boolean => {
+    const gap = s - CAR_LEN - v.s;
+    return gap >= 0 && gap <= DRAFT_RANGE;
+  };
+  if (meS !== null && r.me.finishTick < 0 && carIn(r.me, v.lane) && tows(meS))
+    return true;
+  for (let j = 0; j < r.rv.length; j++) {
+    const o = r.rv[j];
+    if (j === i || !o || (prevS[j] ?? 0) >= r.track.raceLen) continue;
+    if (rivalIn(o, v.lane) && tows(prevS[j] ?? 0)) return true;
+  }
+  return false;
 };
 
 /** A rival's lane: finish a change, or start one toward its recorded lane (or out to pass). */
@@ -362,9 +349,6 @@ const moveField = (r: Race, me: { sOld: number; x: number } | null): Pos[] => {
   order.sort((a, b) => sOf(b) - sOf(a) || a - b);
   const done: boolean[] = r.rv.map(() => false);
   let meDone = false;
-  // Rivals haven't moved yet this tick, so measure from where you were too.
-  const yielders = me ? givesRoom(r, me.sOld) : [];
-  const myDs = me ? r.me.s - me.sOld : 0;
   r.me.blockedBy = -1;
   for (const i of order) {
     if (i < 0) {
@@ -377,11 +361,10 @@ const moveField = (r: Race, me: { sOld: number; x: number } | null): Pos[] => {
     if (!v || !f) continue;
     const sPrev = v.s;
     const rec = recordedAt(f, r.tick);
-    const giving = yielders.includes(i);
-    if (!giving && v.heldT === 0) v.lag = Math.max(0, v.lag - RIVAL_RECOVER);
+    // Time lost in traffic comes back only the way it does for anyone: in a slipstream.
+    if (v.lag > 0 && rivalDrafting(r, i, me ? me.sOld : null, prevS))
+      v.lag = Math.max(0, v.lag - DRAFT_V);
     let s = Math.max(sPrev, rec.s - v.lag);
-    // Giving you room: drive slower than you until you can move over behind it.
-    if (giving) s = Math.min(s, sPrev + Math.max(0, myDs - RIVAL_GIVE));
     let held = false;
     if (sPrev < len && r.opts.blocking) {
       const inLane = (l: number): boolean => rivalIn(v, l);
@@ -412,7 +395,7 @@ const moveField = (r: Race, me: { sOld: number; x: number } | null): Pos[] => {
     v.s = s;
     v.ds = s - sPrev;
     v.lag = Math.max(0, rec.s - s);
-    v.heldT = held || giving ? v.heldT + 1 : 0;
+    v.heldT = held ? v.heldT + 1 : 0;
     if (sPrev < len && s >= len && v.finishTick < 0) {
       v.finishTick = r.tick;
       v.timeMs = timeMs(r.tick - 1, len - sPrev, Math.max(1, s - sPrev));
@@ -765,6 +748,7 @@ export const step = (r: Race, keys: readonly InputKey[] = []): void => {
   for (const h of track.hazards) {
     for (let lap = 0; lap < 3; lap++) {
       const at = lap * track.lapLen + h.at;
+      if (!hazardOn(h, lap)) continue;
       if (sOld < at && me.s >= at && occupies(x, h.lane)) {
         if (h.kind === 'oil') {
           me.v = Math.floor((me.v * OIL_KEEP) / 100);

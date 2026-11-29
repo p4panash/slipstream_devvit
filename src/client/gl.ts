@@ -7,6 +7,7 @@ import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js
 import { CAR_LEN, LANE_WIDTH_M, LANES, S_PER_M } from '../shared/physics';
 import { makeRng } from '../shared/rng';
 import type { Track } from '../shared/track';
+import { hazardOn } from '../shared/track';
 import type { Geo } from './geometry';
 import { ROAD_HALF_M, buildGeo, latOf, pointAt } from './geometry';
 import type { DrawCar, Frame, FrameExtras, Palette } from './frame';
@@ -819,6 +820,7 @@ export const createGlView = (
   );
   for (let lap = -1; lap <= 3; lap++)
     for (const hz of track.hazards) {
+      if (!hazardOn(hz, lap)) continue;
       const m = lap * lapM + hz.at / S_PER_M;
       const lat = latOf(hz.lane * 100);
       if (hz.kind === 'oil') {
