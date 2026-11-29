@@ -109,7 +109,7 @@ test.skipIf(!process.env.TUNE)(
         )
         .join(', ');
       out(
-        `- ${seed}: lap ${(tr.lapLen / 60000).toFixed(0)} m; ${cs}; hazards ${tr.hazards.map((h) => `${h.kind} lane ${h.lane}`).join(', ')}; expert lap plan ${cachedExpertPlan(tr).slice(0, 3).join('-')}`
+        `- ${seed}: lap ${(tr.lapLen / 60000).toFixed(0)} m; ${cs}; hazards ${tr.hazards.map((h) => `${h.kind} lane ${h.lane}`).join(', ')}; expert lap plan ${cachedExpertPlan(tr).slice(0, corners(tr).length).join('-')}`
       );
     }
 
@@ -221,9 +221,9 @@ test.skipIf(!process.env.TUNE)(
       const day = days.get(seed);
       if (!day) continue;
       const expert = tierSkill('expert', cachedExpertPlan(tr));
-      const midSame = { ...expert, plan: constPlan(1) };
+      const midSame = { ...expert, plan: constPlan(tr, 1) };
       const naive: Skill = {
-        ...tierSkill('club', constPlan(1)),
+        ...tierSkill('club', constPlan(tr, 1)),
         noise: 0,
         patience: 0,
         slingAt: 0,

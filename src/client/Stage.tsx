@@ -1,5 +1,6 @@
 import { useEffect, useRef } from 'react';
 import {
+  BRAKE,
   LAPS,
   METER_MAX,
   SLIDE_TOLERANCE,
@@ -15,8 +16,16 @@ import { finishPlace, lateral, step } from '../shared/sim';
 import { displayName } from '../shared/story';
 import { nextCorner, segmentAt } from '../shared/track';
 import { latOf } from './geometry';
-import type { DrawCar, DrawGhost, Frame, Scene, Skid } from './render';
-import { makeCam, readPalette, render } from './render';
+import type {
+  BrakeLine,
+  DrawCar,
+  DrawGhost,
+  Frame,
+  Scene,
+  Skid,
+  View,
+} from './render';
+import { makeCam, pxPerM, readPalette, render } from './render';
 import { sfx, updateLoops } from './sound';
 import { colourFor, decelerating, recVisual } from './visuals';
 
@@ -39,7 +48,15 @@ type Props = {
   /** Called with a key the player pressed before the start (to pick a lane). */
   onPreStart?: (k: InputKey) => void;
   theme: string;
+  /** Day rank by time of each run (pool runs only; house drivers have none). */
+  rankOf: Map<string, number>;
 };
+
+/** The chase-camera tilt: the road plane leans back by TILT under a perspective of PERSP × height. */
+const TILT = (30 * Math.PI) / 180;
+const PERSP = 2;
+/** The camera centre sits this far up from the bottom of the screen (fraction of its height). */
+const CAR_FROM_BOTTOM = 0.27;
 
 const kmh = (mmps: number): number => Math.round((mmps * 3.6) / 1000);
 
@@ -50,9 +67,12 @@ export const Stage = ({
   ghostsOn,
   onPreStart,
   theme,
+  rankOf,
 }: Props) => {
   const wrap = useRef<HTMLDivElement>(null);
   const canvas = useRef<HTMLCanvasElement>(null);
+  const tagCanvas = useRef<HTMLCanvasElement>(null);
+  const speedTarget = useRef<HTMLElement>(null);
   const hudLap = useRef<HTMLSpanElement>(null);
   const hudPos = useRef<HTMLSpanElement>(null);
   const hudTime = useRef<HTMLSpanElement>(null);
@@ -64,11 +84,11 @@ export const Stage = ({
   const board = useRef<HTMLOListElement>(null);
   const keys = useRef<InputKey[]>([]);
   const modeRef = useRef(mode);
-  const ghostRef = useRef({ ghosts, ghostsOn });
+  const ghostRef = useRef({ ghosts, ghostsOn, rankOf });
   const preStart = useRef(onPreStart);
   useEffect(() => {
     modeRef.current = mode;
-    ghostRef.current = { ghosts, ghostsOn };
+    ghostRef.current = { ghosts, ghostsOn, rankOf };
     preStart.current = onPreStart;
   });
 
@@ -160,6 +180,8 @@ export const Stage = ({
     const el = wrap.current;
     if (!cv || !el) return;
     const ctx = cv.getContext('2d');
+    const tcv = tagCanvas.current;
+    const tctx = tcv ? tcv.getContext('2d') : null;
     if (!ctx) return;
     const pal = readPalette(el);
     const sc: Scene = { ...scene, pal };
@@ -197,16 +219,69 @@ export const Stage = ({
       last = now;
       const w = el.clientWidth;
       const h = el.clientHeight;
-      const dpr = Math.min(2, window.devicePixelRatio || 1);
+      // The road canvas is larger than the screen and tilted back, so its far edge still covers the top.
+      const p = PERSP * h;
+      const cs = Math.cos(TILT);
+      const sn = Math.sin(TILT);
+      const topU = (h * p) / (cs * p - h * sn);
+      const ch = Math.ceil(topU + 4);
+      const cw = Math.ceil((w * (p + topU * sn)) / p + 8);
+      const dpr = Math.min(1.5, window.devicePixelRatio || 1);
       if (
-        cv.width !== Math.round(w * dpr) ||
-        cv.height !== Math.round(h * dpr)
+        cv.width !== Math.round(cw * dpr) ||
+        cv.height !== Math.round(ch * dpr)
       ) {
-        cv.width = Math.round(w * dpr);
-        cv.height = Math.round(h * dpr);
+        cv.width = Math.round(cw * dpr);
+        cv.height = Math.round(ch * dpr);
+        cv.style.width = `${cw}px`;
+        cv.style.height = `${ch}px`;
+        cv.style.left = `${(w - cw) / 2}px`;
+        cv.style.top = `${h - ch}px`;
+        cv.style.transformOrigin = '50% 100%';
+        cv.style.transform = `perspective(${p}px) rotateX(${TILT}rad)`;
       }
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-      const { ghosts: gs, ghostsOn: gOn } = ghostRef.current;
+      const tdpr = Math.min(2, window.devicePixelRatio || 1);
+      if (
+        tcv &&
+        (tcv.width !== Math.round(w * tdpr) ||
+          tcv.height !== Math.round(h * tdpr))
+      ) {
+        tcv.width = Math.round(w * tdpr);
+        tcv.height = Math.round(h * tdpr);
+      }
+      tctx?.setTransform(tdpr, 0, 0, tdpr, 0, 0);
+      // Canvas point → screen point under rotateX(TILT) and perspective(p) about the bottom centre.
+      const project = (
+        x: number,
+        y: number
+      ): { x: number; y: number; s: number } => {
+        const X = x - cw / 2;
+        const Y = y - ch;
+        const s = p / (p - Y * sn);
+        return { x: w / 2 + X * s, y: h + Y * cs * s, s };
+      };
+      const u = (CAR_FROM_BOTTOM * h * p) / (cs * p - CAR_FROM_BOTTOM * h * sn);
+      const view: View = {
+        anchorX: cw / 2,
+        anchorY: ch - u,
+        k: pxPerM(w, h),
+        project,
+        tagCtx: tctx,
+        sw: w,
+        sh: h,
+      };
+      const { ghosts: gs, ghostsOn: gOn, rankOf } = ghostRef.current;
+      const labelOf = (rec: {
+        id: string;
+        name: string;
+        house: boolean;
+      }): string => {
+        const rank = rankOf.get(rec.id);
+        return rank
+          ? `#${rank} ${displayName(rec.name, rec.house)}`
+          : displayName(rec.name, rec.house);
+      };
 
       let f: Frame;
       if (m.k === 'live') {
@@ -314,7 +389,7 @@ export const Stage = ({
             dx: pos.x - prev.x,
             braking: vis.braking(t) || decelerating(p, r.tick),
             colour: colourFor(p.rec.name),
-            label: displayName(p.rec.name, p.rec.house),
+            label: labelOf(p.rec),
             bot: p.rec.house,
             me: false,
             wind: segmentAt(r.track, pos.s).kind === 'straight',
@@ -355,10 +430,7 @@ export const Stage = ({
                 s: p.s,
                 x: p.x,
                 rank: i + 1,
-                label:
-                  i < 3
-                    ? `#${i + 1} ${displayName(g.rec.name, g.rec.house)}`
-                    : `#${i + 1}`,
+                label: `#${i + 1} ${displayName(g.rec.name, g.rec.house)}`,
               };
             })
           : [];
@@ -376,6 +448,25 @@ export const Stage = ({
         }
         camOff +=
           ((m.started ? 0 : -16 * S_PER_M) - camOff) * Math.min(1, dt * 3);
+        // The brake line: where you must start braking, at your speed, for your lane of the next corner.
+        let brakeLine: BrakeLine | null = null;
+        {
+          const nc = nextCorner(r.track, r.me.s);
+          const lane = r.me.lc >= 0 ? r.me.to : r.me.lane;
+          const safe = nc.corner.safe[lane] ?? VMAX;
+          const distM = (nc.at - r.me.s) / S_PER_M;
+          if (r.me.s < nc.at && safe < VMAX && distM < 160 && r.me.v > safe) {
+            const needM =
+              (r.me.v * r.me.v - safe * safe) / (2 * BRAKE * TICK_HZ * 1000);
+            brakeLine = {
+              m: nc.at / S_PER_M - needM - 2,
+              entry: nc.at / S_PER_M,
+              lane,
+              target: kmh(safe),
+              urgent: distM < needM + 4,
+            };
+          }
+        }
         f = {
           camS: r.me.s + camOff,
           cars,
@@ -383,6 +474,7 @@ export const Stage = ({
           skids,
           time: now / 1000,
           showTags: true,
+          brakeLine,
         };
 
         // HUD.
@@ -449,6 +541,24 @@ export const Stage = ({
                 `<b data-me="${i === lane ? 1 : 0}" data-low="${v === Math.min(...nc.corner.safe) ? 1 : 0}">${v >= 32_000 ? 'flat' : kmh(v)}</b>`
             )
             .join('');
+          const st = speedTarget.current;
+          if (st) {
+            const show = !inCorner && safe < VMAX && distM < 200;
+            st.textContent = show
+              ? `brake to ${kmh(safe)}`
+              : inCorner
+                ? `hold ${kmh(safe)}`
+                : 'km/h';
+            st.dataset.state = show
+              ? urgent
+                ? 'brake'
+                : warn
+                  ? 'warn'
+                  : r.me.v * 100 > safe * SLIDE_TOLERANCE
+                    ? 'warn'
+                    : 'ok'
+              : '';
+          }
           co.innerHTML = `<span class="co-name">${nc.corner.name}</span><span class="co-dist">${inCorner ? 'now' : `${distM} m`}</span><span class="co-lanes">${lanes}</span>${urgent ? '<span class="co-brake">BRAKE</span>' : ''}`;
         }
       } else {
@@ -486,7 +596,7 @@ export const Stage = ({
             braking:
               vis.braking(champTick - p.delay) || decelerating(p, champTick),
             colour: colourFor(p.rec.name),
-            label: displayName(p.rec.name, p.rec.house),
+            label: labelOf(p.rec),
             bot: p.rec.house,
             me: p.rec.id.startsWith('me-'),
             wind: segmentAt(scene.track, pos.s).kind === 'straight',
@@ -506,6 +616,7 @@ export const Stage = ({
           skids: [],
           time: now / 1000,
           showTags: true,
+          brakeLine: null,
         };
         const lapNow = Math.min(
           LAPS,
@@ -524,7 +635,7 @@ export const Stage = ({
             .map((o) => {
               const rec = field[o.i]?.rec;
               if (!rec) return '';
-              return `<li data-me="${rec.id.startsWith('me-') ? 1 : 0}"><i style="background:${colourFor(rec.name)}"></i>${displayName(rec.name, rec.house)}${o.done ? `<em>${formatTime(rec.timeMs)}</em>` : ''}</li>`;
+              return `<li data-me="${rec.id.startsWith('me-') ? 1 : 0}"><i style="background:${colourFor(rec.name)}"></i>${labelOf(rec)}${o.done ? `<em>${formatTime(rec.timeMs)}</em>` : ''}</li>`;
             })
             .join('');
         }
@@ -540,7 +651,7 @@ export const Stage = ({
       if (toastEl.current && now > toastUntil)
         toastEl.current.classList.remove('show');
       for (const s of f.skids) s.age += dt;
-      render(ctx, w, h, sc, f, cam);
+      render(ctx, cw, ch, sc, f, cam, view);
       raf = requestAnimationFrame(frame);
     };
     raf = requestAnimationFrame(frame);
@@ -554,7 +665,8 @@ export const Stage = ({
   const champions = mode.k === 'champions';
   return (
     <div className="stage" ref={wrap}>
-      <canvas ref={canvas} />
+      <canvas ref={canvas} className="road" />
+      <canvas ref={tagCanvas} className="tags" />
       <div className="hud-top">
         <span ref={hudLap}>Lap 1/3</span>
         <span ref={hudPos} className="pos">
@@ -571,7 +683,7 @@ export const Stage = ({
         <div className="hud-bottom">
           <div className="speed">
             <div ref={speedEl}>0</div>
-            <small>km/h</small>
+            <small ref={speedTarget}>km/h</small>
           </div>
           <div className="meter">
             <div className="meter-bar">

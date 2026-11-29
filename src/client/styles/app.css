@@ -41,10 +41,13 @@ button {
 }
 .stage canvas {
   position: absolute;
+  display: block;
+}
+.stage canvas.tags {
   inset: 0;
   width: 100%;
   height: 100%;
-  display: block;
+  pointer-events: none;
 }
 
 /* HUD */
@@ -552,3 +555,17 @@ button {
     font-size: 14px;
   }
 }
+
+.speed small[data-state='ok'] { color: var(--good); font-weight: 700; }
+.speed small[data-state='warn'] { color: var(--accent); font-weight: 700; }
+.speed small[data-state='brake'] { color: #fff; background: var(--bad); border-radius: 4px; padding: 0 3px; font-weight: 800; }
+
+.day-board { margin: 6px 0; padding: 0; list-style: none; font-size: 13px; }
+.day-board li { display: flex; align-items: center; gap: 6px; padding: 1px 0; }
+.day-board li[data-gap='1'] { border-top: 1px dashed var(--panel-line); margin-top: 3px; padding-top: 4px; }
+.day-board li[data-me='1'] { font-weight: 800; color: var(--accent); }
+.day-board .rk { width: 30px; color: var(--muted); font-variant-numeric: tabular-nums; }
+.day-board i { width: 9px; height: 9px; border-radius: 3px; flex: none; }
+.day-board .nm { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.day-board time { font-variant-numeric: tabular-nums; color: var(--muted); font-size: 12px; }
+.res-time span { display: block; }

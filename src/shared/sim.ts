@@ -120,6 +120,8 @@ export const lateral = (c: Car): number =>
     : c.lane * 100 +
       Math.trunc(((c.to - c.lane) * 100 * c.lc) / LANE_CHANGE_TICKS);
 
+const LANE_LIST = Array.from({ length: LANES }, (_, i) => i);
+
 const racing = (r: Race, p: Pos): boolean => !p.done && p.s < r.track.raceLen;
 
 export const createRace = (
@@ -366,7 +368,7 @@ export const step = (r: Race, keys: readonly InputKey[] = []): void => {
       if (!p || !q || !racing(r, p)) continue;
       const wasClear = q.s - CAR_LEN - sOld >= 0;
       if (!wasClear) continue;
-      const shares = [0, 1, 2].some((l) => occupies(x, l) && occupies(p.x, l));
+      const shares = LANE_LIST.some((l) => occupies(x, l) && occupies(p.x, l));
       if (!shares) continue;
       if (me.s > p.s - CAR_LEN && p.s - CAR_LEN < clampS) {
         clampS = p.s - CAR_LEN;

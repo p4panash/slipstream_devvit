@@ -1,5 +1,11 @@
 // Canvas renderer. Everything is drawn in world metres around a camera that follows the road.
-import { CAR_LEN, DRAFT_RANGE, LANE_WIDTH_M, S_PER_M } from '../shared/physics';
+import {
+  CAR_LEN,
+  DRAFT_RANGE,
+  LANE_WIDTH_M,
+  LANES,
+  S_PER_M,
+} from '../shared/physics';
 import type { Track } from '../shared/track';
 import type { Geo, Tree } from './geometry';
 import { ROAD_HALF_M, latOf, pointAt } from './geometry';
@@ -129,6 +135,7 @@ export type Frame = {
   skids: Skid[];
   time: number; // seconds, for animation
   showTags: boolean;
+  brakeLine: BrakeLine | null;
 };
 
 export type Scene = {
@@ -142,7 +149,7 @@ export type Scene = {
 type Cam = { h: number; init: boolean };
 export const makeCam = (): Cam => ({ h: 0, init: false });
 
-const LOOK_BACK_M = 26;
+const LOOK_BACK_M = 70;
 const CONE_V: [number, number][] = [
   [0, 0],
   [1.4, -0.9],
@@ -150,10 +157,31 @@ const CONE_V: [number, number][] = [
   [2.8, -1.7],
   [2.8, 1.7],
 ];
-const LOOK_AHEAD_M = 140;
+const LOOK_AHEAD_M = 240;
+
+/** World direction that points up the screen (set each frame): tall things are drawn along it. */
+let UP = { x: 0, y: -1 };
+/** UP in the local frame of something rotated by `a`. */
+const localUp = (a: number): { x: number; y: number } => ({
+  x: UP.x * Math.cos(a) + UP.y * Math.sin(a),
+  y: -UP.x * Math.sin(a) + UP.y * Math.cos(a),
+});
 
 export const pxPerM = (w: number, h: number): number =>
-  Math.max(6.5, Math.min(9, Math.min(w / 46, h / 66)));
+  Math.max(7, Math.min(10, Math.min(w / 40, h / 58)));
+
+/** Where the canvas sits under the tilt, and how to map canvas points to the screen. */
+export type View = {
+  /** Canvas point (in CSS px) the camera centre is drawn at. */
+  anchorX: number;
+  anchorY: number;
+  k: number;
+  /** Canvas CSS px → screen CSS px, with the perspective scale there. */
+  project: (x: number, y: number) => { x: number; y: number; s: number };
+  tagCtx: CanvasRenderingContext2D | null;
+  sw: number;
+  sh: number;
+};
 
 export const render = (
   ctx: CanvasRenderingContext2D,
@@ -161,7 +189,8 @@ export const render = (
   h: number,
   scene: Scene,
   f: Frame,
-  cam: Cam
+  cam: Cam,
+  view: View
 ): void => {
   const { geo, pal } = scene;
   const camM = f.camS / S_PER_M;
@@ -176,12 +205,13 @@ export const render = (
   while (target - cam.h > Math.PI) target -= 2 * Math.PI;
   while (target - cam.h < -Math.PI) target += 2 * Math.PI;
   cam.h += (target - cam.h) * 0.12;
-  const k = pxPerM(w, h);
+  const k = view.k;
+  UP = { x: Math.sin(cam.h), y: -Math.cos(cam.h) };
 
   ctx.save();
   ctx.fillStyle = pal.snow;
   ctx.fillRect(0, 0, w, h);
-  ctx.translate(w / 2, h * 0.72);
+  ctx.translate(view.anchorX, view.anchorY);
   ctx.scale(k, k);
   ctx.rotate(-cam.h);
   ctx.translate(-c.x, -c.y);
@@ -192,6 +222,7 @@ export const render = (
   drawRoad(ctx, scene, m0, m1, k);
   drawPaint(ctx, scene, m0, m1, f);
   drawHazards(ctx, scene, m0, m1);
+  if (f.brakeLine) drawBrakeLine(ctx, scene, f.brakeLine, f.time);
   for (const s of f.skids) drawSkid(ctx, scene, s);
 
   // Wind lines first (under the cars).
@@ -208,18 +239,26 @@ export const render = (
   if (scene.dark) drawLampGlow(ctx, scene, m0, m1);
   ctx.restore();
 
-  // Tags in screen space so they stay upright and crisp. Most important first; never overlapping.
-  if (f.showTags) {
+  // Tags on the flat overlay so they stay upright and crisp under the tilt.
+  // Most important first; never overlapping.
+  const tctx = view.tagCtx;
+  if (tctx) tctx.clearRect(0, 0, view.sw, view.sh);
+  if (f.showTags && tctx) {
     const cs = Math.cos(-cam.h);
     const sn = Math.sin(-cam.h);
-    const toScreen = (m: number, lat: number): { x: number; y: number } => {
+    const toScreen = (
+      m: number,
+      lat: number,
+      upM: number
+    ): { x: number; y: number } => {
       const p = pointAt(geo, m, lat);
       const dx = p.x - c.x;
       const dy = p.y - c.y;
-      return {
-        x: w / 2 + (dx * cs - dy * sn) * k,
-        y: h * 0.72 + (dx * sn + dy * cs) * k,
-      };
+      const q = view.project(
+        view.anchorX + (dx * cs - dy * sn) * k,
+        view.anchorY + (dx * sn + dy * cs) * k - upM * k
+      );
+      return { x: q.x, y: q.y };
     };
     const placed: { x0: number; x1: number; y0: number; y1: number }[] = [];
     const tryTag = (
@@ -230,9 +269,9 @@ export const render = (
       bot: boolean,
       alert: boolean
     ): void => {
-      if (y < 70 || y > h - 60) return;
-      ctx.font = `${ghost ? 500 : 650} ${ghost ? 10 : 11}px system-ui, sans-serif`;
-      const tw = ctx.measureText(bot ? `${text}  BOT` : text).width + 10;
+      if (y < 70 || y > view.sh - 60 || x < 0 || x > view.sw) return;
+      tctx.font = `${ghost ? 500 : 650} ${ghost ? 10 : 11}px system-ui, sans-serif`;
+      const tw = tctx.measureText(bot ? `${text}  BOT` : text).width + 10;
       const box = {
         x0: x - tw / 2 - 2,
         x1: x + tw / 2 + 2,
@@ -247,7 +286,7 @@ export const render = (
       )
         return;
       placed.push(box);
-      drawTag(ctx, x, y, text, pal, ghost, bot, alert);
+      drawTag(tctx, x, y, text, pal, ghost, bot, alert);
     };
     const meCar = f.cars.find((x) => x.me);
     const meS = meCar ? meCar.s : f.camS;
@@ -260,22 +299,55 @@ export const render = (
           Math.abs(a.s - meS) - Math.abs(b.s - meS)
       );
     for (const car of solid) {
-      const p = toScreen(car.s / S_PER_M, latOf(car.x));
-      tryTag(
-        p.x,
-        p.y - 2.9 * k,
-        car.label,
-        false,
-        car.bot,
-        car.holding || car.refused
-      );
+      const p = toScreen(car.s / S_PER_M - 2.2, latOf(car.x), 3.4);
+      tryTag(p.x, p.y, car.label, false, car.bot, car.holding || car.refused);
     }
     for (const g of f.ghosts) {
-      if (g.rank > 3) continue;
-      const p = toScreen(g.s / S_PER_M, latOf(g.x));
-      tryTag(p.x, p.y + 3.2 * k, g.label, true, false, false);
+      const p = toScreen(g.s / S_PER_M - 2.2, latOf(g.x), -1.6);
+      tryTag(p.x, p.y, g.label, true, false, false);
     }
   }
+};
+
+/** Where to start braking for the next corner at your speed, painted across your lane. */
+export type BrakeLine = {
+  m: number;
+  /** Where the corner starts (metres). */
+  entry: number;
+  lane: number;
+  target: number;
+  urgent: boolean;
+};
+
+const drawBrakeLine = (
+  ctx: CanvasRenderingContext2D,
+  scene: Scene,
+  b: BrakeLine,
+  t: number
+): void => {
+  const { geo, pal } = scene;
+  const lat = latOf(b.lane * 100);
+  // The braking zone: your lane tinted red from the line to the turn-in.
+  ctx.save();
+  ctx.strokeStyle = pal.brake;
+  ctx.globalAlpha = 0.16;
+  ctx.lineWidth = LANE_WIDTH_M - 0.5;
+  strokeAlong(ctx, geo, b.m, b.entry, lat, 0.5);
+  ctx.restore();
+  // The line itself, with BRAKE painted on it.
+  const p = pointAt(geo, b.m, lat);
+  ctx.save();
+  ctx.translate(p.x, p.y);
+  ctx.rotate(p.h);
+  ctx.globalAlpha = b.urgent ? 0.8 + 0.2 * Math.sin(t * 18) : 0.92;
+  ctx.fillStyle = pal.brake;
+  ctx.fillRect(-LANE_WIDTH_M / 2 + 0.15, -1.0, LANE_WIDTH_M - 0.3, 2.0);
+  ctx.fillStyle = '#ffffff';
+  ctx.font = '900 1.15px system-ui, sans-serif';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText('BRAKE', 0, 0.06);
+  ctx.restore();
 };
 
 const strokeAlong = (
@@ -325,7 +397,8 @@ const drawRoad = (
   ctx.strokeStyle = pal.dash;
   ctx.lineWidth = 0.18;
   ctx.setLineDash([3, 4]);
-  for (const lat of [-LANE_WIDTH_M / 2, LANE_WIDTH_M / 2]) {
+  for (let i = 1; i < LANES; i++) {
+    const lat = (i - LANES / 2) * LANE_WIDTH_M;
     ctx.lineDashOffset = 0;
     strokeAlong(ctx, geo, Math.floor(m0 / 7) * 7, m1, lat, 0.5);
   }
@@ -412,7 +485,7 @@ const drawPaint = (
       if (minSafe >= 32_000) continue; // flat out in every lane: nothing to paint
       for (const m of signs) {
         if (m < m0 || m > m1) continue;
-        for (let lane = 0; lane < 3; lane++) {
+        for (let lane = 0; lane < LANES; lane++) {
           const safe = seg.safe[lane] ?? 0;
           const kmh = Math.round((safe * 3.6) / 1000);
           const p = pointAt(geo, m, latOf(lane * 100));
@@ -654,6 +727,14 @@ const drawCar = (
     ctx.fill();
     ctx.globalAlpha = 1;
   }
+  // The car's sides: the body drawn once at road level, darkened; the top is lifted along UP.
+  const up = localUp(q.h + q.lean);
+  ctx.fillStyle = car.me ? pal.me : car.colour;
+  roundRect(ctx, -1.0, -2.25, 2.0, 4.5, 0.62);
+  ctx.fill();
+  ctx.fillStyle = 'rgba(0,0,0,0.42)';
+  ctx.fill();
+  ctx.translate(up.x * 0.7, up.y * 0.7);
   // Body.
   ctx.fillStyle = car.me ? pal.me : car.colour;
   ctx.strokeStyle =
@@ -667,10 +748,11 @@ const drawCar = (
     ctx.fillRect(-0.32, -2.2, 0.22, 4.4);
     ctx.fillRect(0.1, -2.2, 0.22, 4.4);
   }
-  // Cabin and glass.
+  // Cabin and glass, a little higher again.
   ctx.fillStyle = 'rgba(15,20,35,0.55)';
   roundRect(ctx, -0.78, -1.05, 1.56, 2.1, 0.4);
   ctx.fill();
+  ctx.translate(up.x * 0.35, up.y * 0.35);
   ctx.fillStyle = pal.window;
   roundRect(ctx, -0.7, -1.0, 1.4, 0.55, 0.2);
   ctx.fill();
@@ -744,6 +826,8 @@ const drawTrees = (
 ): void => {
   const { geo, pal, trees } = scene;
   const lapM = geo.lapM;
+  const items: { tr: Tree; x: number; y: number; h: number; depth: number }[] =
+    [];
   for (let lap = Math.floor(m0 / lapM); lap <= Math.floor(m1 / lapM); lap++) {
     for (const tr of trees) {
       // Behind the grid the road is a plain straight: reuse the lap's last stretch of scenery only where it fits.
@@ -751,61 +835,106 @@ const drawTrees = (
       if (lap < 0 && (lapM - tr.m > geo.pre || Math.abs(tr.lat) < 9)) continue;
       if (m < m0 - 5 || m > m1 + 5) continue;
       const p = pointAt(geo, m, tr.lat);
-      if (tr.kind === 'lamp') {
-        ctx.fillStyle = pal.trunk;
-        ctx.beginPath();
-        ctx.arc(p.x, p.y, 0.3, 0, Math.PI * 2);
-        ctx.fill();
-        ctx.fillStyle = pal.lamp;
-        ctx.beginPath();
-        ctx.arc(p.x, p.y, 0.22, 0, Math.PI * 2);
-        ctx.fill();
-        continue;
-      }
-      if (tr.kind === 'cabin') {
-        ctx.save();
-        ctx.translate(p.x, p.y);
-        ctx.rotate(p.h + 0.2);
-        ctx.fillStyle = 'rgba(0,0,0,0.18)';
-        ctx.fillRect(-2.6, -2.0, 5.6, 4.6);
-        ctx.fillStyle = pal.cabin;
-        ctx.fillRect(-2.8, -2.2, 5.6, 4.4);
-        ctx.fillStyle = pal.roof;
-        ctx.fillRect(-3.0, -2.4, 6.0, 2.3);
-        ctx.fillStyle = pal.snow;
-        ctx.fillRect(-3.0, -0.1, 6.0, 2.5);
-        ctx.fillStyle = pal.window;
-        ctx.fillRect(-1.9, 2.2, 1.0, 0.25);
-        ctx.fillRect(0.9, 2.2, 1.0, 0.25);
-        ctx.restore();
-        continue;
-      }
-      // Trees from above: a shadow, then layered snowy crowns.
-      ctx.fillStyle = 'rgba(0,0,0,0.16)';
+      items.push({
+        tr,
+        x: p.x,
+        y: p.y,
+        h: p.h,
+        depth: p.x * UP.x + p.y * UP.y,
+      });
+    }
+  }
+  // Furthest up the screen first, so nearer things stand in front.
+  items.sort((a, b) => b.depth - a.depth);
+  const ux = UP.x;
+  const uy = UP.y;
+  for (const { tr, x, y, h } of items) {
+    if (tr.kind === 'lamp') {
+      ctx.strokeStyle = pal.trunk;
+      ctx.lineWidth = 0.22;
       ctx.beginPath();
-      ctx.arc(p.x + tr.r * 0.35, p.y + tr.r * 0.45, tr.r, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.fillStyle = tr.kind === 'birch' ? pal.birch : pal.pine;
+      ctx.moveTo(x, y);
+      ctx.lineTo(x + ux * 4.2, y + uy * 4.2);
+      ctx.stroke();
+      ctx.fillStyle = pal.lamp;
       ctx.beginPath();
-      ctx.arc(p.x, p.y, tr.r, 0, Math.PI * 2);
+      ctx.arc(x + ux * 4.3, y + uy * 4.3, 0.36, 0, Math.PI * 2);
       ctx.fill();
-      ctx.fillStyle = pal.pineHi;
+      continue;
+    }
+    if (tr.kind === 'cabin') {
+      ctx.save();
+      ctx.translate(x, y);
+      ctx.rotate(h + 0.2);
+      const up = localUp(h + 0.2);
+      ctx.fillStyle = 'rgba(0,0,0,0.2)';
+      ctx.fillRect(-2.6, -2.0, 5.8, 4.8);
+      // Walls: the footprint swept up along UP.
+      ctx.fillStyle = pal.cabin;
+      for (let s = 0; s <= 2.6; s += 0.4) {
+        ctx.fillRect(-2.8 + up.x * s, -2.2 + up.y * s, 5.6, 4.4);
+      }
+      ctx.fillStyle = pal.window;
+      ctx.fillRect(
+        -1.9 + up.x * 1.1,
+        2.15 + up.y * 1.1,
+        1.0,
+        0.7 * Math.abs(up.y) + 0.2
+      );
+      ctx.fillRect(
+        0.9 + up.x * 1.1,
+        2.15 + up.y * 1.1,
+        1.0,
+        0.7 * Math.abs(up.y) + 0.2
+      );
+      ctx.translate(up.x * 2.8, up.y * 2.8);
+      ctx.fillStyle = pal.roof;
+      ctx.fillRect(-3.0, -2.4, 6.0, 2.3);
+      ctx.fillStyle = pal.snow;
+      ctx.fillRect(-3.0, -0.1, 6.0, 2.5);
+      ctx.restore();
+      continue;
+    }
+    // Trees: a shadow, a trunk, then three snowy crowns stacked up along UP (a cone from the side).
+    ctx.fillStyle = 'rgba(0,0,0,0.18)';
+    ctx.beginPath();
+    ctx.arc(x + tr.r * 0.35, y + tr.r * 0.45, tr.r, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.strokeStyle = pal.trunk;
+    ctx.lineWidth = 0.4;
+    ctx.beginPath();
+    ctx.moveTo(x, y);
+    ctx.lineTo(x + ux * 1.2, y + uy * 1.2);
+    ctx.stroke();
+    const crowns: [number, number, string][] = [
+      [1.0, 1, tr.kind === 'birch' ? pal.birch : pal.pine],
+      [2.3, 0.72, pal.pineHi],
+      [3.4, 0.45, tr.kind === 'birch' ? pal.birch : pal.pine],
+    ];
+    for (const [hgt, f, col] of crowns) {
+      ctx.fillStyle = col;
       ctx.beginPath();
       ctx.arc(
-        p.x - tr.r * 0.15,
-        p.y - tr.r * 0.15,
-        tr.r * 0.62,
+        x + ux * hgt * tr.r * 0.8,
+        y + uy * hgt * tr.r * 0.8,
+        tr.r * f,
         0,
         Math.PI * 2
       );
       ctx.fill();
-      ctx.fillStyle = pal.snow;
-      ctx.globalAlpha = 0.8;
-      ctx.beginPath();
-      ctx.arc(p.x - tr.r * 0.25, p.y - tr.r * 0.25, tr.r * 0.3, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.globalAlpha = 1;
     }
+    ctx.fillStyle = pal.snow;
+    ctx.globalAlpha = 0.85;
+    ctx.beginPath();
+    ctx.arc(
+      x + ux * 3.9 * tr.r * 0.8,
+      y + uy * 3.9 * tr.r * 0.8,
+      tr.r * 0.25,
+      0,
+      Math.PI * 2
+    );
+    ctx.fill();
+    ctx.globalAlpha = 1;
   }
 };
 

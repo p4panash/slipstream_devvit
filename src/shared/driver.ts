@@ -2,6 +2,7 @@ import {
   BRAKE,
   CAR_LEN,
   LANES,
+  LAPS,
   S_PER_M,
   SLIDE_TOLERANCE,
   VMAX,
@@ -35,15 +36,14 @@ export type Skill = {
   decideM: number;
 };
 
-export const CORNERS_PER_RACE = 9;
-
-export const constPlan = (lane: number): number[] =>
-  Array.from({ length: CORNERS_PER_RACE }, () => lane);
+/** The same lane at every corner of the race. */
+export const constPlan = (track: Track, lane: number): number[] =>
+  Array.from({ length: corners(track).length * LAPS }, () => lane);
 
 /** A per-lap plan (one lane per corner of the lap) repeated for every lap. */
 export const lapPlan = (lanes: readonly number[]): number[] =>
   Array.from(
-    { length: CORNERS_PER_RACE },
+    { length: lanes.length * LAPS },
     (_, i) => lanes[i % lanes.length] ?? 1
   );
 

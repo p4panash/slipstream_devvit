@@ -3,7 +3,7 @@
  * - speed `v` is in mm/s;
  * - track position `s` is in "S units" of 1/60 mm, so one tick (1/60 s)
  *   at speed v advances s by exactly v on a straight;
- * - lateral position `x` is lane * 100 (0, 100, 200), in between while changing lane.
+ * - lateral position `x` is lane * 100 (0, 100, 200, 300), in between while changing lane.
  * No floats enter the per-tick state, so a replay is bit-identical on any machine.
  */
 export const TICK_HZ = 60;
@@ -11,8 +11,10 @@ export const TICK_HZ = 60;
 export const S_PER_MM = TICK_HZ;
 export const S_PER_M = 1000 * S_PER_MM;
 
-export const LANES = 3;
-export const LANE_WIDTH_M = 4.5;
+export const LANES = 4;
+export const LANE_WIDTH_M = 4;
+/** Lane index × 100 of the road's centre line (between the two middle lanes). */
+export const CENTRE_X = ((LANES - 1) * 100) / 2;
 
 export const VMAX = 32_000; // mm/s
 export const V_MIN = 3_000; // braking never stops the car dead

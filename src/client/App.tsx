@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { makeDriver, tierSkill } from '../shared/driver';
-import { LAPS, S_PER_M } from '../shared/physics';
+import { LANES, LAPS, S_PER_M } from '../shared/physics';
 import type { CarDay, Day } from '../shared/pool';
 import {
   asGhost,
@@ -51,6 +51,10 @@ type Result = {
   story: string[];
   dayBest: Recording | null;
   carDay: CarDay | null;
+  /** This run's rank by time on today's board, the rows shown, and the board's size. */
+  rank: number;
+  board: { rec: Recording; rank: number }[];
+  boardSize: number;
 };
 
 type Phase =
@@ -128,12 +132,18 @@ export const App = () => {
   const pool = useMemo(() => [...day.pool, ...mine], [day, mine]);
   const myBest = mine.length ? Math.min(...mine.map((r) => r.timeMs)) : null;
   const pace = myBest ?? medianTime(day.pool.length ? day.pool : day.house);
+  // 3 runs near your pace and 2 strangers drawn at random from today's board, new each attempt.
   const field = useMemo(
-    () => chooseField(day.pool, day.house, pace),
-    [day, pace]
+    () => chooseField(day.pool, day.house, pace, [], `${SEED}:${mine.length}`),
+    [day, pace, mine.length]
   );
   const placed = useMemo(() => placeField(field), [field]);
-  const ghosts = useMemo(() => topRuns(pool, 10).map(asGhost), [pool]);
+  const ghosts = useMemo(() => topRuns(pool, 3).map(asGhost), [pool]);
+  // Today's board: every run ranked by time.
+  const rankOf = useMemo(
+    () => new Map(topRuns(pool, pool.length).map((r, i) => [r.id, i + 1])),
+    [pool]
+  );
 
   const finish = useCallback(
     (r: Race): void => {
@@ -142,7 +152,9 @@ export const App = () => {
         ...field.map((f) => ({ rec: f, ms: f.timeMs, me: false })),
         { rec: null, ms: rec.timeMs, me: true },
       ].sort((a, b) => a.ms - b.ms);
-      const best = topRuns([...pool, rec], 1)[0] ?? null;
+      const ranked = topRuns([...pool, rec], pool.length + 1);
+      const best = ranked[0] ?? null;
+      const rank = ranked.indexOf(rec) + 1;
       const result: Result = {
         race: r,
         rec,
@@ -151,6 +163,11 @@ export const App = () => {
         story: raceStory(r),
         dayBest: best,
         carDay: null,
+        rank,
+        board: ranked
+          .map((x, i) => ({ rec: x, rank: i + 1 }))
+          .filter((x) => x.rank <= 3 || Math.abs(x.rank - rank) <= 2),
+        boardSize: ranked.length,
       };
       setMine((m) => [...m, rec]);
       setPhase({ k: 'results', result });
@@ -221,7 +238,9 @@ export const App = () => {
   }, [phase]);
 
   const preStart = (k: InputKey): void => {
-    setStartLane((l) => Math.max(0, Math.min(2, l + (k === 'L' ? -1 : 1))));
+    setStartLane((l) =>
+      Math.max(0, Math.min(LANES - 1, l + (k === 'L' ? -1 : 1)))
+    );
     sfx.swipe();
   };
 
@@ -232,7 +251,7 @@ export const App = () => {
 
   const started = phase.k === 'race' || phase.k === 'results';
   const live = phase.k !== 'champions';
-  const champField = useMemo(() => placeField(topRuns(pool, 8)), [pool]);
+  const champField = useMemo(() => placeField(topRuns(pool, 5)), [pool]);
   const hasRuns = pool.length > 0;
 
   return (
@@ -244,6 +263,7 @@ export const App = () => {
           theme={theme}
           ghosts={ghosts}
           ghostsOn={ghostsOn}
+          rankOf={rankOf}
           onPreStart={preStart}
           mode={{
             k: 'live',
@@ -262,6 +282,7 @@ export const App = () => {
           theme={theme}
           ghosts={[]}
           ghostsOn={false}
+          rankOf={rankOf}
           mode={{ k: 'champions', field: champField, onDone: () => {} }}
         />
       )}
@@ -275,7 +296,7 @@ export const App = () => {
             onClick={() => setGhostsOn((g) => !g)}
             aria-pressed={ghostsOn}
           >
-            Top 10 {ghostsOn ? 'on' : 'off'}
+            Top 3 {ghostsOn ? 'on' : 'off'}
           </button>
         )}
         <button
@@ -309,7 +330,7 @@ export const App = () => {
               .join(', ')}
           </p>
           <p>
-            The 7 cars ahead drove earlier today. <b>They're solid</b>: they
+            The 5 cars ahead drove earlier today. <b>They're solid</b>: they
             hold you up, and you can ride their slipstream.
           </p>
           <p className="how">
@@ -321,8 +342,7 @@ export const App = () => {
               Start
             </button>
             <span className="small">
-              Swipe now to pick your start lane:{' '}
-              {['left', 'middle', 'right'][startLane]}
+              Swipe now to pick your start lane: {startLane + 1} of {LANES}
             </span>
           </div>
         </div>
@@ -341,7 +361,7 @@ export const App = () => {
       {phase.k === 'champions' && (
         <div className="champ-head">
           <b>Race of Champions</b>
-          <span>The day's 8 fastest runs, together</span>
+          <span>Today's 5 fastest runs, together</span>
           <button type="button" className="chip" onClick={again}>
             Race again
           </button>
@@ -365,17 +385,27 @@ const Results = ({
   onChampions: () => void;
   poolSize: number;
 }) => {
-  const { rec, place, standings, story, dayBest, carDay } = result;
+  const {
+    rec,
+    place,
+    standings,
+    story,
+    dayBest,
+    carDay,
+    rank,
+    board,
+    boardSize,
+  } = result;
   const n = standings.length;
   const best = dayBest && dayBest.id !== rec.id ? dayBest : null;
-  const ord = ['st', 'nd', 'rd'][place - 1] ?? 'th';
+  const ord = (k: number): string => ['st', 'nd', 'rd'][k - 1] ?? 'th';
   return (
     <div className="card results">
       <div className="res-head">
         <div className="place">
-          {place}
-          <sup>{ord}</sup>
-          <small> of {n}</small>
+          <small>#</small>
+          {rank}
+          <small> of {boardSize} today</small>
         </div>
         <div className="res-time">
           <b>{formatTime(rec.timeMs)}</b>
@@ -383,10 +413,14 @@ const Results = ({
             {best && best.id.startsWith('me-')
               ? `${formatGap(rec.timeMs - best.timeMs)} to your best today`
               : best
-                ? `${formatGap(rec.timeMs - best.timeMs)} to #1 today (${displayName(best.name, best.house)})`
+                ? `${formatGap(rec.timeMs - best.timeMs)} to #1 (${displayName(best.name, best.house)})`
                 : poolSize === 0
                   ? 'First run of the day: yours is the time to beat'
                   : 'Fastest run of the day!'}
+          </span>
+          <span>
+            Race: {place}
+            {ord(place)} of {n}
           </span>
         </div>
       </div>
@@ -397,19 +431,29 @@ const Results = ({
           ))}
         </ul>
       )}
-      <ol className="standings">
-        {standings.map((s) => (
-          <li key={s.rec?.id ?? 'me'} data-me={s.me ? 1 : 0}>
+      <ol className="day-board">
+        {board.map((b, i) => (
+          <li
+            key={b.rec.id}
+            data-me={b.rec === rec ? 1 : 0}
+            data-gap={i > 0 && b.rank - (board[i - 1]?.rank ?? 0) > 1 ? 1 : 0}
+          >
+            <span className="rk">#{b.rank}</span>
             <i
               style={{
-                background: s.me ? 'var(--c-me)' : colourFor(s.rec?.name ?? ''),
+                background: b.rec.id.startsWith('me-')
+                  ? 'var(--c-me)'
+                  : colourFor(b.rec.name),
               }}
             />
-            <span>
-              {s.me ? 'You' : s.rec ? displayName(s.rec.name, s.rec.house) : ''}
+            <span className="nm">
+              {b.rec === rec
+                ? 'You'
+                : b.rec.id.startsWith('me-')
+                  ? 'You (earlier)'
+                  : displayName(b.rec.name, b.rec.house)}
             </span>
-            {s.rec?.house && <em className="bot">bot</em>}
-            <time>{formatTime(s.ms)}</time>
+            <time>{formatTime(b.rec.timeMs)}</time>
           </li>
         ))}
       </ol>

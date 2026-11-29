@@ -1,7 +1,7 @@
 import { LANE_WIDTH_M, LANES, LAPS, S_PER_M, S_PER_MM, VMAX } from './physics';
 import { makeRng } from './rng';
 
-export type CornerKind = 'gentle' | 'medium' | 'hairpin';
+export type CornerKind = 'gentle' | 'medium' | 'hairpin' | 'esse';
 export type Dir = 'L' | 'R';
 
 export type Straight = {
@@ -20,10 +20,10 @@ export type Corner = {
   start: number;
   /** Centre-line length in S units; s advances by this much through the corner in every lane. */
   len: number;
-  /** Real length of each lane in S units (inside is shorter). */
-  laneLen: [number, number, number];
+  /** Real length of each lane in S units (inside is shorter). One entry per lane. */
+  laneLen: number[];
   /** Safe speed of each lane, mm/s. */
-  safe: [number, number, number];
+  safe: number[];
   /** Centre radius in metres and turn in degrees (for drawing). */
   radiusM: number;
   degrees: number;
@@ -52,7 +52,9 @@ type CornerSpec = { radiusM: number; degrees: number };
 export const CORNER_SPECS: Record<CornerKind, CornerSpec> = {
   gentle: { radiusM: 70, degrees: 45 },
   medium: { radiusM: 38, degrees: 90 },
-  hairpin: { radiusM: 15, degrees: 180 },
+  hairpin: { radiusM: 17, degrees: 180 },
+  /** One half of an S-bend: two of these in opposite directions, back to back. */
+  esse: { radiusM: 30, degrees: 60 },
 };
 /**
  * Safe speed = GRIP × r^(5/8) (m/s, r in m), built from square roots only (r^½ · r^⅛),
@@ -68,9 +70,9 @@ export const safeSpeed = (rM: number): number => {
   return Math.min(VMAX + 4_000, Math.floor(v));
 };
 
-/** Lane radius: for a right turn lane 2 (right) is inside. */
+/** Lane radius: for a right turn the rightmost lane is inside. */
 export const laneRadius = (radiusM: number, dir: Dir, lane: number): number =>
-  radiusM - (lane - 1) * LANE_WIDTH_M * (dir === 'R' ? 1 : -1);
+  radiusM - (lane - (LANES - 1) / 2) * LANE_WIDTH_M * (dir === 'R' ? 1 : -1);
 
 const arcLen = (rM: number, degrees: number): number =>
   // r·θ with θ = degrees·π/180, rounded to whole millimetres, in S units.
@@ -83,18 +85,17 @@ export const makeCorner = (
   name: string
 ): Corner => {
   const { radiusM, degrees } = CORNER_SPECS[type];
-  const lanes = [0, 1, 2].map((k) => laneRadius(radiusM, dir, k));
-  const r0 = lanes[0] ?? radiusM;
-  const r1 = lanes[1] ?? radiusM;
-  const r2 = lanes[2] ?? radiusM;
+  const radii = Array.from({ length: LANES }, (_, k) =>
+    laneRadius(radiusM, dir, k)
+  );
   return {
     kind: 'corner',
     type,
     dir,
     start,
     len: arcLen(radiusM, degrees),
-    laneLen: [arcLen(r0, degrees), arcLen(r1, degrees), arcLen(r2, degrees)],
-    safe: [safeSpeed(r0), safeSpeed(r1), safeSpeed(r2)],
+    laneLen: radii.map((r) => arcLen(r, degrees)),
+    safe: radii.map((r) => safeSpeed(r)),
     radiusM,
     degrees,
     name,
@@ -124,54 +125,58 @@ const STRAIGHT_NAMES = [
 ];
 
 /**
- * A daily circuit from a seed: three corners per lap (one hairpin, one medium, one gentle in a
- * seeded order) between straights, and two hazards per lap. The start/finish straight comes first.
+ * A daily circuit from a seed. Each lap has three features in a seeded order between straights:
+ * a hairpin, an S-bend (two bends in opposite directions back to back) and either a medium or a
+ * gentle bend. Two hazards per lap. The start/finish straight comes first.
  */
 export const makeTrack = (seed: string): Track => {
   const rng = makeRng(`track:${seed}`);
-  const kinds: CornerKind[] = ['hairpin', 'medium', 'gentle'];
-  for (let i = kinds.length - 1; i > 0; i--) {
+  type Feature = 'hairpin' | 'esses' | 'medium' | 'gentle';
+  const features: Feature[] = [
+    'hairpin',
+    'esses',
+    rng.int(2) === 0 ? 'medium' : 'gentle',
+  ];
+  for (let i = features.length - 1; i > 0; i--) {
     const j = rng.int(i + 1);
-    const a = kinds[i];
-    const b = kinds[j];
+    const a = features[i];
+    const b = features[j];
     if (a && b) {
-      kinds[i] = b;
-      kinds[j] = a;
+      features[i] = b;
+      features[j] = a;
     }
   }
   const names = [...BEND_NAMES];
   const segments: Segment[] = [];
   let s = 0;
-  const straightLens = [105 + rng.int(40), 60 + rng.int(60), 60 + rng.int(60)];
-  kinds.forEach((kind, i) => {
-    const lenM = straightLens[i] ?? 80;
-    const sname =
-      i === 0
-        ? 'the start straight'
-        : (STRAIGHT_NAMES[rng.int(STRAIGHT_NAMES.length)] ?? 'the straight');
-    segments.push({
-      kind: 'straight',
-      start: s,
-      len: lenM * S_PER_M,
-      name: sname,
-    });
+  const straight = (lenM: number, name: string): void => {
+    segments.push({ kind: 'straight', start: s, len: lenM * S_PER_M, name });
     s += lenM * S_PER_M;
-    const dir: Dir = rng.int(2) === 0 ? 'L' : 'R';
-    const bend = names.splice(rng.int(names.length), 1)[0] ?? 'Birch';
-    const label = kind === 'hairpin' ? `${bend} hairpin` : `${bend} bend`;
-    const c = makeCorner(kind, dir, s, label);
+  };
+  const corner = (kind: CornerKind, dir: Dir, name: string): void => {
+    const c = makeCorner(kind, dir, s, name);
     segments.push(c);
     s += c.len;
+  };
+  const straightLens = [95 + rng.int(30), 45 + rng.int(40), 45 + rng.int(40)];
+  features.forEach((f, i) => {
+    straight(
+      straightLens[i] ?? 70,
+      i === 0
+        ? 'the start straight'
+        : (STRAIGHT_NAMES[rng.int(STRAIGHT_NAMES.length)] ?? 'the straight')
+    );
+    const dir: Dir = rng.int(2) === 0 ? 'L' : 'R';
+    const bend = names.splice(rng.int(names.length), 1)[0] ?? 'Birch';
+    if (f === 'esses') {
+      const other: Dir = dir === 'L' ? 'R' : 'L';
+      corner('esse', dir, `${bend} esses`);
+      straight(10, `the ${bend} esses`);
+      corner('esse', other, `${bend} esses`);
+    } else corner(f, dir, f === 'hairpin' ? `${bend} hairpin` : `${bend} bend`);
   });
   // A short run back to the line.
-  const tail = 35 + rng.int(25);
-  segments.push({
-    kind: 'straight',
-    start: s,
-    len: tail * S_PER_M,
-    name: 'the run to the line',
-  });
-  s += tail * S_PER_M;
+  straight(25 + rng.int(20), 'the run to the line');
   const lapLen = s;
 
   // Two hazards per lap, on the longer straights, at least 30 m from either end.
@@ -230,7 +235,9 @@ export const nextCorner = (
           return {
             at,
             corner: g,
-            index: Math.floor(at / track.lapLen) * 3 + cornerOrdinal(track, i),
+            index:
+              Math.floor(at / track.lapLen) * cornersPerLap(track) +
+              cornerOrdinal(track, i),
           };
       }
     }
@@ -244,3 +251,5 @@ export const cornerOrdinal = (track: Track, segIndex: number): number =>
 
 export const corners = (track: Track): Corner[] =>
   track.segments.filter((g): g is Corner => g.kind === 'corner');
+
+export const cornersPerLap = (track: Track): number => corners(track).length;

@@ -2,6 +2,7 @@ import { describe, expect, test } from 'vitest';
 import { constPlan, makeDriver, tierSkill } from './driver';
 import {
   BRAKE,
+  LANES,
   CAR_LEN,
   DRAFT_RANGE,
   LANE_CHANGE_TICKS,
@@ -14,6 +15,7 @@ import {
   VMAX,
 } from './physics';
 import {
+  FIELD_BY_PACE,
   FIELD_SIZE,
   FIELD_SPACING_MS,
   cachedExpertPlan,
@@ -121,7 +123,7 @@ describe('determinism', () => {
     const r = runRace(
       track,
       [],
-      makeDriver(track, tierSkill('club', constPlan(1)), 'int')
+      makeDriver(track, tierSkill('club', constPlan(track, 1)), 'int')
     );
     expect(r.sS.every(Number.isInteger)).toBe(true);
     expect(r.sX.every(Number.isInteger)).toBe(true);
@@ -155,13 +157,14 @@ describe('lane changes', () => {
 
 describe('corners', () => {
   const hp = makeCorner('hairpin', 'R', 0, 'x');
+  const IN = insideLane(hp);
   test('the inside lane is shorter and has the lowest safe speed', () => {
-    const inside = insideLane(hp);
-    expect(inside).toBe(2);
-    expect(hp.laneLen[2]).toBeLessThan(hp.laneLen[1]);
-    expect(hp.laneLen[1]).toBeLessThan(hp.laneLen[0]);
-    expect(hp.safe[2]).toBeLessThan(hp.safe[1]);
-    expect(hp.safe[1]).toBeLessThan(hp.safe[0]);
+    expect(insideLane(hp)).toBe(LANES - 1);
+    // Every step outward is longer and has a higher safe speed.
+    for (let l = 1; l < LANES; l++) {
+      expect(hp.laneLen[l] ?? 0).toBeLessThan(hp.laneLen[l - 1] ?? 0);
+      expect(hp.safe[l] ?? 0).toBeLessThan(hp.safe[l - 1] ?? 0);
+    }
   });
 
   const driveInto = (lane: number, brakeTo: number): Race => {
@@ -179,31 +182,33 @@ describe('corners', () => {
   };
 
   test('entering below the safe speed holds the lane', () => {
-    const r = driveInto(2, hp.safe[2] ?? 0);
+    const r = driveInto(IN, hp.safe[IN] ?? 0);
     expect(r.log.some((e) => e.k === 'slide')).toBe(false);
-    expect(r.me.lane).toBe(2);
+    expect(r.me.lane).toBe(IN);
     expect(r.me.v * 100).toBeLessThanOrEqual(
-      (hp.safe[2] ?? 0) * SLIDE_TOLERANCE
+      (hp.safe[IN] ?? 0) * SLIDE_TOLERANCE
     );
   });
 
   test('entering the inside lane too fast slides one lane wide and costs speed', () => {
-    const r = createRace(testTrack(), [], undefined, 2);
+    const r = createRace(testTrack(), [], undefined, IN);
     while (!r.log.some((e) => e.k === 'slide') && r.tick < 2000) step(r);
     expect(r.me.s).toBeGreaterThanOrEqual(300 * S_PER_M);
-    expect(r.me.to).toBe(1);
-    expect(r.me.v).toBe(Math.floor(((hp.safe[1] ?? 0) * SLIDE_KEEP) / 100));
+    expect(r.me.to).toBe(IN - 1);
+    expect(r.me.v).toBe(
+      Math.floor(((hp.safe[IN - 1] ?? 0) * SLIDE_KEEP) / 100)
+    );
     expect(r.me.skidT).toBeGreaterThan(0);
   });
 
   test('a slide costs time over a clean entry', () => {
     const finish = (brakeTo: number): number => {
-      const r = driveInto(2, brakeTo);
+      const r = driveInto(IN, brakeTo);
       while (r.me.s < 300 * S_PER_M + hp.len + 100 * S_PER_M)
         step(r, r.me.brake ? ['b'] : []);
       return r.tick;
     };
-    expect(finish(VMAX)).toBeGreaterThan(finish(hp.safe[2] ?? 0));
+    expect(finish(VMAX)).toBeGreaterThan(finish(hp.safe[IN] ?? 0));
   });
 });
 
@@ -389,7 +394,7 @@ describe('choosing the field', () => {
       true
     );
     // In each start lane the slower run starts further up.
-    for (const lane of [0, 1, 2]) {
+    for (let lane = 0; lane < LANES; lane++) {
       const col = front.filter(
         (p) => Math.round((p.rec.x[0] ?? 0) / 100) === lane
       );
@@ -397,6 +402,60 @@ describe('choosing the field', () => {
         expect(col[i - 1]?.rec.timeMs ?? 0).toBeGreaterThanOrEqual(
           col[i]?.rec.timeMs ?? 0
         );
+    }
+  });
+
+  test('with a mix seed, 3 are closest to your pace and 2 are drawn at random from the board', () => {
+    const pace = 63_500;
+    const byPace = chooseField(day.pool, day.house, pace).slice(
+      0,
+      FIELD_BY_PACE
+    );
+    const a = chooseField(day.pool, day.house, pace, [], 'attempt-1');
+    const b = chooseField(day.pool, day.house, pace, [], 'attempt-1');
+    expect(a.map((r) => r.id)).toEqual(b.map((r) => r.id));
+    expect(a).toHaveLength(FIELD_SIZE);
+    expect(a.slice(0, FIELD_BY_PACE).map((r) => r.id)).toEqual(
+      byPace.map((r) => r.id)
+    );
+    expect(new Set(a.map((r) => r.id)).size).toBe(FIELD_SIZE);
+    // Different attempts draw different strangers (at least once in a few tries).
+    const draws = ['attempt-2', 'attempt-3', 'attempt-4'].map((s) =>
+      chooseField(day.pool, day.house, pace, [], s)
+        .slice(FIELD_BY_PACE)
+        .map((r) => r.id)
+        .join()
+    );
+    expect(
+      draws.some(
+        (d) =>
+          d !==
+          a
+            .slice(FIELD_BY_PACE)
+            .map((r) => r.id)
+            .join()
+      )
+    ).toBe(true);
+  });
+});
+
+describe('circuits', () => {
+  test('every lap has a hairpin and an S-bend: two bends in opposite directions back to back', () => {
+    for (const seed of ['dec-01', 'dec-02', 'dec-03', 'dec-04', 'dec-05']) {
+      const tr = makeTrack(seed);
+      const cs = tr.segments.filter((g) => g.kind === 'corner');
+      expect(cs.some((c) => c.kind === 'corner' && c.type === 'hairpin')).toBe(
+        true
+      );
+      const esses = cs.filter((c) => c.kind === 'corner' && c.type === 'esse');
+      expect(esses).toHaveLength(2);
+      const [e1, e2] = esses;
+      if (e1?.kind === 'corner' && e2?.kind === 'corner') {
+        expect(e1.dir).not.toBe(e2.dir);
+        expect(e2.start - (e1.start + e1.len)).toBeLessThanOrEqual(
+          10 * S_PER_M
+        );
+      }
     }
   });
 });

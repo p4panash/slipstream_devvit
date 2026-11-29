@@ -12,8 +12,11 @@ import { makeRng } from './rng';
 import type { Driver, Race, RaceOpts } from './sim';
 import { DEFAULT_OPTS, runRace, toRecording } from './sim';
 import type { Track } from './track';
+import { corners, insideLane } from './track';
 
-export const FIELD_SIZE = 7;
+export const FIELD_SIZE = 5;
+/** How many of the field are chosen by pace; the rest are drawn at random from the day's board. */
+export const FIELD_BY_PACE = 3;
 export const ROW_GAP = 7 * S_PER_M;
 
 const USERNAMES = [
@@ -77,21 +80,32 @@ export const HOUSE: HouseSpec[] = [
   { name: 'Rookie', tier: 'rookie', line: 'inside' },
 ];
 
-/** The best per-lap lane plan for an expert alone on the track (27 candidates). */
+/**
+ * The best per-lap lane plan for an expert alone on the track: coordinate descent over the
+ * lap's corners (each lane in turn), starting from the inside line.
+ */
 export const expertPlan = (track: Track): number[] => {
-  let best: number[] = constPlan(1);
-  let bestT = Number.MAX_SAFE_INTEGER;
-  for (let a = 0; a < LANES; a++)
-    for (let b = 0; b < LANES; b++)
-      for (let c = 0; c < LANES; c++) {
-        const plan = lapPlan([a, b, c]);
-        const t = soloTime(track, tierSkill('expert', plan), 'plan');
+  const n = corners(track).length;
+  let lanes = corners(track).map((c) => insideLane(c));
+  let bestT = soloTime(track, tierSkill('expert', lapPlan(lanes)), 'plan');
+  for (let pass = 0; pass < 2; pass++) {
+    let improved = false;
+    for (let i = 0; i < n; i++) {
+      for (let l = 0; l < LANES; l++) {
+        if (l === lanes[i]) continue;
+        const cand = [...lanes];
+        cand[i] = l;
+        const t = soloTime(track, tierSkill('expert', lapPlan(cand)), 'plan');
         if (t < bestT) {
           bestT = t;
-          best = plan;
+          lanes = cand;
+          improved = true;
         }
       }
-  return best;
+    }
+    if (!improved) break;
+  }
+  return lapPlan(lanes);
 };
 
 const planCache = new Map<string, number[]>();
@@ -118,7 +132,7 @@ export const linePlan = (track: Track, line: HouseSpec['line']): number[] => {
     case 'outside':
       return outsidePlan(track);
     case 'middle':
-      return constPlan(1);
+      return constPlan(track, 1);
   }
 };
 
@@ -154,25 +168,38 @@ export const asGhost = (rec: Recording): Placed => ({
 export const FIELD_SPACING_MS = 250;
 
 /**
- * The 7 runs closest to `paceMs`, from the pool first, then house drivers.
- * Runs within FIELD_SPACING_MS of one already chosen are passed over while others are left.
+ * The field: FIELD_SIZE runs from the pool, then house drivers to fill.
+ * Without `mixSeed`, all are the runs closest to `paceMs`. With it, FIELD_BY_PACE are the closest
+ * and the rest are drawn at random from the rest of the day's board (seeded, so a run's field can
+ * be stored by id and replayed). Runs within FIELD_SPACING_MS of one already chosen are passed
+ * over while others are left.
  */
 export const chooseField = (
   pool: Recording[],
   house: Recording[],
   paceMs: number,
-  exclude: string[] = []
+  exclude: string[] = [],
+  mixSeed?: string
 ): Recording[] => {
   const byPace = (a: Recording, b: Recording): number =>
     Math.abs(a.timeMs - paceMs) - Math.abs(b.timeMs - paceMs) ||
     a.id.localeCompare(b.id);
   const cands = pool.filter((r) => !exclude.includes(r.id)).sort(byPace);
   const fromPool: Recording[] = [];
+  const byPaceCount = mixSeed === undefined ? FIELD_SIZE : FIELD_BY_PACE;
   for (const r of cands) {
-    if (fromPool.length >= FIELD_SIZE) break;
+    if (fromPool.length >= byPaceCount) break;
     if (fromPool.some((f) => Math.abs(f.timeMs - r.timeMs) < FIELD_SPACING_MS))
       continue;
     fromPool.push(r);
+  }
+  if (mixSeed !== undefined) {
+    const rest = cands.filter((r) => !fromPool.includes(r));
+    const rng = makeRng(`field:${mixSeed}`);
+    while (fromPool.length < FIELD_SIZE && rest.length > 0) {
+      const pick = rest.splice(rng.int(rest.length), 1)[0];
+      if (pick) fromPool.push(pick);
+    }
   }
   for (const r of cands) {
     if (fromPool.length >= FIELD_SIZE) break;
@@ -240,7 +267,7 @@ export const poolBots = (track: Track, n: number): Bot[] => {
     if (lineRoll < knows) plan = cachedExpertPlan(track);
     else {
       // A homemade line: a random lane per corner of the lap.
-      plan = lapPlan([rng.int(LANES), rng.int(LANES), rng.int(LANES)]);
+      plan = lapPlan(corners(track).map(() => rng.int(LANES)));
     }
     const base = tierSkill(tier, plan);
     const skill: Skill = {

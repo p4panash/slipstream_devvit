@@ -1,6 +1,6 @@
 // Drawing geometry for the circuit (client only; the simulation never sees these floats).
 // The road is unrolled lap after lap so the camera can follow it without a seam.
-import { LANE_WIDTH_M, S_PER_M } from '../shared/physics';
+import { CENTRE_X, LANE_WIDTH_M, LANES, S_PER_M } from '../shared/physics';
 import { makeRng } from '../shared/rng';
 import type { Track } from '../shared/track';
 
@@ -70,9 +70,10 @@ export const pointAt = (g: Geo, m: number, latM = 0): Pt => {
 };
 
 /** Lateral offset in metres of a lane position (lane × 100). Lane 0 is on the left. */
-export const latOf = (x100: number): number => (x100 / 100 - 1) * LANE_WIDTH_M;
+export const latOf = (x100: number): number =>
+  ((x100 - CENTRE_X) / 100) * LANE_WIDTH_M;
 
-export const ROAD_HALF_M = LANE_WIDTH_M * 1.5;
+export const ROAD_HALF_M = (LANE_WIDTH_M * LANES) / 2;
 
 export type Tree = {
   m: number;
