@@ -233,6 +233,10 @@ export const applyInput = (r: Race, k: InputKey): void => {
   }
 };
 
+/** Speed the throttle holds in corner c (the first half of an S holds the slower half's speed). */
+const cornerHold = (c: Corner, me: Car): number =>
+  (me.lc >= 0 ? c.hold[me.to] : c.hold[me.lane]) ?? VMAX;
+
 /** Safe speed for the lane(s) we are in on corner c: the destination lane while changing. */
 const cornerCap = (c: Corner, me: Car): number =>
   (me.lc >= 0 ? c.safe[me.to] : c.safe[me.lane]) ?? VMAX;
@@ -294,7 +298,7 @@ export const step = (r: Race, keys: readonly InputKey[] = []): void => {
     // Approaching a corner, the throttle holds your lane's safe speed once you have braked to it.
     const nc = nextCorner(track, me.s);
     if (nc.at - me.s <= COAST_ZONE) {
-      const safe = nc.corner.safe[me.lc >= 0 ? me.to : me.lane] ?? VMAX;
+      const safe = nc.corner.hold[me.lc >= 0 ? me.to : me.lane] ?? VMAX;
       if (me.v * 100 <= safe * SLIDE_TOLERANCE) top = Math.min(top, safe);
     }
   }
@@ -309,7 +313,7 @@ export const step = (r: Race, keys: readonly InputKey[] = []): void => {
       (drafting ? DRAFT_ACCEL : 0) +
       (boosting ? SLING_ACCEL : 0);
     me.v = Math.min(top, me.v + a);
-    if (corner) me.v = Math.min(me.v, Math.max(v0, cornerCap(corner, me)));
+    if (corner) me.v = Math.min(me.v, Math.max(v0, cornerHold(corner, me)));
   } else me.v = Math.max(top, me.v - COAST_DRAG);
   if (boosting) me.boostT--;
   if (me.skidT > 0) me.skidT--;

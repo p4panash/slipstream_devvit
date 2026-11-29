@@ -22,8 +22,13 @@ export type Corner = {
   len: number;
   /** Real length of each lane in S units (inside is shorter). One entry per lane. */
   laneLen: number[];
-  /** Safe speed of each lane, mm/s. */
+  /** Safe speed of each lane, mm/s (above it × SLIDE_TOLERANCE you slide). */
   safe: number[];
+  /**
+   * The speed to brake to and hold in each lane: the safe speed, or for the first half of an
+   * S-bend the slower of the two halves in that lane (so one brake covers the whole S).
+   */
+  hold: number[];
   /** Centre radius in metres and turn in degrees (for drawing). */
   radiusM: number;
   degrees: number;
@@ -96,6 +101,7 @@ export const makeCorner = (
     len: arcLen(radiusM, degrees),
     laneLen: radii.map((r) => arcLen(r, degrees)),
     safe: radii.map((r) => safeSpeed(r)),
+    hold: radii.map((r) => safeSpeed(r)),
     radiusM,
     degrees,
     name,
@@ -171,8 +177,12 @@ export const makeTrack = (seed: string): Track => {
     if (f === 'esses') {
       const other: Dir = dir === 'L' ? 'R' : 'L';
       corner('esse', dir, `${bend} esses`);
+      const first = segments[segments.length - 1];
       straight(10, `the ${bend} esses`);
       corner('esse', other, `${bend} esses`);
+      const second = segments[segments.length - 1];
+      if (first?.kind === 'corner' && second?.kind === 'corner')
+        first.hold = first.safe.map((v, l) => Math.min(v, second.safe[l] ?? v));
     } else corner(f, dir, f === 'hairpin' ? `${bend} hairpin` : `${bend} bend`);
   });
   // A short run back to the line.

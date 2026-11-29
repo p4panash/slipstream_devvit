@@ -481,12 +481,12 @@ const drawPaint = (
       if (seg.kind !== 'corner') continue;
       const entry = lap * lapM + seg.start / S_PER_M;
       const signs = [entry - 42, entry - 6];
-      const minSafe = Math.min(...seg.safe);
+      const minSafe = Math.min(...seg.hold);
       if (minSafe >= 32_000) continue; // flat out in every lane: nothing to paint
       for (const m of signs) {
         if (m < m0 || m > m1) continue;
         for (let lane = 0; lane < LANES; lane++) {
-          const safe = seg.safe[lane] ?? 0;
+          const safe = seg.hold[lane] ?? 0;
           const kmh = Math.round((safe * 3.6) / 1000);
           const p = pointAt(geo, m, latOf(lane * 100));
           ctx.save();

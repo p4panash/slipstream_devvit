@@ -51,7 +51,7 @@ while (Date.now() - t0 < 120_000) {
     const M = 60000;
     const lane = me.lc >= 0 ? me.to : me.lane;
     const occ = (x, l) => Math.abs(x - l * 100) < 75;
-    const lanes = [0, 1, 2].map((l) => {
+    const lanes = [0, 1, 2, 3].map((l) => {
       let ahead = 80 * M;
       let side = false;
       for (const p of r.pos) {
@@ -68,7 +68,7 @@ while (Date.now() - t0 < 120_000) {
     const p = ((me.s % tr.lapLen) + tr.lapLen) % tr.lapLen;
     let corner = null;
     for (const g of [...tr.segments, ...tr.segments.map((x) => ({ ...x, start: x.start + tr.lapLen }))]) {
-      if (g.kind === 'corner' && g.start + g.len > p) { corner = { type: g.type, inside: g.dir === 'R' ? 2 : 0, dist: (g.start - p) / M }; break; }
+      if (g.kind === 'corner' && g.start + g.len > p) { corner = { type: g.type, inside: g.dir === 'R' ? 3 : 0, dist: (g.start - p) / M }; break; }
     }
     return { lane, lc: me.lc, blocked: me.blockedBy >= 0, meter: me.meter, lanes, corner };
   }) : null;
@@ -84,7 +84,7 @@ while (Date.now() - t0 < 120_000) {
     braking = false;
   } else if (eye && !braking && eye.lc < 0 && now - lastSwipe > 450) {
     const L = eye.lane;
-    const opts = [L - 1, L + 1].filter((l) => l >= 0 && l <= 2 && !eye.lanes[l].side);
+    const opts = [L - 1, L + 1].filter((l) => l >= 0 && l <= 3 && !eye.lanes[l].side);
     const best = opts.sort((a, b) => eye.lanes[b].ahead - eye.lanes[a].ahead)[0];
     const c = eye.corner;
     let want = null;

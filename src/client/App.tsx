@@ -325,9 +325,7 @@ export const App = () => {
           <h1>Slipstream</h1>
           <p className="lede">
             Today · {LAPS} laps ·{' '}
-            {corners(track)
-              .map((c) => c.name)
-              .join(', ')}
+            {[...new Set(corners(track).map((c) => c.name))].join(', ')}
           </p>
           <p>
             The 5 cars ahead drove earlier today. <b>They're solid</b>: they
@@ -335,7 +333,7 @@ export const App = () => {
           </p>
           <p className="how">
             <span>Swipe ← → to change lane</span>
-            <span>Hold to brake</span>
+            <span>Hold to brake to your lane's number</span>
           </p>
           <div className="row center">
             <button type="button" className="go" onClick={begin}>

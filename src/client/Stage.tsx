@@ -453,7 +453,7 @@ export const Stage = ({
         {
           const nc = nextCorner(r.track, r.me.s);
           const lane = r.me.lc >= 0 ? r.me.to : r.me.lane;
-          const safe = nc.corner.safe[lane] ?? VMAX;
+          const safe = nc.corner.hold[lane] ?? VMAX;
           const distM = (nc.at - r.me.s) / S_PER_M;
           if (r.me.s < nc.at && safe < VMAX && distM < 160 && r.me.v > safe) {
             const needM =
@@ -517,7 +517,7 @@ export const Stage = ({
         if (co) {
           const distM = Math.max(0, Math.round((nc.at - r.me.s) / S_PER_M));
           const lane = r.me.lc >= 0 ? r.me.to : r.me.lane;
-          const safe = nc.corner.safe[lane] ?? VMAX;
+          const safe = nc.corner.hold[lane] ?? VMAX;
           const inCorner = r.me.s >= nc.at;
           const hot = !inCorner && r.me.v * 100 > safe * SLIDE_TOLERANCE;
           // Braking distance at 20 m/s², plus 0.6 s to react (BRAKE) or 1.6 s (amber warning).
@@ -535,10 +535,10 @@ export const Stage = ({
               : warn
                 ? 'warn'
                 : 'ok';
-          const lanes = nc.corner.safe
+          const lanes = nc.corner.hold
             .map(
               (v, i) =>
-                `<b data-me="${i === lane ? 1 : 0}" data-low="${v === Math.min(...nc.corner.safe) ? 1 : 0}">${v >= 32_000 ? 'flat' : kmh(v)}</b>`
+                `<b data-me="${i === lane ? 1 : 0}" data-low="${v === Math.min(...nc.corner.hold) ? 1 : 0}">${v >= 32_000 ? 'flat' : kmh(v)}</b>`
             )
             .join('');
           const st = speedTarget.current;
