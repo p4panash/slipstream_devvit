@@ -13,6 +13,41 @@ Why it's still only a conditional go:
 - I could not play it with hands on a phone. The play-tests below use a scripted player with human reaction time.
 - The build is about a week, and so is the time left.
 
+## Update after the first phone test (29 Nov, evening)
+
+You played it on your phone and asked for seven changes. All seven are in:
+
+| Feedback | Change |
+|---|---|
+| Too many cars | The solid field is now **5** (was 7), and ghosts show the **top 3** only (was 10). The Race of Champions is the top 5. |
+| Random players, ranks, a board by time | **3 runs near your pace + 2 strangers drawn at random from today's board**, a new draw each attempt (seeded, so a run's field can still be stored by id and replayed). Every car shows its **day rank by time** ("#16 u/icicle_ivo"). Results lead with **"#7 of 41 today"** and a board of the top 3 plus the runs around you; the race place is a small "Race: 1st of 6" line. |
+| The road disappeared behind me | That was the draw range (26 m behind the car), not cleanup. It now draws 70 m behind and 240 m ahead, past every screen edge, even when the view rotates in corners. |
+| S-shaped curves | Every lap now has an **S-bend** (two 60° bends in opposite directions, 10 m apart), plus a hairpin and a medium or gentle bend. The inside lane flips halfway through the S. For the first half, "brake to N" and the throttle hold use the slower of the two halves in your lane, so **one brake covers the whole S** and the middle lanes are usually quickest through it. |
+| More lanes | **4 lanes** (4 m each). |
+| A bit 3D | A **tilted chase camera**: the road canvas leans back 30° under perspective, so you see further up the road. Cars have raised bodies and cabins, trees are stacked snowy cones, lamps are posts with light, cabins have walls. Name tags are drawn on a flat overlay so they stay crisp. |
+| How do I brake? | A **red BRAKE band across your lane** marks where to start braking at your current speed, and your lane is tinted red from there to the corner. Under your speed, the HUD says **"brake to 71"** (amber, then red when you're late) and "hold 71" in the corner. The start card says "Hold to brake to your lane's number". |
+
+**New numbers** (`npm run tune`, 7 circuits):
+
+| | Before (7 cars, 3 lanes) | Now (5 cars, 4 lanes, S-bends) |
+|---|---|---|
+| Race time, expert | 62.7 s | 62.3 s |
+| Drafting changes the finishing position | 74% | 66% |
+| Blocking: mean cost / costs over 0.3 s | 1.75 s / 85% | **0.88 s / 67%** |
+| Net effect of the field | −0.73 s | 0.00 s (drafting now pays back what blocking costs) |
+| Expert over naive, solo / in a field | 2.40 / 2.16 s | 2.49 / 2.70 s |
+| Best line changes: pool 0 / pool 3 / 3 runs only / pool 40 | 5 / 5 / 6 / 7 of 7 | 1 / 7 / 5 / 7 of 7 |
+| Inputs, scripted human-like player | 9–13 | **17–22** |
+
+What this means:
+- **Better:** blocking is half as costly and far less often unfair, and the field no longer makes you slower on net. Strangers still change the best line on 5–7 of 7 circuits.
+- **House bots matter less:** with 5 cars over 4 lanes, house drivers alone (pool 0) barely change your line (1 of 7). An empty day feels more like a solo time trial.
+- **Worse: runs take about twice the inputs** (the S needs a brake, and 4 lanes invite more swipes), well over the 6–10 target. If that feels busy on the phone, the cheapest fix is 2 laps instead of 3.
+- **The start jam is mostly gone** with 4 lanes and 5 cars. I couldn't find a held-at-a-corner moment on most circuits; the block screenshots now use `dec-05`.
+- **Play-test (scripted, 3 races, pool 40, `dec-04`):** #32, #42 and #38 of the day, 1:06–1:08, with one slide (swerving out of traffic into a slower lane just before a corner). The field now includes two random strangers who can be much faster, so the race place swings more. That reads better now that results are by time.
+
+The original findings follow; the numbers in them are from before this update.
+
 ## What was built
 
 `~/Personal Projects/slipstream_devvit`, its own local git repo, committed as it went, not pushed.
