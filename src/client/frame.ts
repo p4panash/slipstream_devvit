@@ -1,0 +1,251 @@
+// What the 3D view draws each frame, and its colours (the --a-* tokens). Visual only: the
+// simulation never sees any of this.
+import type { Track } from '../shared/track';
+
+/** The circuit the stage draws. */
+export type Scene = { track: Track };
+
+export type Palette = Record<
+  | 'skyTop'
+  | 'skyLow'
+  | 'haze'
+  | 'ridgeFar'
+  | 'ridgeNear'
+  | 'ridgeSnow'
+  | 'snowA'
+  | 'snowB'
+  | 'roadA'
+  | 'roadB'
+  | 'kerbA'
+  | 'kerbB'
+  | 'edge'
+  | 'lane'
+  | 'paint'
+  | 'paintLow'
+  | 'pine'
+  | 'pineHi'
+  | 'pineSnow'
+  | 'trunk'
+  | 'post'
+  | 'lampHead'
+  | 'lampGlow'
+  | 'chevron'
+  | 'chevronArrow'
+  | 'chalet'
+  | 'chaletRoof'
+  | 'window'
+  | 'shadow'
+  | 'tyre'
+  | 'glass'
+  | 'tail'
+  | 'brake'
+  | 'me'
+  | 'meStripe'
+  | 'oil'
+  | 'cone'
+  | 'trap'
+  | 'trapHi'
+  | 'crate'
+  | 'crateHi'
+  | 'draft'
+  | 'sling'
+  | 'ghost'
+  | 'brakeBand'
+  | 'tagBg'
+  | 'tagText'
+  | 'tagAlert'
+  | 'checkA'
+  | 'checkB'
+  | 'banner'
+  | 'bannerText',
+  string
+>;
+
+const KEYS: (keyof Palette)[] = [
+  'skyTop',
+  'skyLow',
+  'haze',
+  'ridgeFar',
+  'ridgeNear',
+  'ridgeSnow',
+  'snowA',
+  'snowB',
+  'roadA',
+  'roadB',
+  'kerbA',
+  'kerbB',
+  'edge',
+  'lane',
+  'paint',
+  'paintLow',
+  'pine',
+  'pineHi',
+  'pineSnow',
+  'trunk',
+  'post',
+  'lampHead',
+  'lampGlow',
+  'chevron',
+  'chevronArrow',
+  'chalet',
+  'chaletRoof',
+  'window',
+  'shadow',
+  'tyre',
+  'glass',
+  'tail',
+  'brake',
+  'me',
+  'meStripe',
+  'oil',
+  'cone',
+  'trap',
+  'trapHi',
+  'crate',
+  'crateHi',
+  'draft',
+  'sling',
+  'ghost',
+  'brakeBand',
+  'tagBg',
+  'tagText',
+  'tagAlert',
+  'checkA',
+  'checkB',
+  'banner',
+  'bannerText',
+];
+
+/** Reads the --a-* tokens (camelCase key → kebab-case token). */
+export const readPalette = (el: HTMLElement): Palette => {
+  const cs = getComputedStyle(el);
+  const kebab = (k: string): string =>
+    k.replace(/[A-Z]/g, (c) => `-${c.toLowerCase()}`);
+  const out: Partial<Palette> = {};
+  for (const k of KEYS)
+    out[k] = cs.getPropertyValue(`--a-${kebab(k)}`).trim() || '#f0f';
+  return {
+    skyTop: out.skyTop ?? '#f0f',
+    skyLow: out.skyLow ?? '#f0f',
+    haze: out.haze ?? '#f0f',
+    ridgeFar: out.ridgeFar ?? '#f0f',
+    ridgeNear: out.ridgeNear ?? '#f0f',
+    ridgeSnow: out.ridgeSnow ?? '#f0f',
+    snowA: out.snowA ?? '#f0f',
+    snowB: out.snowB ?? '#f0f',
+    roadA: out.roadA ?? '#f0f',
+    roadB: out.roadB ?? '#f0f',
+    kerbA: out.kerbA ?? '#f0f',
+    kerbB: out.kerbB ?? '#f0f',
+    edge: out.edge ?? '#f0f',
+    lane: out.lane ?? '#f0f',
+    paint: out.paint ?? '#f0f',
+    paintLow: out.paintLow ?? '#f0f',
+    pine: out.pine ?? '#f0f',
+    pineHi: out.pineHi ?? '#f0f',
+    pineSnow: out.pineSnow ?? '#f0f',
+    trunk: out.trunk ?? '#f0f',
+    post: out.post ?? '#f0f',
+    lampHead: out.lampHead ?? '#f0f',
+    lampGlow: out.lampGlow ?? '#f0f',
+    chevron: out.chevron ?? '#f0f',
+    chevronArrow: out.chevronArrow ?? '#f0f',
+    chalet: out.chalet ?? '#f0f',
+    chaletRoof: out.chaletRoof ?? '#f0f',
+    window: out.window ?? '#f0f',
+    shadow: out.shadow ?? '#f0f',
+    tyre: out.tyre ?? '#f0f',
+    glass: out.glass ?? '#f0f',
+    tail: out.tail ?? '#f0f',
+    brake: out.brake ?? '#f0f',
+    me: out.me ?? '#f0f',
+    meStripe: out.meStripe ?? '#f0f',
+    oil: out.oil ?? '#f0f',
+    cone: out.cone ?? '#f0f',
+    trap: out.trap ?? '#f0f',
+    trapHi: out.trapHi ?? '#f0f',
+    crate: out.crate ?? '#f0f',
+    crateHi: out.crateHi ?? '#f0f',
+    draft: out.draft ?? '#f0f',
+    sling: out.sling ?? '#f0f',
+    ghost: out.ghost ?? '#f0f',
+    brakeBand: out.brakeBand ?? '#f0f',
+    tagBg: out.tagBg ?? '#f0f',
+    tagText: out.tagText ?? '#f0f',
+    tagAlert: out.tagAlert ?? '#f0f',
+    checkA: out.checkA ?? '#f0f',
+    checkB: out.checkB ?? '#f0f',
+    banner: out.banner ?? '#f0f',
+    bannerText: out.bannerText ?? '#f0f',
+  };
+};
+
+export type DrawCar = {
+  key: string;
+  s: number; // S units
+  x: number; // lane × 100
+  /** Lateral speed (lane × 100 per tick), for the lean. */
+  dx: number;
+  braking: boolean;
+  colour: string;
+  label: string;
+  bot: boolean;
+  me: boolean;
+  /** Draw wind lines (the car is on a straight). */
+  wind: boolean;
+  /** We are drafting this car: hot wind lines. */
+  drafted: boolean;
+  /** We are held behind this car. */
+  holding: boolean;
+  /** Flash: it refused our lane change. */
+  refused: boolean;
+  skid: boolean;
+  sling: number; // 0..1 slingshot glow on the player
+  done: boolean;
+  /** Overlapping another recorded car (they pass through each other). */
+  phase: boolean;
+};
+
+export type DrawGhost = {
+  key: string;
+  s: number;
+  x: number;
+  rank: number;
+  label: string;
+};
+
+export type Skid = { m: number; lat: number; age: number };
+
+export type Frame = {
+  camS: number;
+  cars: DrawCar[];
+  ghosts: DrawGhost[];
+  skids: Skid[];
+  time: number; // seconds, for animation
+  showTags: boolean;
+  brakeLine: BrakeLine | null;
+};
+
+export type BrakeLine = {
+  m: number;
+  /** Where the corner starts (metres). */
+  entry: number;
+  lane: number;
+  target: number;
+  urgent: boolean;
+};
+
+export type DrawTrap = {
+  key: string;
+  s: number;
+  lane: number;
+  mine: boolean;
+};
+
+export type FrameExtras = {
+  traps: DrawTrap[];
+  /** You carry a trap: crates show as taken. */
+  carrying: boolean;
+  /** Your car is spinning (hit a trap or oil). */
+  spin: number;
+};

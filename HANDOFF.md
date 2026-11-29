@@ -71,6 +71,11 @@ The user's screen recording showed three things: rivals **swapping places just b
 - **Tests (8 new, 40 in all):** 24 full bot races (6 days × 4 grids × 4 skills), every tick: no two cars ever overlap, nobody changes lane before the line, everyone finishes, no refusal from a car behind, no hazard hit while boxed in on both sides; grid row order; a held rival's race time; replay stays exact.
 - **Tune after:** blocking mean 0.43 s (was 0.78), costs over 0.3 s in 50% (was 57%); drafting changes the finishing position in 54% (was 53%); net effect of the field −0.55 s (was −0.82); best line changes on 3 of 7 circuits with only 3 strangers' runs (was 2), 7 of 7 at pool 40. Bots in a field hit hazards about as often as alone.
 
+## 3D only, and no void after the finish (30 Nov)
+
+- **The 2D views are gone** (the user's call: "Why do we still offer support for the 2D logic"). `chase.ts` (2D chase view) and `render.ts` (top-down view) are deleted, along with the `cam` URL parameter, the canvas tilt maths in Stage, `buildScenery`, and the unused `--c-*` tokens. The types and palette the 3D view needs live in `frame.ts`. Without WebGL the stage says so instead of falling back.
+- **The void after the finish:** the road was built to 290 m past the finish while the view draws 340 m ahead, and your car keeps rolling behind the results. Now the road is built to 420 m past it, and beyond that `gl.ts` draws the frame whole laps back (`lapBack`/`frameBack`; the circuit is closed, so it's the same road); the chase camera's heading smoothing wraps angles (`turnTo`), so the lap jump doesn't spin it. Checked at 150, 400 and 900 m past the line.
+
 ## Where things are
 
 - **Repo:** `~/Personal Projects/slipstream_devvit`, its own local git repo on `main`.
@@ -143,7 +148,7 @@ The user's screen recording showed three things: rivals **swapping places just b
 
 ### Client (`src/client`)
 
-- **Rendering:** React plus one canvas (`render.ts`). The road canvas is larger than the screen and **tilted back 30° with CSS perspective**, for a 3D-ish chase view.
+- **Rendering:** React plus the three.js view (`gl.ts`) and a flat overlay canvas for name tags. (The old tilted top-down canvas described below was removed on 30 Nov.)
   - Cars, trees, lamps and cabins get height by being drawn along the screen's "up" direction.
   - Name tags go on a second, flat canvas, positioned with the same projection maths (`Stage.tsx` `project`).
   - The draw range is 70 m behind and 240 m ahead.

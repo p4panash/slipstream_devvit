@@ -43,6 +43,17 @@ button {
   position: absolute;
   display: block;
 }
+.stage .no-gl {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  margin: 0;
+  padding: 16px;
+  text-align: center;
+  color: var(--text);
+  background: var(--bg);
+}
 .stage canvas.tags {
   inset: 0;
   width: 100%;

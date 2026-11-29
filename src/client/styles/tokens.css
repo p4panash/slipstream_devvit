@@ -1,5 +1,5 @@
 /* Slipstream colour tokens. Winter dusk (dark) is the home look; a snowy afternoon is the light scheme.
-   The canvas reads the --c-* tokens, so the road redraws in either scheme. */
+   The 3D view (gl.ts) reads the --a-* tokens, so the road redraws in either scheme. */
 :root,
 :root[data-theme='dark'] {
   --bg: #0f1424;
@@ -13,42 +13,9 @@
   --bad: #ff6b6b;
   --radius: 14px;
 
-  --c-snow: #a9b6d3;
-  --c-snow-shade: #8b98b8;
-  --c-verge: #6e7a98;
-  --c-road: #2a2f40;
-  --c-road-edge: #c9d1e6;
-  --c-dash: rgba(225, 232, 245, 0.55);
-  --c-kerb-a: #d9434b;
-  --c-kerb-b: #eef1f7;
-  --c-pine: #1f3a3a;
-  --c-pine-hi: #2c4d49;
-  --c-birch: #4a4f5e;
-  --c-trunk: #3b2a22;
-  --c-lamp: #ffd88a;
-  --c-lamp-glow: rgba(255, 196, 110, 0.32);
-  --c-cabin: #5a3a2c;
-  --c-roof: #e8eef8;
-  --c-window: #ffd27a;
-  --c-headlight: rgba(255, 226, 160, 0.42);
-  --c-tail: #7a1b22;
-  --c-brake: #ff3b3b;
-  --c-shadow: rgba(5, 8, 20, 0.45);
-  --c-outline: #0b0f1a;
-  --c-wind: #d6e4ff;
   --c-wind-hot: #7cf3ff;
-  --c-oil: #10121a;
-  --c-cone: #ff7a1a;
-  --c-paint: rgba(240, 244, 255, 0.7);
-  --c-paint-warn: #ffb347;
-  --c-ghost: #e9f0ff;
-  --c-tag-bg: rgba(12, 16, 30, 0.82);
-  --c-tag-text: #eef2fb;
-  --c-skid: #0b0c12;
   --c-me: #ff8a2a;
-  --c-me-stripe: #fff3e0;
-  --c-dusk: #2b2550;
-  /* The arcade chase view (chase.ts): a vivid dusk. */
+  /* The 3D view (gl.ts): a vivid dusk. */
   --a-sky-top: #2a1f5c;
   --a-sky-low: #ff8a6b;
   --a-haze: rgba(255, 170, 150, 0.55);
@@ -115,42 +82,9 @@
   --good: #1f8a5b;
   --bad: #c73a3a;
 
-  --c-snow: #f3f6fb;
-  --c-snow-shade: #dfe6f1;
-  --c-verge: #c3ccdb;
-  --c-road: #5b6172;
-  --c-road-edge: #f7f8fb;
-  --c-dash: rgba(255, 255, 255, 0.75);
-  --c-kerb-a: #d33b43;
-  --c-kerb-b: #ffffff;
-  --c-pine: #2f5a4c;
-  --c-pine-hi: #3f735f;
-  --c-birch: #8d96a6;
-  --c-trunk: #5b4034;
-  --c-lamp: #a7b0bf;
-  --c-lamp-glow: rgba(0, 0, 0, 0);
-  --c-cabin: #8a5a3b;
-  --c-roof: #ffffff;
-  --c-window: #9cc3e6;
-  --c-headlight: rgba(255, 255, 255, 0);
-  --c-tail: #a3242c;
-  --c-brake: #ff2d2d;
-  --c-shadow: rgba(30, 40, 70, 0.28);
-  --c-outline: #1a2033;
-  --c-wind: #ffffff;
   --c-wind-hot: #00a6d6;
-  --c-oil: #1b1d27;
-  --c-cone: #ff6a00;
-  --c-paint: rgba(255, 255, 255, 0.85);
-  --c-paint-warn: #ffd166;
-  --c-ghost: #334a7a;
-  --c-tag-bg: rgba(255, 255, 255, 0.9);
-  --c-tag-text: #17203a;
-  --c-skid: #262833;
   --c-me: #f06a12;
-  --c-me-stripe: #ffffff;
-  --c-dusk: #dfe6f1;
-  /* The arcade chase view (chase.ts): a bright alpine afternoon. */
+  /* The 3D view (gl.ts): a bright alpine afternoon. */
   --a-sky-top: #1f7bff;
   --a-sky-low: #a9e4ff;
   --a-haze: rgba(225, 244, 255, 0.7);

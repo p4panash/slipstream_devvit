@@ -26,10 +26,7 @@ import {
 } from '../shared/sim';
 import { displayName, raceStory } from '../shared/story';
 import { corners, makeTrack, nextCorner } from '../shared/track';
-import { buildChase } from './chase';
-import { buildGeo, buildScenery } from './geometry';
-import type { Scene } from './render';
-import { readPalette } from './render';
+import type { Scene } from './frame';
 import { isMuted, setMuted, sfx, unlock } from './sound';
 import { Stage } from './Stage';
 import { colourFor } from './visuals';
@@ -45,8 +42,6 @@ const VIEW = params.get('view');
 const AUTO = params.get('drive') === 'bot';
 const AT = params.get('at');
 const MOMENT = params.get('moment');
-const camParam = params.get('cam');
-const CAM = camParam === 'top' ? 'top' : camParam === 'chase' ? 'chase' : '3d';
 
 type Result = {
   race: Race;
@@ -135,20 +130,7 @@ export const App = () => {
 
   const day = useMemo(() => simulateDay(makeTrack(SEED), POOL), []);
   const track = day.track;
-  const scene = useMemo((): Scene => {
-    const geo = buildGeo(track);
-    return {
-      track,
-      geo,
-      trees: buildScenery(track, geo),
-      pal: readPalette(document.documentElement),
-      dark: theme === 'dark',
-    };
-  }, [track, theme]);
-  const chase = useMemo(
-    () => buildChase(track, theme === 'dark'),
-    [track, theme]
-  );
+  const scene = useMemo((): Scene => ({ track }), [track]);
 
   const pool = useMemo(() => [...day.pool, ...mine], [day, mine]);
   // Traps spent today: by the day's drivers, then by your own earlier attempts.
@@ -333,8 +315,6 @@ export const App = () => {
           ghosts={ghosts}
           ghostsOn={ghostsOn}
           rankOf={rankOf}
-          cam={CAM}
-          chase={chase}
           onPreStart={preStart}
           mode={{
             k: 'live',
@@ -354,8 +334,6 @@ export const App = () => {
           ghosts={[]}
           ghostsOn={false}
           rankOf={rankOf}
-          cam={CAM}
-          chase={chase}
           mode={{ k: 'champions', field: champField, onDone: () => {} }}
         />
       )}

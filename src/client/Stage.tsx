@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import {
   BRAKE,
   LAPS,
@@ -21,8 +21,6 @@ import {
 } from '../shared/sim';
 import { displayName } from '../shared/story';
 import { nextCorner, segmentAt } from '../shared/track';
-import type { ChaseScene, DrawTrap } from './chase';
-import { readArcade, renderChase } from './chase';
 import type { GlView } from './gl';
 import { createGlView } from './gl';
 import { latOf } from './geometry';
@@ -30,12 +28,12 @@ import type {
   BrakeLine,
   DrawCar,
   DrawGhost,
+  DrawTrap,
   Frame,
   Scene,
   Skid,
-  View,
-} from './render';
-import { makeCam, pxPerM, readPalette, render } from './render';
+} from './frame';
+import { readPalette } from './frame';
 import { sfx, updateLoops } from './sound';
 import { colourFor, decelerating, recVisual } from './visuals';
 
@@ -60,19 +58,7 @@ type Props = {
   theme: string;
   /** Day rank by time of each run (pool runs only; house drivers have none). */
   rankOf: Map<string, number>;
-  /**
-   * '3d': the WebGL chase view (three.js); 'chase': the 2D pseudo-3D chase view (also the fallback
-   * when WebGL isn't available); 'top': the earlier tilted top-down view.
-   */
-  cam: '3d' | 'chase' | 'top';
-  chase: ChaseScene;
 };
-
-/** The chase-camera tilt: the road plane leans back by TILT under a perspective of PERSP × height. */
-const TILT = (30 * Math.PI) / 180;
-const PERSP = 2;
-/** The camera centre sits this far up from the bottom of the screen (fraction of its height). */
-const CAR_FROM_BOTTOM = 0.27;
 
 const kmh = (mmps: number): number => Math.round((mmps * 3.6) / 1000);
 
@@ -84,9 +70,8 @@ export const Stage = ({
   onPreStart,
   theme,
   rankOf,
-  cam: camKind,
-  chase,
 }: Props) => {
+  const [noGl, setNoGl] = useState(false);
   const wrap = useRef<HTMLDivElement>(null);
   const canvas = useRef<HTMLCanvasElement>(null);
   const tagCanvas = useRef<HTMLCanvasElement>(null);
@@ -223,21 +208,15 @@ export const Stage = ({
     if (!cv || !el) return;
     const tcv = tagCanvas.current;
     const tctx = tcv ? tcv.getContext('2d') : null;
-    const pal = readPalette(el);
-    const apal = readArcade(el);
-    // The 3D view takes the road canvas for WebGL; without WebGL it falls back to the 2D chase view.
-    let gl: GlView | null = null;
-    if (camKind === '3d') {
-      cv.style.left = '0px';
-      cv.style.top = '0px';
-      cv.style.transform = 'none';
-      gl = createGlView(cv, scene.track, apal, theme === 'dark');
-    }
-    const kind = camKind === '3d' && !gl ? 'chase' : camKind;
-    const ctx = gl ? null : cv.getContext('2d');
-    if (!gl && !ctx) return;
-    const sc: Scene = { ...scene, pal };
-    const cam = makeCam();
+    const gl: GlView | null = createGlView(
+      cv,
+      scene.track,
+      readPalette(el),
+      theme === 'dark'
+    );
+    // The game is drawn with WebGL only.
+    setNoGl(!gl);
+    if (!gl) return;
     let raf = 0;
     let last = performance.now();
     let acc = 0;
@@ -254,7 +233,7 @@ export const Stage = ({
     let finishedSent = false;
     let wasDrafting = false;
     let doneAt = 0;
-    const preOff = (kind === 'top' ? -16 : -7) * S_PER_M;
+    const preOff = -7 * S_PER_M;
     let camOff = preOff;
 
     const toast = (text: string, kind: string): void => {
@@ -277,46 +256,6 @@ export const Stage = ({
       last = now;
       const w = el.clientWidth;
       const h = el.clientHeight;
-      // The road canvas is larger than the screen and tilted back, so its far edge still covers the top.
-      const p = PERSP * h;
-      const cs = Math.cos(TILT);
-      const sn = Math.sin(TILT);
-      const topU = (h * p) / (cs * p - h * sn);
-      const ch = Math.ceil(topU + 4);
-      const cw = Math.ceil((w * (p + topU * sn)) / p + 8);
-      const dpr = Math.min(1.5, window.devicePixelRatio || 1);
-      if (gl) {
-        // The WebGL view sizes its own canvas.
-      } else if (kind === 'chase') {
-        // The chase view draws flat, full screen, tags included.
-        const cdpr = Math.min(2, window.devicePixelRatio || 1);
-        if (
-          cv.width !== Math.round(w * cdpr) ||
-          cv.height !== Math.round(h * cdpr)
-        ) {
-          cv.width = Math.round(w * cdpr);
-          cv.height = Math.round(h * cdpr);
-          cv.style.width = `${w}px`;
-          cv.style.height = `${h}px`;
-          cv.style.left = '0px';
-          cv.style.top = '0px';
-          cv.style.transform = 'none';
-        }
-        ctx?.setTransform(cdpr, 0, 0, cdpr, 0, 0);
-      } else if (
-        cv.width !== Math.round(cw * dpr) ||
-        cv.height !== Math.round(ch * dpr)
-      ) {
-        cv.width = Math.round(cw * dpr);
-        cv.height = Math.round(ch * dpr);
-        cv.style.width = `${cw}px`;
-        cv.style.height = `${ch}px`;
-        cv.style.left = `${(w - cw) / 2}px`;
-        cv.style.top = `${h - ch}px`;
-        cv.style.transformOrigin = '50% 100%';
-        cv.style.transform = `perspective(${p}px) rotateX(${TILT}rad)`;
-      }
-      if (kind === 'top') ctx?.setTransform(dpr, 0, 0, dpr, 0, 0);
       const tdpr = Math.min(2, window.devicePixelRatio || 1);
       if (
         tcv &&
@@ -327,26 +266,6 @@ export const Stage = ({
         tcv.height = Math.round(h * tdpr);
       }
       tctx?.setTransform(tdpr, 0, 0, tdpr, 0, 0);
-      // Canvas point → screen point under rotateX(TILT) and perspective(p) about the bottom centre.
-      const project = (
-        x: number,
-        y: number
-      ): { x: number; y: number; s: number } => {
-        const X = x - cw / 2;
-        const Y = y - ch;
-        const s = p / (p - Y * sn);
-        return { x: w / 2 + X * s, y: h + Y * cs * s, s };
-      };
-      const u = (CAR_FROM_BOTTOM * h * p) / (cs * p - CAR_FROM_BOTTOM * h * sn);
-      const view: View = {
-        anchorX: cw / 2,
-        anchorY: ch - u,
-        k: pxPerM(w, h),
-        project,
-        tagCtx: tctx,
-        sw: w,
-        sh: h,
-      };
       const { ghosts: gs, ghostsOn: gOn, rankOf } = ghostRef.current;
       const labelOf = (rec: {
         id: string;
@@ -788,11 +707,7 @@ export const Stage = ({
       if (toastEl.current && now > toastUntil)
         toastEl.current.classList.remove('show');
       for (const s of f.skids) s.age += dt;
-      if (gl) gl.render(f, { traps, carrying, spin }, w, h, tctx);
-      else if (ctx && kind === 'chase') {
-        tctx?.clearRect(0, 0, w, h);
-        renderChase(ctx, w, h, chase, apal, f, { traps, carrying, spin });
-      } else if (ctx) render(ctx, cw, ch, sc, f, cam, view);
+      gl.render(f, { traps, carrying, spin }, w, h, tctx);
       raf = requestAnimationFrame(frame);
     };
     raf = requestAnimationFrame(frame);
@@ -802,12 +717,17 @@ export const Stage = ({
       gl?.dispose();
     };
     // The loop reads the latest mode from a ref; restart only for a new scene or theme.
-  }, [scene, theme, chase, camKind]);
+  }, [scene, theme]);
 
   const champions = mode.k === 'champions';
   return (
-    <div className="stage" ref={wrap} data-cam={camKind}>
+    <div className="stage" ref={wrap}>
       <canvas ref={canvas} className="road" />
+      {noGl && (
+        <p className="no-gl">
+          Slipstream needs WebGL, and this browser has it turned off.
+        </p>
+      )}
       <canvas ref={tagCanvas} className="tags" />
       <div className="hud-top">
         <span ref={hudLap}>Lap 1/3</span>

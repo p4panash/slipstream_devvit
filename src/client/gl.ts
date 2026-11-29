@@ -7,15 +7,14 @@ import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js
 import { CAR_LEN, LANE_WIDTH_M, LANES, S_PER_M } from '../shared/physics';
 import { makeRng } from '../shared/rng';
 import type { Track } from '../shared/track';
-import type { ArcadePalette, ChaseExtras } from './chase';
 import type { Geo } from './geometry';
 import { ROAD_HALF_M, buildGeo, latOf, pointAt } from './geometry';
-import type { DrawCar, Frame } from './render';
+import type { DrawCar, Frame, FrameExtras, Palette } from './frame';
 
 export type GlView = {
   render: (
     f: Frame,
-    ex: ChaseExtras,
+    ex: FrameExtras,
     w: number,
     h: number,
     tags: CanvasRenderingContext2D | null
@@ -25,6 +24,29 @@ export type GlView = {
 
 const STEP = 1; // metres per road segment
 const BEHIND_M = 30;
+
+/** An angle difference in (-π, π]: a lap back, the heading is a whole turn on. */
+const turnTo = (d: number): number =>
+  d - 2 * Math.PI * Math.round(d / (2 * Math.PI));
+
+/** The same frame `back` S units (whole laps) earlier on the closed circuit. */
+const frameBack = (f: Frame, back: number): Frame => {
+  const backM = back / S_PER_M;
+  return {
+    ...f,
+    camS: f.camS - back,
+    cars: f.cars.map((c) => ({ ...c, s: c.s - back })),
+    ghosts: f.ghosts.map((g) => ({ ...g, s: g.s - back })),
+    skids: f.skids.map((k) => ({ ...k, m: k.m - backM })),
+    brakeLine: f.brakeLine
+      ? {
+          ...f.brakeLine,
+          m: f.brakeLine.m - backM,
+          entry: f.brakeLine.entry - backM,
+        }
+      : null,
+  };
+};
 const AHEAD_M = 340;
 const KERB_M = 0.9;
 const VERGE_M = 26;
@@ -128,7 +150,7 @@ const placed = (
 export const createGlView = (
   canvas: HTMLCanvasElement,
   track: Track,
-  pal: ArcadePalette,
+  pal: Palette,
   dark: boolean
 ): GlView | null => {
   let renderer: THREE.WebGLRenderer;
@@ -147,7 +169,9 @@ export const createGlView = (
 
   const lapM = track.lapLen / S_PER_M;
   // A full lap before the line too: the circuit is closed, and one whole lap is drawn at a time.
-  const geo: Geo = buildGeo(track, 300, Math.ceil(lapM) + 60);
+  // Past the finish, the road runs on far enough for the draw window; beyond that the view moves
+  // back a lap (see `lapBack`), so the cars rolling on after the line never run out of road.
+  const geo: Geo = buildGeo(track, AHEAD_M + 90, Math.ceil(lapM) + 60);
   const terrain = makeTerrain(track);
   /** Road height at race metre m: the terrain under the centre line, so the road is level across. */
   const hill = (m: number): number => {
@@ -155,7 +179,15 @@ export const createGlView = (
     return terrain(p.x, p.y);
   };
   const mStart = -geo.pre;
-  const mEnd = track.raceLen / S_PER_M + 290;
+  const mEnd = track.raceLen / S_PER_M + AHEAD_M + 80;
+  /**
+   * How far (S units, whole laps) to draw the frame back so the draw window stays on built road.
+   * The circuit is closed, so a lap back is the same road.
+   */
+  const lapBack = (camS: number): number => {
+    const over = camS / S_PER_M + AHEAD_M + 20 - mEnd;
+    return over > 0 ? Math.ceil(over / lapM) * track.lapLen : 0;
+  };
 
   /** World point at race metre m, `lat` metres right of the centre line, `up` above the road. */
   const wp = (m: number, lat = 0, up = 0): THREE.Vector3 => {
@@ -1111,7 +1143,13 @@ export const createGlView = (
     );
   };
 
-  const render: GlView['render'] = (f, ex, w, h, tctx) => {
+  const render: GlView['render'] = (f0, ex0, w, h, tctx) => {
+    const back = lapBack(f0.camS);
+    const f = back > 0 ? frameBack(f0, back) : f0;
+    const ex =
+      back > 0
+        ? { ...ex0, traps: ex0.traps.map((t) => ({ ...t, s: t.s - back })) }
+        : ex0;
     const dt = Math.max(0, Math.min(0.1, f.time - lastTime));
     lastTime = f.time;
     // Size.
@@ -1148,7 +1186,7 @@ export const createGlView = (
     const hd = headingAt(focus);
     camHead = Number.isNaN(camHead)
       ? hd
-      : camHead + (hd - camHead) * ease(0.12, dt);
+      : camHead + turnTo(hd - camHead) * ease(0.12, dt);
     const base = wp(focus, camLat);
     const want = new THREE.Vector3(
       base.x - Math.sin(camHead) * CAM_BACK,
