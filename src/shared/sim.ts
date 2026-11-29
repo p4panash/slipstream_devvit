@@ -9,6 +9,7 @@ import {
   DRAFT_ACCEL,
   DRAFT_FROM_TICK,
   DRAFT_RANGE,
+  START_BACK,
   DRAFT_V,
   LANE_CHANGE_TICKS,
   LANES,
@@ -181,7 +182,8 @@ export const createRace = (
   field: Placed[],
   opts: RaceOpts = DEFAULT_OPTS,
   startLane = 1,
-  spent: readonly string[] = []
+  spent: readonly string[] = [],
+  startS = -START_BACK
 ): Race => {
   const pos = field.map((f) => placedPos(f, 0));
   const traps = roadTraps(field, spent);
@@ -198,7 +200,7 @@ export const createRace = (
     opts,
     tick: 0,
     me: {
-      s: 0,
+      s: startS,
       v: 0,
       lane: startLane,
       to: startLane,
@@ -217,12 +219,12 @@ export const createRace = (
       timeMs: 0,
     },
     pos,
-    ahead: pos.map((p) => p.s > 0),
+    ahead: pos.map((p) => p.s > startS),
 
     log: [],
     inputs: [],
     fx: [],
-    sS: [0],
+    sS: [startS],
     sX: [startLane * 100],
     blockedTicks: 0,
     draftTicks: 0,
@@ -305,7 +307,7 @@ const dropTrap = (r: Race): void => {
   me.trap = false;
   r.dropped.push({
     t: r.tick,
-    s: Math.max(0, me.s - TRAP_BACK),
+    s: me.s - TRAP_BACK,
     lane: Math.max(0, Math.min(LANES - 1, Math.round(lateral(me) / 100))),
   });
   log(r, 'drop');
@@ -416,7 +418,9 @@ export const step = (r: Race, keys: readonly InputKey[] = []): void => {
     }
   }
   const x = lateral(me);
+  // A new lap (crossing the line off the grid, which starts lap 1, doesn't count).
   if (
+    sOld >= 0 &&
     Math.floor(me.s / track.lapLen) > Math.floor(sOld / track.lapLen) &&
     me.s < track.raceLen
   )

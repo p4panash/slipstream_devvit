@@ -399,6 +399,10 @@ type Road = {
 
 let camCache: Cam | null = null;
 let camLat = 0;
+let lastTime = 0;
+/** Per-frame smoothing that is the same at 60 or 120 Hz: `rate` is the share closed per 1/60 s. */
+const ease = (rate: number, dt: number): number =>
+  1 - Math.pow(1 - rate, dt * 60);
 /** The camera turns toward the road ahead (tan of its yaw), smoothed. */
 let camYaw = 0;
 const LOOK_M = 18;
@@ -421,7 +425,9 @@ export const renderChase = (
   const camM = focusM - CAM_BACK;
   // The camera follows your lane, a little lazily, and keeps the road in view.
   const targetLat = meCar ? latOf(meCar.x) * 0.8 : 0;
-  camLat += (targetLat - camLat) * 0.12;
+  const dt = Math.max(0, Math.min(0.1, f.time - lastTime));
+  lastTime = f.time;
+  camLat += (targetLat - camLat) * ease(0.12, dt);
 
   // Build the road strips from the camera forward.
   const road: Road = {
@@ -470,7 +476,8 @@ export const renderChase = (
     road.z[i] = z;
   }
   // Turn the camera toward where the road is LOOK_M ahead, as a chase camera would.
-  camYaw += (((latAt(LOOK_M) - camLat) / LOOK_M) * 0.75 - camYaw) * 0.1;
+  camYaw +=
+    (((latAt(LOOK_M) - camLat) / LOOK_M) * 0.75 - camYaw) * ease(0.1, dt);
   const at = (m: number): { x: number; y: number; z: number; i: number } => {
     const z = m - camM;
     const fi = (z - Z0) / SEG + frac;

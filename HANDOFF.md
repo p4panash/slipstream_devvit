@@ -39,6 +39,12 @@ The user said round 3 got two things wrong: the **ghosts** (the top 3, each its 
 - **Tune after:** drafting changes the finishing position in 59% of races; blocking mean 1.09 s, over 0.3 s in 64%; net effect of the field −1.01 s (the slow front row holds bots up); best line changes on 3 of 7 circuits with 3 strangers' runs, 4 of 7 at pool 40. If blocking feels heavy, options: fastest at the front, or a wider row gap.
 - **Curve flashing:** the road's sideways shape was integrated on the 2 m strip grid, so in curves the whole bend wobbled as strips passed (and the camera's turn read the same jittery point; the ridge read the heading in whole metres). Now the shape is the integral of an interpolated heading on whole world metres, so it moves continuously; the ridge uses the interpolated heading too. Measured frame to frame 30 m ahead through a hairpin: mean wobble 0.40 m before, 0.01 m after.
 
+## Feedback round 5 (29 Nov, night)
+
+- **Smooth motion:** the sim steps at a fixed 60 Hz, but phones refresh at 120 Hz or unevenly, so drawing the latest step made the road (and the lane stripes most visibly) judder. Stage now draws each frame between the last two steps (`alpha` = leftover time × 60) for you, the field, the ghosts and the camera, and the Race of Champions too. The camera's smoothing in chase.ts is frame-rate independent (`ease`).
+- **Ghosts are only ghosts:** they were never in the sim (no blocking, towing or traps). Now a run is never both a ghost and a rival: with 8+ runs in the pool, the top 3 are excluded from `chooseField`; on a quieter day, a run picked as a rival is dropped from the ghosts.
+- **Grid behind the line:** `START_BACK` = 11 m. `createRace` starts you at −11 m (every run, so times compare; races are about 1 s longer). The front row is 3 m behind the line. Crossing the line off the grid isn't logged as a lap. New test.
+
 ## Where things are
 
 - **Repo:** `~/Personal Projects/slipstream_devvit`, its own local git repo on `main`.

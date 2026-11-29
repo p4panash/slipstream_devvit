@@ -9,6 +9,7 @@ import {
   LANE_CHANGE_TICKS,
   MERGE_TICKS,
   ROW_GAP,
+  START_BACK,
   METER_MAX,
   S_PER_M,
   SAMPLE_EVERY,
@@ -445,7 +446,22 @@ describe('choosing the field', () => {
     }
     // The Race of Champions starts everyone on the line in their own lane.
     for (const p of placeField(day.pool.slice(0, 5)))
-      expect(placedPos(p, 0)).toMatchObject({ s: 0, x: p.rec.x[0] });
+      expect(placedPos(p, 0)).toMatchObject({
+        s: p.rec.s[0],
+        x: p.rec.x[0],
+      });
+  });
+
+  test('the grid is behind the start line, and crossing it is not a lap', () => {
+    const track = makeTrack('dec-04');
+    const placed = placeField(day.pool.slice(0, 5), 1);
+    const r = createRace(track, placed, undefined, 1);
+    expect(r.me.s).toBe(-START_BACK);
+    expect(r.pos.every((p) => p.s < 0)).toBe(true);
+    expect(r.pos.every((p) => p.s <= -START_BACK + ROW_GAP)).toBe(true);
+    while (r.me.s < 20 * S_PER_M) step(r);
+    expect(r.log.some((e) => e.k === 'lap')).toBe(false);
+    expect(day.pool.every((rec) => rec.s[0] === -START_BACK)).toBe(true);
   });
 
   test('with a mix seed, 3 are closest to your pace and 2 are drawn at random from the board', () => {

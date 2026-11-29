@@ -67,6 +67,11 @@ export const TRAP_BACK = CAR_LEN;
 export const MERGE_TICKS = 90;
 /** The grid's row spacing. */
 export const ROW_GAP = 8 * S_PER_M;
+/**
+ * You start this far behind the start line, and the grid sits between you and the line (the front
+ * row is START_BACK − ROW_GAP = 3 m behind it). Every run starts here, so times stay comparable.
+ */
+export const START_BACK = 11 * S_PER_M;
 /** No drafting in the first 2.5 s: nobody leaves the grid already towed. */
 export const DRAFT_FROM_TICK = 150;
 

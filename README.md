@@ -5,13 +5,13 @@ A daily lane racer against other players' recorded runs. The 5 cars in your fiel
 ```sh
 npm install
 npm run dev        # http://localhost:5320/
-npm test           # engine tests (30)
+npm test           # engine tests (31)
 npm run tune       # bot tuning report → docs/tuning/tune.txt (about 15 s)
 ```
 
 Controls: swipe left/right (or ← →, A/D) to change lane; hold anywhere (or Space/S) to brake; swipe down (or Enter, ↓, X) to drop the trap you carry. Enter also starts the race from the start card.
 
-The start: the 5 rivals line up on a grid, and nobody is ever in your lane. The 2 fastest sit alongside you (in the lanes furthest from yours), and the 3 slowest are a row (8 m) ahead in the other three lanes. Each eases from its slot into its own recorded line over 1.5 s; a car a row ahead is held back 8 m / top speed, so its finishing time is still real. No drafting in the first 2.5 s. The top-3 ghosts (see-through, dashed) start exactly on your spot, like ghosts in other racing games, and ease into their own lines. Brake when you reach the red BRAKE band in your lane, until your speed reaches the number shown under it ("brake to 71"), then let go: the car holds that speed through the corner. Swipe on the start card to pick your start lane.
+The start: the grid is behind the start line (you start 11 m back, the front row 3 m back; every run starts there, so times compare). The 5 rivals line up on it, and nobody is ever in your lane. The 2 fastest sit alongside you (in the lanes furthest from yours), and the 3 slowest are a row (8 m) ahead in the other three lanes. Each eases from its slot into its own recorded line over 1.5 s; a car a row ahead is held back 8 m / top speed, so its finishing time is still real. No drafting in the first 2.5 s. The top-3 ghosts (see-through, dashed) start exactly on your spot, like ghosts in other racing games, and ease into their own lines. Ghosts are only ghosts: they never block, tow or refuse you, their traps never reach the road, and a run is never both a ghost and a rival (on a busy day the top 3 stay out of the field; on a quiet day a run in the field is left out of the ghosts). Brake when you reach the red BRAKE band in your lane, until your speed reaches the number shown under it ("brake to 71"), then let go: the car holds that speed through the corner. Swipe on the start card to pick your start lane.
 
 Traps: one row of gold crates per lap, in 2 of the 4 lanes. Drive through one with empty hands to carry a trap; swipe down to drop it a car length behind you. A recorded car's trap lands on the road when that car drops it in your race, unless an earlier driver already hit it: the first driver to hit a trap spends it for everyone after. Hitting one spins you (58% of your speed kept, no throttle for 0.8 s). Each run stores the traps it dropped, the ones it hit, and the ones already spent when it started, so it still replays exactly.
 

@@ -222,6 +222,10 @@ export const Stage = ({
     let last = performance.now();
     let acc = 0;
     let champTick = 0;
+    // The sim steps at a fixed 60 Hz; the screen may refresh faster or unevenly. Each frame is drawn
+    // at the exact moment between the last two steps (alpha), so motion is smooth on any display.
+    let prevMeS = Number.NaN;
+    let prevMeX = 0;
     let lastX = 100;
     let skids: Skid[] = [];
     let logSeen = 0;
@@ -343,6 +347,8 @@ export const Stage = ({
           let n = 0;
           while (acc >= 1 / TICK_HZ && n < 6) {
             const k = m.driver ? m.driver(r) : keys.current.splice(0);
+            prevMeS = r.me.s;
+            prevMeX = lateral(r.me);
             step(r, k);
             acc -= 1 / TICK_HZ;
             n++;
@@ -359,10 +365,20 @@ export const Stage = ({
           // Let the field roll on past the line for a moment.
           acc += dt;
           while (acc >= 1 / TICK_HZ) {
+            prevMeS = r.me.s;
+            prevMeX = lateral(r.me);
             step(r);
             acc -= 1 / TICK_HZ;
           }
         }
+        const running = !m.frozen && (m.started || r.me.finishTick >= 0);
+        if (Number.isNaN(prevMeS) || !running) {
+          prevMeS = r.me.s;
+          prevMeX = lateral(r.me);
+        }
+        const alpha = running ? Math.min(1, acc * TICK_HZ) : 1;
+        const lerp = (a: number, b: number): number => a + (b - a) * alpha;
+        const meS = lerp(prevMeS, r.me.s);
         // Events → sounds and toasts.
         if (!m.frozen) {
           for (; logSeen < r.log.length; logSeen++) {
@@ -432,7 +448,7 @@ export const Stage = ({
           m.started && !m.frozen && r.me.finishTick < 0
         );
 
-        const x = lateral(r.me);
+        const x = lerp(prevMeX, lateral(r.me));
         const refusedBy =
           r.me.refusedT >= 0 && r.tick - r.me.refusedT < 30
             ? lastRefused(r)
@@ -444,8 +460,8 @@ export const Stage = ({
           const t = r.tick - p.delay;
           return {
             key: p.rec.id,
-            s: pos.s,
-            x: pos.x,
+            s: lerp(prev.s, pos.s),
+            x: lerp(prev.x, pos.x),
             dx: pos.x - prev.x,
             braking: vis.braking(t) || decelerating(p, r.tick),
             colour: colourFor(p.rec.name),
@@ -464,7 +480,7 @@ export const Stage = ({
         });
         cars.push({
           key: 'me',
-          s: r.me.s,
+          s: meS,
           x,
           dx: (x - lastX) / Math.max(1, dt * TICK_HZ),
           braking: r.me.brake || r.me.blockedBy >= 0,
@@ -485,10 +501,11 @@ export const Stage = ({
         const ghostCars: DrawGhost[] = gOn
           ? gs.map((g, i) => {
               const p = placedPos(g, r.tick);
+              const q = placedPos(g, r.tick - 1);
               return {
                 key: g.rec.id,
-                s: p.s,
-                x: p.x,
+                s: lerp(q.s, p.s),
+                x: lerp(q.x, p.x),
                 rank: i + 1,
                 label: `#${i + 1} ${displayName(g.rec.name, g.rec.house)}`,
               };
@@ -548,7 +565,7 @@ export const Stage = ({
           }
         }
         f = {
-          camS: r.me.s + camOff,
+          camS: meS + camOff,
           cars,
           ghosts: ghostCars,
           skids,
@@ -650,7 +667,12 @@ export const Stage = ({
           acc -= 1 / TICK_HZ;
         }
         const raceLen = scene.track.raceLen;
-        const poss = field.map((p) => placedPos(p, champTick));
+        const ca = Math.min(1, acc * TICK_HZ);
+        const poss = field.map((p) => {
+          const a = placedPos(p, champTick - 1);
+          const b = placedPos(p, champTick);
+          return { ...b, s: a.s + (b.s - a.s) * ca, x: a.x + (b.x - a.x) * ca };
+        });
         const order = field
           .map((p, i) => ({
             i,

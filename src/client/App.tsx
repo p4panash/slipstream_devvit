@@ -3,6 +3,7 @@ import { makeDriver, tierSkill } from '../shared/driver';
 import { LANES, LAPS, S_PER_M } from '../shared/physics';
 import type { CarDay, Day } from '../shared/pool';
 import {
+  FIELD_SIZE,
   asGhost,
   cachedExpertPlan,
   chooseField,
@@ -156,9 +157,24 @@ export const App = () => {
   const myBest = mine.length ? Math.min(...mine.map((r) => r.timeMs)) : null;
   const pace = myBest ?? medianTime(day.pool.length ? day.pool : day.house);
   // 3 runs near your pace and 2 strangers drawn at random from today's board, new each attempt.
+  // A run is either a ghost (today's top 3) or a solid rival, never both. On a busy day the top 3
+  // stay out of the field; on a quiet day real rivals matter more, so a run in the field is dropped
+  // from the ghosts instead.
+  const busy = day.pool.length >= FIELD_SIZE + 3;
+  const ghostIds = useMemo(
+    () => (busy ? topRuns(pool, 3).map((r) => r.id) : []),
+    [pool, busy]
+  );
   const field = useMemo(
-    () => chooseField(day.pool, day.house, pace, [], `${SEED}:${mine.length}`),
-    [day, pace, mine.length]
+    () =>
+      chooseField(
+        day.pool,
+        day.house,
+        pace,
+        ghostIds,
+        `${SEED}:${mine.length}`
+      ),
+    [day, pace, mine.length, ghostIds]
   );
   // The field lines up on a grid around your start lane; the top-3 ghosts start on your spot.
   const placed = useMemo(
@@ -166,8 +182,11 @@ export const App = () => {
     [field, startLane]
   );
   const ghosts = useMemo(
-    () => topRuns(pool, 3).map((r) => asGhost(r, startLane)),
-    [pool, startLane]
+    () =>
+      topRuns(pool, 3)
+        .filter((r) => !field.includes(r))
+        .map((r) => asGhost(r, startLane)),
+    [pool, startLane, field]
   );
   // Today's board: every run ranked by time.
   const rankOf = useMemo(
