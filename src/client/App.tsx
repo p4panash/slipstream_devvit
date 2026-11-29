@@ -160,7 +160,7 @@ export const App = () => {
     () => chooseField(day.pool, day.house, pace, [], `${SEED}:${mine.length}`),
     [day, pace, mine.length]
   );
-  // Everyone starts on your spot (your start lane), like ghosts in other racing games.
+  // The field lines up on a grid around your start lane; the top-3 ghosts start on your spot.
   const placed = useMemo(
     () => placeField(field, startLane),
     [field, startLane]
@@ -375,9 +375,9 @@ export const App = () => {
             {[...new Set(corners(track).map((c) => c.name))].join(', ')}
           </p>
           <p>
-            The 5 cars on your spot drove earlier today. They pass through you
-            until a gap opens, then <b>they're solid</b>: they hold you up, and
-            you can ride their slipstream.
+            The 5 cars on the grid drove earlier today. <b>They're solid</b>:
+            they hold you up, and you can ride their slipstream. The see-through
+            ghosts are today's top 3, starting with you.
           </p>
           <p className="how">
             <span>Swipe ← → to change lane</span>

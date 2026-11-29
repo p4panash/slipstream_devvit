@@ -63,8 +63,12 @@ export const TRAP_SLIP_TICKS = 48; // spinning: no acceleration for 0.8 s
 /** A trap lands this far behind the car that drops it. */
 export const TRAP_BACK = CAR_LEN;
 
-/** Recorded cars start on your spot and ease from your start lane into their own line over this. */
+/** Recorded cars ease from their grid slot (or a ghost from your spot) into their own line over this. */
 export const MERGE_TICKS = 90;
+/** The grid's row spacing. */
+export const ROW_GAP = 8 * S_PER_M;
+/** No drafting in the first 2.5 s: nobody leaves the grid already towed. */
+export const DRAFT_FROM_TICK = 150;
 
 export const LAPS = 3;
 export const SAMPLE_EVERY = 6; // 10 Hz recording

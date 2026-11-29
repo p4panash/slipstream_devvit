@@ -295,18 +295,21 @@ const lapIdx = (sc: ChaseScene, m: number): number => {
   const i = Math.floor(m) % sc.lapM;
   return i < 0 ? i + sc.lapM : i;
 };
-const curvAt = (sc: ChaseScene, m: number): number =>
-  sc.curv[lapIdx(sc, m)] ?? 0;
 const hillAt = (sc: ChaseScene, m: number): number => {
   const a = sc.hill[lapIdx(sc, m)] ?? 0;
   const b = sc.hill[lapIdx(sc, m + 1)] ?? a;
   const t = m - Math.floor(m);
   return a + (b - a) * t;
 };
+/** Road heading (rad) at race metre m, interpolated, so it changes smoothly as the camera moves. */
 const headAt = (sc: ChaseScene, m: number): number => {
   const lap = Math.floor(m / sc.lapM);
-  const turn = sc.head[sc.lapM] ?? 0;
-  return (sc.head[lapIdx(sc, m)] ?? 0) + lap * turn;
+  const r = m - lap * sc.lapM;
+  const i = Math.min(sc.lapM - 1, Math.floor(r));
+  const t = r - i;
+  const a = sc.head[i] ?? 0;
+  const b = sc.head[i + 1] ?? a;
+  return a + (b - a) * t + lap * (sc.head[sc.lapM] ?? 0);
 };
 
 // Camera.
@@ -431,36 +434,48 @@ export const renderChase = (
     camY: hillAt(sc, camM) + CAM_H,
   };
   const frac = camM / SEG - Math.floor(camM / SEG);
-  let x = 0;
-  let dx = 0;
-  let zPrev = Z0 - frac * SEG;
+  // The road's sideways offset ahead of the camera: the integral of its heading relative to the
+  // camera's, taken on whole world metres (trapezoids; exact for the interpolated heading). Every
+  // value moves smoothly with the camera, so curves never shimmer as the strips pass.
+  const m0 = Math.ceil(camM);
+  const K = DRAW_M + 8;
+  const X = new Float32Array(K + 1);
+  {
+    const h0 = headAt(sc, camM);
+    let acc = 0;
+    let pm = camM;
+    let ph = 0;
+    for (let k = 0; k <= K; k++) {
+      const mm = m0 + k;
+      const hh = headAt(sc, mm) - h0;
+      acc += ((ph + hh) / 2) * (mm - pm);
+      X[k] = acc;
+      pm = mm;
+      ph = hh;
+    }
+  }
+  const latAt = (z: number): number => {
+    if (z <= 0) return 0;
+    const f = camM + z - m0;
+    if (f < 0) return ((X[0] ?? 0) * z) / Math.max(1e-6, m0 - camM);
+    const k = Math.min(K - 1, Math.floor(f));
+    const t = f - k;
+    const a = X[k] ?? 0;
+    return a + ((X[k + 1] ?? a) - a) * t;
+  };
   for (let i = 0; i <= N; i++) {
     const z = (i - frac) * SEG + Z0;
-    const m = camM + z;
-    const step = z - zPrev;
-    dx += curvAt(sc, m - step / 2) * step;
-    x += dx * step;
-    zPrev = z;
-    road.x[i] = x;
-    road.y[i] = hillAt(sc, m);
+    road.x[i] = latAt(z);
+    road.y[i] = hillAt(sc, camM + z);
     road.z[i] = z;
   }
   // Turn the camera toward where the road is LOOK_M ahead, as a chase camera would.
-  {
-    const li = Math.max(0, Math.min(N, Math.round((LOOK_M - Z0) / SEG)));
-    const target = ((road.x[li] ?? 0) - camLat) / LOOK_M;
-    camYaw += (target * 0.75 - camYaw) * 0.1;
-  }
+  camYaw += (((latAt(LOOK_M) - camLat) / LOOK_M) * 0.75 - camYaw) * 0.1;
   const at = (m: number): { x: number; y: number; z: number; i: number } => {
     const z = m - camM;
     const fi = (z - Z0) / SEG + frac;
     const i = Math.max(0, Math.min(N - 1, Math.floor(fi)));
-    const t = Math.max(0, Math.min(1, fi - i));
-    const x0 = road.x[i] ?? 0;
-    const x1 = road.x[i + 1] ?? x0;
-    const y0 = road.y[i] ?? 0;
-    const y1 = road.y[i + 1] ?? y0;
-    return { x: x0 + (x1 - x0) * t, y: y0 + (y1 - y0) * t, z, i };
+    return { x: latAt(z), y: hillAt(sc, m), z, i };
   };
   const pt = (m: number, lat: number, up = 0): P => {
     const a = at(m);

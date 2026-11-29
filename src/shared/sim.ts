@@ -7,6 +7,7 @@ import {
   COAST_ZONE,
   CONE_KEEP,
   DRAFT_ACCEL,
+  DRAFT_FROM_TICK,
   DRAFT_RANGE,
   DRAFT_V,
   LANE_CHANGE_TICKS,
@@ -129,12 +130,7 @@ export type Race = {
   pos: Pos[];
   /** Hysteresis: is car i ahead of us. */
   ahead: boolean[];
-  /**
-   * Car i is still passing through us: it started on our spot and no gap has opened yet. A
-   * phased car can't hold us, refuse our lane change, or tow us. It turns solid, for good, once it
-   * is more than a car length (plus the alongside margin) ahead of or behind us.
-   */
-  phased: boolean[];
+
   log: LogEvent[];
   inputs: Input[];
   fx: Fx[];
@@ -222,7 +218,7 @@ export const createRace = (
     },
     pos,
     ahead: pos.map((p) => p.s > 0),
-    phased: pos.map((p) => Math.abs(p.s) < CAR_LEN + ALONGSIDE_MARGIN),
+
     log: [],
     inputs: [],
     fx: [],
@@ -251,7 +247,7 @@ const fx = (r: Race, k: FxKind): void => {
 export const alongside = (r: Race, lane: number): number => {
   for (let i = 0; i < r.pos.length; i++) {
     const p = r.pos[i];
-    if (!p || !racing(r, p) || r.phased[i]) continue;
+    if (!p || !racing(r, p)) continue;
     if (
       occupies(p.x, lane) &&
       Math.abs(p.s - r.me.s) < CAR_LEN + ALONGSIDE_MARGIN
@@ -483,7 +479,7 @@ export const step = (r: Race, keys: readonly InputKey[] = []): void => {
     for (let i = 0; i < next.length; i++) {
       const p = next[i];
       const q = prev[i];
-      if (!p || !q || !racing(r, p) || r.phased[i]) continue;
+      if (!p || !q || !racing(r, p)) continue;
       const wasClear = q.s - CAR_LEN - sOld >= 0;
       if (!wasClear) continue;
       const shares = LANE_LIST.some((l) => occupies(x, l) && occupies(p.x, l));
@@ -517,12 +513,16 @@ export const step = (r: Race, keys: readonly InputKey[] = []): void => {
   const prevDraft = me.draftOf;
   me.draftOf = -1;
   const segNow = segmentAt(track, me.s);
-  if (r.opts.drafting && segNow.kind === 'straight' && me.lc < 0) {
+  if (
+    r.opts.drafting &&
+    r.tick >= DRAFT_FROM_TICK &&
+    segNow.kind === 'straight' &&
+    me.lc < 0
+  ) {
     let best = DRAFT_RANGE + 1;
     for (let i = 0; i < next.length; i++) {
       const p = next[i];
-      if (!p || !racing(r, p) || r.phased[i] || !occupies(p.x, me.lane))
-        continue;
+      if (!p || !racing(r, p) || !occupies(p.x, me.lane)) continue;
       const gap = p.s - CAR_LEN - me.s;
       if (gap >= 0 && gap <= DRAFT_RANGE && gap < best) {
         best = gap;
@@ -552,12 +552,6 @@ export const step = (r: Race, keys: readonly InputKey[] = []): void => {
     }
   }
   r.pos = next;
-  // A phased car turns solid once a gap has opened between us.
-  for (let i = 0; i < next.length; i++) {
-    const p = next[i];
-    if (r.phased[i] && p && Math.abs(p.s - me.s) >= CAR_LEN + ALONGSIDE_MARGIN)
-      r.phased[i] = false;
-  }
 
   // Recording and the finish.
   if (me.s >= track.raceLen) {

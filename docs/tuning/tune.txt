@@ -16,58 +16,58 @@
 | club | 63.69 s | 21.23 s | 59.80 | 66.91 | 23.7 |
 | quick | 62.96 s | 20.99 s | 58.95 | 66.27 | 23.2 |
 | expert | 62.30 s | 20.77 s | 59.03 | 65.03 | 23.0 |
-Pool of 40 per circuit (raced in arrival order with fields): fastest 59.13 s, median 64.56 s, slowest 71.92 s.
+Pool of 40 per circuit (raced in arrival order with fields): fastest 59.25 s, median 65.37 s, slowest 73.40 s.
 
 ## 2–3. How much the solid field matters (every pool bot re-raced against its field, 7 circuits × 40)
 - Races: 280.
-- **Drafting changes the finishing position in 60% of races.** Mean time gained by drafting 0.68 s (median 0.48 s, best 4.02 s).
-- **Blocking:** held at least once in 76% of races; costs more than 0.3 s in 32%; mean cost 0.23 s; changes the finishing position in 42%.
-- Net effect of the field (solo time − race time): mean -0.08 s (positive = the field made the bot faster).
+- **Drafting changes the finishing position in 59% of races.** Mean time gained by drafting 0.94 s (median 0.80 s, best 5.40 s).
+- **Blocking:** held at least once in 91% of races; costs more than 0.3 s in 64%; mean cost 1.09 s; changes the finishing position in 69%.
+- Net effect of the field (solo time − race time): mean -1.01 s (positive = the field made the bot faster).
 
 ## 4. Expert line vs naive line (solo and in a pool-40 field)
 | Circuit | Expert (plan + slingshot) | Same braking, middle lane | Naive (club braking, middle, no traffic play) | Expert in field | Naive in field |
 |---|---|---|---|---|---|
-| dec-01 | 1:02.64 | 1:05.46 (+2.82) | 1:06.30 (+3.66) | 1:02.28 (P1) | 1:08.51 |
-| dec-02 | 1:03.78 | 1:05.12 (+1.34) | 1:06.13 (+2.35) | 1:03.78 (P1) | 1:06.12 |
-| dec-03 | 1:02.69 | 1:03.24 (+0.55) | 1:04.09 (+1.40) | 1:04.41 (P5) | 1:04.01 |
-| dec-04 | 1:01.64 | 1:03.67 (+2.03) | 1:04.80 (+3.16) | 1:01.64 (P1) | 1:04.58 |
-| dec-05 | 0:59.03 | 0:59.66 (+0.64) | 1:00.75 (+1.72) | 0:59.06 (P1) | 1:00.45 |
-| dec-06 | 1:05.03 | 1:07.15 (+2.12) | 1:08.23 (+3.20) | 1:06.09 (P5) | 1:08.07 |
-| dec-07 | 1:01.27 | 1:02.12 (+0.85) | 1:03.21 (+1.94) | 1:01.27 (P1) | 1:03.14 |
-Mean margin, expert over naive: solo 2.49 s, in a field 2.33 s.
+| dec-01 | 1:02.64 | 1:05.46 (+2.82) | 1:06.30 (+3.66) | 1:03.79 (P5) | 1:06.11 |
+| dec-02 | 1:03.78 | 1:05.12 (+1.34) | 1:06.13 (+2.35) | 1:04.47 (P2) | 1:05.94 |
+| dec-03 | 1:02.69 | 1:03.24 (+0.55) | 1:04.09 (+1.40) | 1:04.21 (P4) | 1:04.08 |
+| dec-04 | 1:01.64 | 1:03.67 (+2.03) | 1:04.80 (+3.16) | 1:03.54 (P4) | 1:04.73 |
+| dec-05 | 0:59.03 | 0:59.66 (+0.64) | 1:00.75 (+1.72) | 1:01.02 (P5) | 1:07.26 |
+| dec-06 | 1:05.03 | 1:07.15 (+2.12) | 1:08.23 (+3.20) | 1:05.41 (P2) | 1:07.93 |
+| dec-07 | 1:01.27 | 1:02.12 (+0.85) | 1:03.21 (+1.94) | 1:01.82 (P4) | 1:05.48 |
+Mean margin, expert over naive: solo 2.49 s, in a field 2.47 s.
 
 ## 5. Does the solid field change the best line? (expert driver, coordinate descent over the 9 corner lanes)
 | Pool | Circuits where the best line changes | Corners changed (mean of 9) | Solo-best line in the field loses | Field-best vs solo-best, in the field |
 |---|---|---|---|---|
-  - pool 0, dec-01: solo-best 303330333031 → field-best 302330333031; solo line in field 1:02.63, best 1:02.55
-  - pool 0, dec-02: solo-best 332333233322 → field-best 332333233322; solo line in field 1:03.74, best 1:03.74
-  - pool 0, dec-03: solo-best 301330133013 → field-best 102310133013; solo line in field 1:04.61, best 1:02.44
-  - pool 0, dec-04: solo-best 333023302330 → field-best 313223302330; solo line in field 1:01.61, best 1:01.24
-  - pool 0, dec-05: solo-best 100010001000 → field-best 102010001000; solo line in field 0:59.03, best 0:58.63
-  - pool 0, dec-06: solo-best 220022002310 → field-best 100022001310; solo line in field 1:06.45, best 1:05.08
-  - pool 0, dec-07: solo-best 031003100311 → field-best 031021100311; solo line in field 1:01.24, best 1:01.03
-| 0 | 6 of 7 | 1.7 | 0.66 s | 2.17 s at most |
-  - pool 3, dec-01: solo-best 303330333031 → field-best 303330333031; solo line in field 1:02.63, best 1:02.63
-  - pool 3, dec-02: solo-best 332333233322 → field-best 332333233322; solo line in field 1:03.74, best 1:03.74
-  - pool 3, dec-03: solo-best 301330133013 → field-best 201330133013; solo line in field 1:04.28, best 1:02.45
-  - pool 3, dec-04: solo-best 333023302330 → field-best 033020302330; solo line in field 1:01.61, best 1:01.29
-  - pool 3, dec-05: solo-best 100010001000 → field-best 300022001000; solo line in field 0:59.03, best 0:58.64
-  - pool 3, dec-06: solo-best 220022002310 → field-best 220030012311; solo line in field 1:05.44, best 1:05.09
-  - pool 3, dec-07: solo-best 031003100311 → field-best 031021100311; solo line in field 1:01.24, best 1:01.03
-| 3 | 5 of 7 | 1.7 | 0.44 s | 1.83 s at most |
-  - pool 3 runs only, dec-01: solo-best 303330333031 → field-best 303330333031; solo line in field 1:02.63, best 1:02.63
+  - pool 0, dec-01: solo-best 303330333031 → field-best 333131323031; solo line in field 1:04.46, best 1:02.65
+  - pool 0, dec-02: solo-best 332333233322 → field-best 233320233322; solo line in field 1:06.05, best 1:03.99
+  - pool 0, dec-03: solo-best 301330133013 → field-best 212310133013; solo line in field 1:04.61, best 1:02.44
+  - pool 0, dec-04: solo-best 333023302330 → field-best 303123302330; solo line in field 1:01.27, best 1:01.24
+  - pool 0, dec-05: solo-best 100010001000 → field-best 100010001000; solo line in field 0:58.66, best 0:58.66
+  - pool 0, dec-06: solo-best 220022002310 → field-best 320022302310; solo line in field 1:06.99, best 1:04.78
+  - pool 0, dec-07: solo-best 031003100311 → field-best 221003100311; solo line in field 1:01.83, best 1:01.01
+| 0 | 6 of 7 | 2.6 | 1.30 s | 2.21 s at most |
+  - pool 3, dec-01: solo-best 303330333031 → field-best 001330333031; solo line in field 1:03.92, best 1:02.35
+  - pool 3, dec-02: solo-best 332333233322 → field-best 032332232222; solo line in field 1:03.99, best 1:03.73
+  - pool 3, dec-03: solo-best 301330133013 → field-best 011330133013; solo line in field 1:04.61, best 1:02.72
+  - pool 3, dec-04: solo-best 333023302330 → field-best 003123302330; solo line in field 1:01.78, best 1:01.22
+  - pool 3, dec-05: solo-best 100010001000 → field-best 120200010000; solo line in field 0:59.28, best 0:58.80
+  - pool 3, dec-06: solo-best 220022002310 → field-best 020022003321; solo line in field 1:06.29, best 1:05.06
+  - pool 3, dec-07: solo-best 031003100311 → field-best 201203102311; solo line in field 1:01.21, best 1:01.00
+| 3 | 7 of 7 | 3.4 | 0.88 s | 1.89 s at most |
+  - pool 3 runs only, dec-01: solo-best 303330333031 → field-best 203330333031; solo line in field 1:03.05, best 1:02.73
   - pool 3 runs only, dec-02: solo-best 332333233322 → field-best 332333233322; solo line in field 1:03.74, best 1:03.74
-  - pool 3 runs only, dec-03: solo-best 301330133013 → field-best 201330133013; solo line in field 1:04.72, best 1:02.79
-  - pool 3 runs only, dec-04: solo-best 333023302330 → field-best 323020202330; solo line in field 1:01.61, best 1:01.26
-  - pool 3 runs only, dec-05: solo-best 100010001000 → field-best 300010001000; solo line in field 0:59.03, best 0:58.90
-  - pool 3 runs only, dec-06: solo-best 220022002310 → field-best 103022002310; solo line in field 1:05.66, best 1:04.85
+  - pool 3 runs only, dec-03: solo-best 301330133013 → field-best 201330133013; solo line in field 1:03.14, best 1:02.79
+  - pool 3 runs only, dec-04: solo-best 333023302330 → field-best 333023302330; solo line in field 1:01.61, best 1:01.61
+  - pool 3 runs only, dec-05: solo-best 100010001000 → field-best 100010001000; solo line in field 0:58.90, best 0:58.90
+  - pool 3 runs only, dec-06: solo-best 220022002310 → field-best 230022003320; solo line in field 1:05.59, best 1:04.91
   - pool 3 runs only, dec-07: solo-best 031003100311 → field-best 031003100311; solo line in field 1:01.24, best 1:01.24
-| 3 runs only, no house drivers | 4 of 7 | 1.1 | 0.46 s | 1.93 s at most |
-  - pool 40, dec-01: solo-best 303330333031 → field-best 303230323031; solo line in field 1:03.31, best 1:02.27
-  - pool 40, dec-02: solo-best 332333233322 → field-best 232333233322; solo line in field 1:05.00, best 1:03.83
-  - pool 40, dec-03: solo-best 301330133013 → field-best 011330133013; solo line in field 1:04.41, best 1:02.82
-  - pool 40, dec-04: solo-best 333023302330 → field-best 033023302030; solo line in field 1:02.43, best 1:01.83
-  - pool 40, dec-05: solo-best 100010001000 → field-best 002010001000; solo line in field 0:59.06, best 0:58.83
-  - pool 40, dec-06: solo-best 220022002310 → field-best 120033002112; solo line in field 1:06.09, best 1:05.33
-  - pool 40, dec-07: solo-best 031003100311 → field-best 231003100311; solo line in field 1:01.24, best 1:01.03
-| 40 | 7 of 7 | 2.1 | 0.80 s | 1.59 s at most |
+| 3 runs only, no house drivers | 3 of 7 | 0.7 | 0.19 s | 0.69 s at most |
+  - pool 40, dec-01: solo-best 303330333031 → field-best 303330333031; solo line in field 1:02.68, best 1:02.68
+  - pool 40, dec-02: solo-best 332333233322 → field-best 332333233322; solo line in field 1:03.74, best 1:03.74
+  - pool 40, dec-03: solo-best 301330133013 → field-best 101310133000; solo line in field 1:04.56, best 1:03.11
+  - pool 40, dec-04: solo-best 333023302330 → field-best 212023302330; solo line in field 1:01.61, best 1:01.44
+  - pool 40, dec-05: solo-best 100010001000 → field-best 100010001000; solo line in field 0:58.90, best 0:58.90
+  - pool 40, dec-06: solo-best 220022002310 → field-best 220022002210; solo line in field 1:05.16, best 1:05.09
+  - pool 40, dec-07: solo-best 031003100311 → field-best 021031101302; solo line in field 1:01.67, best 1:00.91
+| 40 | 4 of 7 | 2.0 | 0.35 s | 1.45 s at most |

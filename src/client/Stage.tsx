@@ -459,8 +459,7 @@ export const Stage = ({
             skid: vis.skid(t),
             sling: 0,
             done: pos.done || pos.s >= r.track.raceLen,
-            // Still passing through you (started on your spot, no gap yet): drawn see-through.
-            phase: r.phased[i] ?? false,
+            phase: false,
           };
         });
         cars.push({

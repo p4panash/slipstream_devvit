@@ -6,7 +6,7 @@ import {
   makeDriver,
   tierSkill,
 } from './driver';
-import { LANES } from './physics';
+import { LANES, ROW_GAP, VMAX } from './physics';
 import type { Placed, Recording } from './recording';
 import { makeRng } from './rng';
 import type { Driver, Race, RaceOpts } from './sim';
@@ -139,17 +139,38 @@ export const linePlan = (track: Track, line: HouseSpec['line']): number[] => {
 const startLaneOf = (skill: Skill): number => skill.plan[0] ?? 1;
 
 /**
- * Place recorded runs in a race. Like ghosts in other racing games, every car starts on your spot:
- * on the line, in your start lane (`startLane`), easing into its own line over MERGE_TICKS. They
- * pass through you until a gap opens (see `Race.phased`). Without a start lane (the Race of
- * Champions) each car starts in its own lane. Sorted fastest first.
+ * The grid. You start on the line in `startLane`. Nobody ever starts in your lane: the 2 fastest
+ * runs sit alongside you in other lanes (the lanes furthest from yours first), and the rest fill rows
+ * of 3 ahead of you in the other lanes, ROW_GAP apart, slowest at the front. Each car eases from its
+ * slot into its own recorded line over MERGE_TICKS. A car `offset` ahead is held back offset / VMAX
+ * ticks, so its finishing time is still its real time. Without a start lane (the Race of Champions)
+ * every car starts on the line in its own lane.
  */
-export const placeField = (recs: Recording[], startLane = -1): Placed[] =>
-  [...recs]
-    .sort((a, b) => a.timeMs - b.timeMs || a.id.localeCompare(b.id))
-    .map((rec) => asGhost(rec, startLane));
+export const placeField = (recs: Recording[], startLane = -1): Placed[] => {
+  const fastest = [...recs].sort(
+    (a, b) => a.timeMs - b.timeMs || a.id.localeCompare(b.id)
+  );
+  if (startLane < 0) return fastest.map((rec) => asGhost(rec));
+  const others = Array.from({ length: LANES }, (_, l) => l)
+    .filter((l) => l !== startLane)
+    .sort((a, b) => Math.abs(b - startLane) - Math.abs(a - startLane) || a - b);
+  const slots: { row: number; lane: number }[] = [];
+  for (const lane of others.slice(0, 2)) slots.push({ row: 0, lane });
+  for (let row = 1; slots.length < fastest.length; row++)
+    for (const lane of others) slots.push({ row, lane });
+  return fastest.map((rec, i) => {
+    const slot = slots[i] ?? { row: 1, lane: others[0] ?? 0 };
+    const offset = slot.row * ROW_GAP;
+    return {
+      rec,
+      offset,
+      delay: Math.floor(offset / VMAX),
+      fromX: slot.lane * 100,
+    };
+  });
+};
 
-/** A run on the line with no shift: used for the field and the top-3 ghosts. */
+/** A top-3 ghost: it starts on your spot (`startLane`) and eases into its own line. */
 export const asGhost = (rec: Recording, startLane = -1): Placed => ({
   rec,
   offset: 0,

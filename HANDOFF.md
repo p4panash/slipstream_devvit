@@ -31,6 +31,14 @@ The user asked for (1) a 3D arcade vibe in the spirit of a modern arcade racer (
 - **Camera:** it turns toward the road 18 m ahead (smoothed yaw), so hairpins stay on screen. The start gantry fades out close to the camera.
 - **Keys:** Enter drops the trap (↓ and X still work), Enter starts from the start card, and Space/Enter never trigger a focused button mid-race.
 
+## Feedback round 4 (29 Nov, night): corrections
+
+The user said round 3 got two things wrong: the **ghosts** (the top 3, each its own see-through recording) start on your spot, but **the drivers you race** start on a grid. And the camera flashed in curves.
+
+- **Grid:** `placeField(recs, startLane)`: the 2 fastest alongside you (lanes furthest from yours first, offset 0), the rest in rows of 3 ahead (ROW_GAP 8 m) in the lanes that aren't yours, slowest at the front; `fromX` = slot lane, easing into the recorded line over MERGE_TICKS. `Race.phased` is gone. `DRAFT_FROM_TICK` = 150: no drafting in the first 2.5 s. Ghosts: `asGhost(rec, startLane)`. Champions: everyone on the line in their own lane.
+- **Tune after:** drafting changes the finishing position in 59% of races; blocking mean 1.09 s, over 0.3 s in 64%; net effect of the field −1.01 s (the slow front row holds bots up); best line changes on 3 of 7 circuits with 3 strangers' runs, 4 of 7 at pool 40. If blocking feels heavy, options: fastest at the front, or a wider row gap.
+- **Curve flashing:** the road's sideways shape was integrated on the 2 m strip grid, so in curves the whole bend wobbled as strips passed (and the camera's turn read the same jittery point; the ridge read the heading in whole metres). Now the shape is the integral of an interpolated heading on whole world metres, so it moves continuously; the ridge uses the interpolated heading too. Measured frame to frame 30 m ahead through a hairpin: mean wobble 0.40 m before, 0.01 m after.
+
 ## Where things are
 
 - **Repo:** `~/Personal Projects/slipstream_devvit`, its own local git repo on `main`.
