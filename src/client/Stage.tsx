@@ -17,6 +17,8 @@ import { displayName } from '../shared/story';
 import { nextCorner, segmentAt } from '../shared/track';
 import type { ChaseScene, DrawTrap } from './chase';
 import { readArcade, renderChase } from './chase';
+import type { GlView } from './gl';
+import { createGlView } from './gl';
 import { latOf } from './geometry';
 import type {
   BrakeLine,
@@ -52,8 +54,11 @@ type Props = {
   theme: string;
   /** Day rank by time of each run (pool runs only; house drivers have none). */
   rankOf: Map<string, number>;
-  /** 'chase': the behind-the-car arcade view; 'top': the earlier tilted top-down view. */
-  cam: 'chase' | 'top';
+  /**
+   * '3d': the WebGL chase view (three.js); 'chase': the 2D pseudo-3D chase view (also the fallback
+   * when WebGL isn't available); 'top': the earlier tilted top-down view.
+   */
+  cam: '3d' | 'chase' | 'top';
   chase: ChaseScene;
 };
 
@@ -210,12 +215,21 @@ export const Stage = ({
     const cv = canvas.current;
     const el = wrap.current;
     if (!cv || !el) return;
-    const ctx = cv.getContext('2d');
     const tcv = tagCanvas.current;
     const tctx = tcv ? tcv.getContext('2d') : null;
-    if (!ctx) return;
     const pal = readPalette(el);
     const apal = readArcade(el);
+    // The 3D view takes the road canvas for WebGL; without WebGL it falls back to the 2D chase view.
+    let gl: GlView | null = null;
+    if (camKind === '3d') {
+      cv.style.left = '0px';
+      cv.style.top = '0px';
+      cv.style.transform = 'none';
+      gl = createGlView(cv, scene.track, apal, theme === 'dark');
+    }
+    const kind = camKind === '3d' && !gl ? 'chase' : camKind;
+    const ctx = gl ? null : cv.getContext('2d');
+    if (!gl && !ctx) return;
     const sc: Scene = { ...scene, pal };
     const cam = makeCam();
     let raf = 0;
@@ -233,7 +247,7 @@ export const Stage = ({
     let finishedSent = false;
     let wasDrafting = false;
     let doneAt = 0;
-    const preOff = (camKind === 'chase' ? -7 : -16) * S_PER_M;
+    const preOff = (kind === 'top' ? -16 : -7) * S_PER_M;
     let camOff = preOff;
 
     const toast = (text: string, kind: string): void => {
@@ -264,7 +278,9 @@ export const Stage = ({
       const ch = Math.ceil(topU + 4);
       const cw = Math.ceil((w * (p + topU * sn)) / p + 8);
       const dpr = Math.min(1.5, window.devicePixelRatio || 1);
-      if (camKind === 'chase') {
+      if (gl) {
+        // The WebGL view sizes its own canvas.
+      } else if (kind === 'chase') {
         // The chase view draws flat, full screen, tags included.
         const cdpr = Math.min(2, window.devicePixelRatio || 1);
         if (
@@ -279,7 +295,7 @@ export const Stage = ({
           cv.style.top = '0px';
           cv.style.transform = 'none';
         }
-        ctx.setTransform(cdpr, 0, 0, cdpr, 0, 0);
+        ctx?.setTransform(cdpr, 0, 0, cdpr, 0, 0);
       } else if (
         cv.width !== Math.round(cw * dpr) ||
         cv.height !== Math.round(ch * dpr)
@@ -293,7 +309,7 @@ export const Stage = ({
         cv.style.transformOrigin = '50% 100%';
         cv.style.transform = `perspective(${p}px) rotateX(${TILT}rad)`;
       }
-      if (camKind !== 'chase') ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      if (kind === 'top') ctx?.setTransform(dpr, 0, 0, dpr, 0, 0);
       const tdpr = Math.min(2, window.devicePixelRatio || 1);
       if (
         tcv &&
@@ -740,7 +756,7 @@ export const Stage = ({
           hudTime.current.textContent = formatTime(
             Math.floor((champTick * 1000) / TICK_HZ)
           );
-        if (hudPos.current) hudPos.current.textContent = 'Top 8';
+        if (hudPos.current) hudPos.current.textContent = `Top ${field.length}`;
         const b = board.current;
         if (b) {
           b.innerHTML = order
@@ -763,16 +779,18 @@ export const Stage = ({
       if (toastEl.current && now > toastUntil)
         toastEl.current.classList.remove('show');
       for (const s of f.skids) s.age += dt;
-      if (camKind === 'chase') {
+      if (gl) gl.render(f, { traps, carrying, spin }, w, h, tctx);
+      else if (ctx && kind === 'chase') {
         tctx?.clearRect(0, 0, w, h);
         renderChase(ctx, w, h, chase, apal, f, { traps, carrying, spin });
-      } else render(ctx, cw, ch, sc, f, cam, view);
+      } else if (ctx) render(ctx, cw, ch, sc, f, cam, view);
       raf = requestAnimationFrame(frame);
     };
     raf = requestAnimationFrame(frame);
     return () => {
       cancelAnimationFrame(raf);
       updateLoops(0, false, false);
+      gl?.dispose();
     };
     // The loop reads the latest mode from a ref; restart only for a new scene or theme.
   }, [scene, theme, chase, camKind]);

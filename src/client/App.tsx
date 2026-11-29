@@ -44,7 +44,8 @@ const VIEW = params.get('view');
 const AUTO = params.get('drive') === 'bot';
 const AT = params.get('at');
 const MOMENT = params.get('moment');
-const CAM = params.get('cam') === 'top' ? 'top' : 'chase';
+const camParam = params.get('cam');
+const CAM = camParam === 'top' ? 'top' : camParam === 'chase' ? 'chase' : '3d';
 
 type Result = {
   race: Race;
