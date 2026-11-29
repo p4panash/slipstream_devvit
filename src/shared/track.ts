@@ -45,8 +45,8 @@ export type Track = {
 
 type CornerSpec = { radiusM: number; degrees: number };
 export const CORNER_SPECS: Record<CornerKind, CornerSpec> = {
-  gentle: { radiusM: 45, degrees: 50 },
-  medium: { radiusM: 28, degrees: 90 },
+  gentle: { radiusM: 62, degrees: 50 },
+  medium: { radiusM: 38, degrees: 90 },
   hairpin: { radiusM: 15, degrees: 180 },
 };
 /**

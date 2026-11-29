@@ -1,4 +1,4 @@
-import { BRAKE, CAR_LEN, LANES, S_PER_M } from './physics';
+import { BRAKE, CAR_LEN, LANES, S_PER_M, SLIDE_TOLERANCE, VMAX, accelAt } from './physics';
 import { occupies } from './recording';
 import type { InputKey } from './recording';
 import { makeRng } from './rng';
@@ -41,6 +41,8 @@ export const insidePlan = (track: Track): number[] => lapPlan(corners(track).map
 export const makeDriver = (track: Track, skill: Skill, seed: string): Driver => {
   let cooldown = 0;
   let held = 0;
+  /** Corner index we have already braked for (one press per corner, like a person). */
+  let brakedFor = -1;
   const brakeNoise = new Map<number, number>();
   const hazardSeen = new Map<number, boolean>();
   const noiseFor = (ci: number): number => {
@@ -59,12 +61,29 @@ export const makeDriver = (track: Track, skill: Skill, seed: string): Driver => 
     return ok;
   };
 
+  /** A person looks before swiping: only try when the next lane over is free and clear of hazards. */
   const tryMove = (r: Race, toward: number, keys: InputKey[]): void => {
     const me = r.me;
     if (toward === me.lane) return;
     const dir = toward < me.lane ? -1 : 1;
+    if (alongside(r, me.lane + dir) >= 0 || hazardAhead(r, me.lane + dir) >= 0) {
+      cooldown = r.tick + 10;
+      return;
+    }
     keys.push(dir < 0 ? 'L' : 'R');
     cooldown = r.tick + 20;
+  };
+
+  /** Index of a hazard within 40 m ahead in `lane` that this bot notices, or -1. */
+  const hazardAhead = (r: Race, lane: number): number => {
+    for (let hi = 0; hi < track.hazards.length; hi++) {
+      const h = track.hazards[hi];
+      if (!h || h.lane !== lane) continue;
+      const lap = Math.floor(r.me.s / track.lapLen);
+      const d = lap * track.lapLen + h.at - r.me.s;
+      if (d > 0 && d < 40 * S_PER_M && sees(lap * 10 + hi)) return hi;
+    }
+    return -1;
   };
 
   const freeLane = (r: Race, prefer: number): number => {
@@ -87,31 +106,38 @@ export const makeDriver = (track: Track, skill: Skill, seed: string): Driver => 
     const laneNow = me.lc >= 0 ? me.to : me.lane;
     const aim = near ? planned : laneNow;
 
-    // Brake for the corner, aiming at the planned lane's safe speed.
-    const vt = Math.floor(((nc.corner.safe[near ? planned : laneNow] ?? 10_000) * (100 - skill.margin)) / 100);
-    let wantBrake = false;
-    if (!inCorner && me.v > vt) {
-      const need = Math.floor((me.v * me.v - vt * vt) / (2 * BRAKE)) + me.v * 2;
-      wantBrake = dist <= need + skill.early * S_PER_M + noiseFor(nc.index);
-    }
+    // Brake once for the corner: press at the braking point, release so that the car
+    // re-accelerates to the planned lane's target speed exactly at the turn-in.
+    const safeHere = nc.corner.safe[near ? planned : laneNow] ?? 10_000;
+    const vt = Math.floor((safeHere * (100 - skill.margin)) / 100);
+    let wantBrake = me.brake;
+    if (!inCorner) {
+      const a = accelAt(vt, VMAX);
+      const arrive = me.v * me.v + 2 * a * dist;
+      if (me.brake) {
+        if (arrive <= vt * vt || me.v <= vt) wantBrake = false;
+      } else if (brakedFor !== nc.index) {
+        const need = Math.floor((me.v * me.v - vt * vt) / (2 * BRAKE)) + me.v * 2;
+        if (me.v > vt && arrive > vt * vt && dist <= need + skill.early * S_PER_M + noiseFor(nc.index)) {
+          wantBrake = true;
+          brakedFor = nc.index;
+        }
+      } else if (arrive * 10_000 > safeHere * safeHere * SLIDE_TOLERANCE * SLIDE_TOLERANCE && dist < 25 * S_PER_M) {
+        // About to arrive too hot after all: one more dab.
+        wantBrake = true;
+      }
+    } else wantBrake = false;
     if (wantBrake && !me.brake) keys.push('B');
     if (!wantBrake && me.brake) keys.push('b');
 
     // Lane changes.
     if (me.lc < 0 && r.tick >= cooldown) {
       // A hazard ahead in our lane.
-      for (let hi = 0; hi < track.hazards.length; hi++) {
-        const h = track.hazards[hi];
-        if (!h || h.lane !== me.lane) continue;
-        const lap = Math.floor(me.s / track.lapLen);
-        const at = lap * track.lapLen + h.at;
-        const d = at - me.s;
-        if (d > 0 && d < 40 * S_PER_M && sees(lap * 10 + hi)) {
-          const l = freeLane(r, aim === me.lane ? 1 : aim);
-          if (l >= 0) {
-            tryMove(r, l, keys);
-            return keys;
-          }
+      if (hazardAhead(r, me.lane) >= 0) {
+        const l = freeLane(r, aim === me.lane ? 1 : aim);
+        if (l >= 0 && hazardAhead(r, l) < 0) {
+          tryMove(r, l, keys);
+          return keys;
         }
       }
       if (aim !== me.lane) {
