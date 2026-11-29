@@ -55,6 +55,14 @@ Mean margin, expert over naive: solo 2.40 s, in a field 2.16 s.
   - pool 3, dec-06: solo-best 202002002 → field-best 002002002; solo line in field 1:03.58, best 1:02.56
   - pool 3, dec-07: solo-best 200200201 → field-best 202200202; solo line in field 1:05.29, best 1:05.20
 | 3 | 5 of 7 | 1.7 | 1.05 s | 3.13 s at most |
+  - pool 3 runs only, dec-01: solo-best 200200201 → field-best 000200201; solo line in field 1:02.76, best 1:02.53
+  - pool 3 runs only, dec-02: solo-best 222222220 → field-best 122222220; solo line in field 1:02.04, best 1:01.06
+  - pool 3 runs only, dec-03: solo-best 010010010 → field-best 110010010; solo line in field 1:07.78, best 1:01.54
+  - pool 3 runs only, dec-04: solo-best 220120120 → field-best 220120120; solo line in field 0:58.80, best 0:58.80
+  - pool 3 runs only, dec-05: solo-best 212212212 → field-best 112212212; solo line in field 1:03.36, best 0:59.94
+  - pool 3 runs only, dec-06: solo-best 202002002 → field-best 102002002; solo line in field 1:03.61, best 1:01.61
+  - pool 3 runs only, dec-07: solo-best 200200201 → field-best 000201201; solo line in field 1:05.36, best 1:05.27
+| 3 runs only, no house drivers | 6 of 7 | 1.0 | 1.85 s | 6.23 s at most |
   - pool 40, dec-01: solo-best 200200201 → field-best 200210200; solo line in field 1:04.02, best 1:03.89
   - pool 40, dec-02: solo-best 222222220 → field-best 201222220; solo line in field 1:04.89, best 1:01.89
   - pool 40, dec-03: solo-best 010010010 → field-best 210010010; solo line in field 1:05.48, best 1:04.29

@@ -256,7 +256,7 @@ test.skipIf(!process.env.TUNE)(
       '| Pool | Circuits where the best line changes | Corners changed (mean of 9) | Solo-best line in the field loses | Field-best vs solo-best, in the field |'
     );
     out('|---|---|---|---|---|');
-    for (const n of [0, 3, 40]) {
+    for (const n of [0, 3, -3, 40]) {
       let changed = 0;
       const cornersChanged: number[] = [];
       const loses: number[] = [];
@@ -266,8 +266,9 @@ test.skipIf(!process.env.TUNE)(
         if (!day) continue;
         const expert = tierSkill('expert', cachedExpertPlan(tr));
         const solo = bestPlan(tr, [], expert, cachedExpertPlan(tr));
-        const pool = day.pool.slice(0, n);
-        const field = chooseField(pool, day.house, solo.ms);
+        const pool = day.pool.slice(0, Math.abs(n));
+        // n = -3: only the 3 strangers' runs, no house drivers at all.
+        const field = n < 0 ? pool : chooseField(pool, day.house, solo.ms);
         const soloInField = planTime(tr, field, expert, solo.plan);
         const fieldBest = bestPlan(tr, field, expert, solo.plan);
         const diff = fieldBest.plan.filter((l, i) => l !== solo.plan[i]).length;
@@ -275,11 +276,11 @@ test.skipIf(!process.env.TUNE)(
         cornersChanged.push(diff);
         loses.push(soloInField - fieldBest.ms);
         out(
-          `  - pool ${n}, ${seed}: solo-best ${solo.plan.join('')} → field-best ${fieldBest.plan.join('')}; solo line in field ${formatTime(soloInField)}, best ${formatTime(fieldBest.ms)}`
+          `  - pool ${n < 0 ? `${-n} runs only` : n}, ${seed}: solo-best ${solo.plan.join('')} → field-best ${fieldBest.plan.join('')}; solo line in field ${formatTime(soloInField)}, best ${formatTime(fieldBest.ms)}`
         );
       }
       out(
-        `| ${n} | ${changed} of ${SEEDS.length} | ${mean(cornersChanged).toFixed(1)} | ${sec(mean(loses))} s | ${sec(Math.max(...loses))} s at most |`
+        `| ${n < 0 ? `${-n} runs only, no house drivers` : n} | ${changed} of ${SEEDS.length} | ${mean(cornersChanged).toFixed(1)} | ${sec(mean(loses))} s | ${sec(Math.max(...loses))} s at most |`
       );
     }
 
