@@ -1,0 +1,315 @@
+import { describe, expect, test } from 'vitest';
+import { constPlan, makeDriver, tierSkill } from './driver';
+import {
+  BRAKE,
+  CAR_LEN,
+  DRAFT_RANGE,
+  LANE_CHANGE_TICKS,
+  METER_MAX,
+  S_PER_M,
+  SAMPLE_EVERY,
+  SLIDE_KEEP,
+  SLIDE_TOLERANCE,
+  SLING_MIN,
+  VMAX,
+} from './physics';
+import { FIELD_SIZE, cachedExpertPlan, chooseField, houseDrivers, placeField, simulateDay } from './pool';
+import type { Placed, Recording } from './recording';
+import { playedFinishTick } from './recording';
+import type { Race } from './sim';
+import { createRace, replayInputs, runRace, step, toRecording } from './sim';
+import type { Track } from './track';
+import { insideLane, makeCorner, makeTrack } from './track';
+
+/** A test track: a 300 m straight, then a right-hand hairpin, then 200 m. No hazards. */
+const testTrack = (): Track => {
+  const st = { kind: 'straight' as const, start: 0, len: 300 * S_PER_M, name: 'the straight' };
+  const hp = makeCorner('hairpin', 'R', st.len, 'Test hairpin');
+  const st2 = { kind: 'straight' as const, start: st.len + hp.len, len: 200 * S_PER_M, name: 'out' };
+  const lapLen = st2.start + st2.len;
+  return { seed: 'test', segments: [st, hp, st2], lapLen, raceLen: lapLen * 3, hazards: [] };
+};
+
+/** A recording that sits in one lane at a constant speed (mm/s) from `start` (S units). */
+const steadyRun = (id: string, lane: number, v: number, start: number, ticks: number): Recording => {
+  const s: number[] = [];
+  const x: number[] = [];
+  for (let t = 0; t <= ticks; t += SAMPLE_EVERY) {
+    s.push(start + v * t);
+    x.push(lane * 100);
+  }
+  return { id, name: id, house: false, seed: 'test', inputs: [], fx: [], s, x, finishTick: ticks + 10_000, timeMs: 99_999, field: [] };
+};
+const at = (rec: Recording): Placed => ({ rec, offset: 0, delay: 0 });
+
+const runTicks = (r: Race, n: number, keys: (t: number) => ('L' | 'R' | 'B' | 'b')[] = () => []): void => {
+  for (let i = 0; i < n; i++) step(r, keys(r.tick));
+};
+
+describe('determinism', () => {
+  test('the same seed and inputs give the same time, twice', () => {
+    const track = makeTrack('dec-04');
+    const plan = cachedExpertPlan(track);
+    const live = runRace(track, [], makeDriver(track, tierSkill('quick', plan), 'bot'));
+    expect(live.me.finishTick).toBeGreaterThan(0);
+    const a = replayInputs(makeTrack('dec-04'), [], live.inputs);
+    const b = replayInputs(makeTrack('dec-04'), [], live.inputs);
+    expect(a.me.timeMs).toBe(live.me.timeMs);
+    expect(b.me.timeMs).toBe(a.me.timeMs);
+    expect(b.sS).toEqual(a.sS);
+    expect(b.sX).toEqual(a.sX);
+  });
+
+  test('a whole day of 40 runs is reproducible', () => {
+    const t1 = simulateDay(makeTrack('dec-05'), 12).pool.map((r) => r.timeMs);
+    const t2 = simulateDay(makeTrack('dec-05'), 12).pool.map((r) => r.timeMs);
+    expect(t2).toEqual(t1);
+  });
+
+  test('every state value stays an integer', () => {
+    const track = makeTrack('dec-06');
+    const r = runRace(track, [], makeDriver(track, tierSkill('club', constPlan(1)), 'int'));
+    expect(r.sS.every(Number.isInteger)).toBe(true);
+    expect(r.sX.every(Number.isInteger)).toBe(true);
+    expect(Number.isInteger(r.me.timeMs)).toBe(true);
+  });
+});
+
+describe('lane changes', () => {
+  test('a change takes 0.3 s (18 ticks) and passes through the lane boundary halfway', () => {
+    const r = createRace(testTrack(), []);
+    runTicks(r, 30);
+    step(r, ['L']);
+    expect(r.me.lc).toBe(1);
+    expect(r.me.to).toBe(0);
+    runTicks(r, LANE_CHANGE_TICKS / 2 - 1);
+    expect(r.me.lc).toBe(LANE_CHANGE_TICKS / 2);
+    runTicks(r, LANE_CHANGE_TICKS / 2 - 1);
+    expect(r.me.lane).toBe(1);
+    runTicks(r, 1);
+    expect(r.me.lane).toBe(0);
+    expect(r.me.lc).toBe(-1);
+  });
+
+  test('swiping off the edge of the road does nothing', () => {
+    const r = createRace(testTrack(), [], undefined, 0);
+    step(r, ['L']);
+    expect(r.me.lc).toBe(-1);
+    expect(r.me.lane).toBe(0);
+  });
+});
+
+describe('corners', () => {
+  const hp = makeCorner('hairpin', 'R', 0, 'x');
+  test('the inside lane is shorter and has the lowest safe speed', () => {
+    const inside = insideLane(hp);
+    expect(inside).toBe(2);
+    expect(hp.laneLen[2]).toBeLessThan(hp.laneLen[1]);
+    expect(hp.laneLen[1]).toBeLessThan(hp.laneLen[0]);
+    expect(hp.safe[2]).toBeLessThan(hp.safe[1]);
+    expect(hp.safe[1]).toBeLessThan(hp.safe[0]);
+  });
+
+  const driveInto = (lane: number, brakeTo: number): Race => {
+    const r = createRace(testTrack(), [], undefined, lane);
+    const cornerAt = 300 * S_PER_M;
+    while (r.me.s < cornerAt + 5 * S_PER_M) {
+      const need = Math.floor((r.me.v * r.me.v - brakeTo * brakeTo) / (2 * BRAKE)) + r.me.v * 2;
+      const brake = r.me.v > brakeTo && r.me.s < cornerAt && cornerAt - r.me.s <= need;
+      step(r, brake && !r.me.brake ? ['B'] : !brake && r.me.brake ? ['b'] : []);
+    }
+    return r;
+  };
+
+  test('entering below the safe speed holds the lane', () => {
+    const r = driveInto(2, hp.safe[2] ?? 0);
+    expect(r.log.some((e) => e.k === 'slide')).toBe(false);
+    expect(r.me.lane).toBe(2);
+    expect(r.me.v * 100).toBeLessThanOrEqual((hp.safe[2] ?? 0) * SLIDE_TOLERANCE);
+  });
+
+  test('entering the inside lane too fast slides one lane wide and costs speed', () => {
+    const r = createRace(testTrack(), [], undefined, 2);
+    while (!r.log.some((e) => e.k === 'slide') && r.tick < 2000) step(r);
+    expect(r.me.s).toBeGreaterThanOrEqual(300 * S_PER_M);
+    expect(r.me.to).toBe(1);
+    expect(r.me.v).toBe(Math.floor(((hp.safe[1] ?? 0) * SLIDE_KEEP) / 100));
+    expect(r.me.skidT).toBeGreaterThan(0);
+  });
+
+  test('a slide costs time over a clean entry', () => {
+    const finish = (brakeTo: number): number => {
+      const r = driveInto(2, brakeTo);
+      while (r.me.s < 300 * S_PER_M + hp.len + 100 * S_PER_M) step(r, r.me.brake ? ['b'] : []);
+      return r.tick;
+    };
+    expect(finish(VMAX)).toBeGreaterThan(finish(hp.safe[2] ?? 0));
+  });
+});
+
+describe('the solid field', () => {
+  test('a slower car ahead in your lane holds you at its speed', () => {
+    const slow = steadyRun('slow', 1, 15_000, 40 * S_PER_M, 1200);
+    const r = createRace(testTrack(), [at(slow)]);
+    runTicks(r, 700);
+    const p = r.pos[0];
+    expect(p).toBeDefined();
+    expect(r.me.blockedBy).toBe(0);
+    expect(r.me.s).toBeLessThanOrEqual((p?.s ?? 0) - CAR_LEN);
+    expect(r.me.v).toBe(15_000);
+    expect(r.blockedTicks).toBeGreaterThan(100);
+  });
+
+  test('you cannot change into a lane where a car is alongside', () => {
+    const side = steadyRun('side', 0, 2_000, 0, 1200);
+    const slow = steadyRun('slow', 1, 15_000, 40 * S_PER_M, 1200);
+    const r = createRace(testTrack(), [at(side), at(slow)]);
+    runTicks(r, 30);
+    // Rolling off the line we are still alongside the lane-0 car.
+    expect(Math.abs((r.pos[0]?.s ?? 0) - r.me.s)).toBeLessThan(CAR_LEN);
+    step(r, ['L']);
+    expect(r.me.lc).toBe(-1);
+    expect(r.log.some((e) => e.k === 'refused' && e.car === 0)).toBe(true);
+    // The other way is clear.
+    step(r, ['R']);
+    expect(r.me.to).toBe(2);
+  });
+
+  test('a recorded car that catches you from behind passes through (collisions are one-way)', () => {
+    const fast = steadyRun('fast', 1, 31_000, -30 * S_PER_M, 1200);
+    const r = createRace(testTrack(), [at(fast)]);
+    runTicks(r, 200);
+    expect(r.pos[0]?.s ?? 0).toBeGreaterThan(r.me.s);
+    expect(r.blockedTicks).toBe(0);
+  });
+});
+
+describe('drafting and the slingshot', () => {
+  /** A car at 30 m/s with us 6 m behind it, matching its speed, on the long straight. */
+  const setup = (drafting = true): Race => {
+    const lead = steadyRun('lead', 1, 30_000, 50 * S_PER_M, 1500);
+    const r = createRace(testTrack(), [at(lead)], { drafting, blocking: true });
+    r.me.s = 50 * S_PER_M - CAR_LEN - 6 * S_PER_M;
+    r.me.v = 30_000;
+    return r;
+  };
+
+  test('within two car lengths behind a car on a straight you gain speed and charge the meter', () => {
+    const r = setup();
+    let peakV = 0;
+    for (let i = 0; i < 100; i++) {
+      step(r);
+      const gap = (r.pos[0]?.s ?? 0) - CAR_LEN - r.me.s;
+      if (r.me.draftOf === 0) expect(gap).toBeLessThanOrEqual(DRAFT_RANGE);
+      peakV = Math.max(peakV, r.me.v);
+    }
+    expect(r.draftTicks).toBeGreaterThan(60);
+    expect(r.me.meter).toBe(METER_MAX);
+    expect(peakV).toBeGreaterThan(VMAX);
+    // Without drafting the meter never charges and the car tops out at VMAX.
+    const off = setup(false);
+    runTicks(off, 100);
+    expect(off.me.meter).toBe(0);
+    expect(off.me.v).toBeLessThanOrEqual(VMAX);
+  });
+
+  test('changing lane fires the slingshot as a short burst', () => {
+    const fire = (sling: boolean): number => {
+      const r = setup();
+      runTicks(r, 100);
+      expect(r.me.meter).toBe(METER_MAX);
+      if (!sling) r.me.meter = SLING_MIN - 1;
+      step(r, ['L']);
+      if (sling) {
+        expect(r.me.boostT).toBeGreaterThan(0);
+        expect(r.me.meter).toBe(0);
+        expect(r.log.some((e) => e.k === 'sling')).toBe(true);
+      } else expect(r.me.boostT).toBe(0);
+      runTicks(r, 90);
+      return r.me.s;
+    };
+    expect(fire(true)).toBeGreaterThan(fire(false) + 3 * S_PER_M);
+  });
+
+  test('no draft without a car ahead', () => {
+    const r = createRace(testTrack(), []);
+    runTicks(r, 500);
+    expect(r.draftTicks).toBe(0);
+    expect(r.me.v).toBe(VMAX);
+  });
+});
+
+describe('recordings', () => {
+  test('playing a recording back reproduces the recorded time', () => {
+    const track = makeTrack('dec-07');
+    const day = simulateDay(track, 5);
+    for (const rec of [...day.house, ...day.pool]) {
+      expect(playedFinishTick(rec, track.raceLen)).toBe(rec.finishTick);
+    }
+  });
+
+  test('a run raced against a field replays to the same time against that field', () => {
+    const track = makeTrack('dec-08');
+    const day = simulateDay(track, 10);
+    const field = chooseField(day.pool, day.house, 62_000);
+    const placed = placeField(field);
+    const live = runRace(track, placed, makeDriver(track, tierSkill('quick', cachedExpertPlan(track)), 'me'), undefined, 1);
+    const rec = toRecording(live, 'me', 'me', false);
+    const again = replayInputs(track, placeField(field), rec.inputs, 1);
+    expect(again.me.timeMs).toBe(rec.timeMs);
+    expect(again.blockedTicks).toBe(live.blockedTicks);
+    expect(again.draftTicks).toBe(live.draftTicks);
+  });
+
+  test('recordings are sampled at 10 Hz', () => {
+    const track = makeTrack('dec-09');
+    const [rec] = houseDrivers(track);
+    expect(rec).toBeDefined();
+    if (!rec) return;
+    expect(rec.s.length).toBe(Math.ceil(rec.finishTick / SAMPLE_EVERY) + 1);
+  });
+});
+
+describe('choosing the field', () => {
+  const track = makeTrack('dec-10');
+  const day = simulateDay(track, 40);
+
+  test('an empty pool is all house drivers', () => {
+    const f = chooseField([], day.house, 62_000);
+    expect(f).toHaveLength(FIELD_SIZE);
+    expect(f.every((r) => r.house)).toBe(true);
+  });
+
+  test('a pool of 3 is topped up with the house drivers closest to your pace', () => {
+    const pool = day.pool.slice(0, 3);
+    const pace = 63_000;
+    const f = chooseField(pool, day.house, pace);
+    expect(f).toHaveLength(FIELD_SIZE);
+    expect(f.filter((r) => !r.house)).toHaveLength(3);
+    const chosenHouse = f.filter((r) => r.house).map((r) => Math.abs(r.timeMs - pace));
+    const leftOut = day.house.filter((h) => !f.includes(h)).map((r) => Math.abs(r.timeMs - pace));
+    expect(Math.max(...chosenHouse)).toBeLessThanOrEqual(Math.min(...leftOut));
+  });
+
+  test('a pool of 40 gives the 7 runs closest to your pace and no house drivers', () => {
+    const pace = 63_500;
+    const f = chooseField(day.pool, day.house, pace);
+    expect(f).toHaveLength(FIELD_SIZE);
+    expect(f.every((r) => !r.house)).toBe(true);
+    const worst = Math.max(...f.map((r) => Math.abs(r.timeMs - pace)));
+    const rest = day.pool.filter((r) => !f.includes(r)).map((r) => Math.abs(r.timeMs - pace));
+    expect(worst).toBeLessThanOrEqual(Math.min(...rest));
+  });
+
+  test('the grid puts the slowest at the front and holds each car back by its head start', () => {
+    const placed = placeField(chooseField(day.pool, day.house, 63_500));
+    const front = [...placed].sort((a, b) => b.offset - a.offset);
+    expect(placed.every((p) => p.offset > 0)).toBe(true);
+    expect(placed.every((p) => p.delay === Math.floor(p.offset / VMAX))).toBe(true);
+    // In each start lane the slower run starts further up.
+    for (const lane of [0, 1, 2]) {
+      const col = front.filter((p) => Math.round((p.rec.x[0] ?? 0) / 100) === lane);
+      for (let i = 1; i < col.length; i++) expect(col[i - 1]?.rec.timeMs ?? 0).toBeGreaterThanOrEqual(col[i]?.rec.timeMs ?? 0);
+    }
+  });
+});

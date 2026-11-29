@@ -1,0 +1,57 @@
+/**
+ * Physics constants. Everything in the simulation is an integer:
+ * - speed `v` is in mm/s;
+ * - track position `s` is in "S units" of 1/60 mm, so one tick (1/60 s)
+ *   at speed v advances s by exactly v on a straight;
+ * - lateral position `x` is lane * 100 (0, 100, 200), in between while changing lane.
+ * No floats enter the per-tick state, so a replay is bit-identical on any machine.
+ */
+export const TICK_HZ = 60;
+/** S units per millimetre. */
+export const S_PER_MM = TICK_HZ;
+export const S_PER_M = 1000 * S_PER_MM;
+
+export const LANES = 3;
+export const LANE_WIDTH_M = 4.5;
+
+export const VMAX = 32_000; // mm/s
+export const V_MIN = 3_000; // braking never stops the car dead
+/** Auto-acceleration, mm/s per tick: strong from a standstill, gentle near the top. */
+export const accelAt = (v: number, vTop: number): number =>
+  40 + Math.floor((Math.max(0, vTop - v) * 110) / VMAX);
+export const BRAKE = 330; // mm/s per tick (about 20 m/s²)
+export const COAST_DRAG = 25; // mm/s per tick when above the current top speed
+
+export const LANE_CHANGE_TICKS = 18; // 0.3 s
+export const CAR_LEN = 4_500 * S_PER_MM; // 4.5 m in S units
+export const ALONGSIDE_MARGIN = 500 * S_PER_MM; // extra space needed to pull alongside
+/** A car occupies a lane when its lateral position is within this of the lane centre. */
+export const OCCUPY = 75;
+
+// Drafting and the slingshot.
+export const DRAFT_RANGE = 2 * CAR_LEN; // gap behind a car on a straight
+export const DRAFT_V = 1_800; // extra top speed while in the draft
+export const DRAFT_ACCEL = 25; // extra mm/s per tick while in the draft
+export const METER_MAX = 1000;
+export const METER_CHARGE = 16; // per tick in the draft (about 1 s to fill)
+export const METER_DECAY = 3; // per tick out of the draft
+export const SLING_MIN = 250; // meter needed to fire
+export const SLING_V = 5_000; // extra top speed at a full meter
+export const SLING_TICKS = 90; // 1.5 s
+export const SLING_ACCEL = 120;
+
+// Corners.
+export const SLIDE_TOLERANCE = 103; // % of the safe speed before you slide
+export const SLIDE_KEEP = 55; // % of the new lane's safe speed kept after a slide
+export const SLIDE_SLIP_TICKS = 40; // no acceleration while the tyres find grip again
+export const VERGE_KEEP = 45; // % kept when sliding off the outside lane into the snow
+export const BUMP_KEEP = 60; // % kept when the slide hits a car alongside
+export const SKID_TICKS = 36;
+
+// Hazards.
+export const OIL_KEEP = 82; // % of speed kept
+export const OIL_SLIP_TICKS = 30; // no acceleration while slipping
+export const CONE_KEEP = 68;
+
+export const LAPS = 3;
+export const SAMPLE_EVERY = 6; // 10 Hz recording
