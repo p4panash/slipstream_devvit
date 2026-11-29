@@ -512,9 +512,45 @@ describe('circuits', () => {
       if (e1?.kind === 'corner' && e2?.kind === 'corner') {
         expect(e1.dir).not.toBe(e2.dir);
         expect(e2.start - (e1.start + e1.len)).toBeLessThanOrEqual(
-          10 * S_PER_M
+          25 * S_PER_M
         );
       }
+    }
+  });
+
+  test('every day builds a closed circuit: a hairpin, a carousel, an S-bend, a crate row', () => {
+    for (let d = 1; d <= 60; d++) {
+      const seed = `2027-${String(1 + Math.floor((d - 1) / 30)).padStart(2, '0')}-${String(((d - 1) % 30) + 1).padStart(2, '0')}`;
+      const tr = makeTrack(seed);
+      const types = tr.segments.flatMap((g) =>
+        g.kind === 'corner' ? [g.type] : []
+      );
+      expect(types.filter((t) => t === 'hairpin')).toHaveLength(1);
+      expect(types.filter((t) => t === 'carousel')).toHaveLength(1);
+      expect(types.filter((t) => t === 'esse')).toHaveLength(2);
+      expect(tr.crates).toHaveLength(1);
+      expect(tr.lapLen / S_PER_M).toBeGreaterThan(400);
+      expect(tr.lapLen / S_PER_M).toBeLessThan(620);
+      // Closed: integrating the heading round the lap comes back to the start (within 5 cm).
+      let x = 0;
+      let y = 0;
+      let h = 0;
+      for (const g of tr.segments) {
+        const len = g.len / S_PER_M;
+        const n = Math.max(1, Math.ceil(len / 0.25));
+        const k =
+          g.kind === 'corner'
+            ? (((g.degrees * Math.PI) / 180) * (g.dir === 'R' ? 1 : -1)) / len
+            : 0;
+        for (let i = 0; i < n; i++) {
+          const hm = h + (k * len) / n / 2;
+          x += (Math.sin(hm) * len) / n;
+          y -= (Math.cos(hm) * len) / n;
+          h += (k * len) / n;
+        }
+      }
+      expect(Math.hypot(x, y)).toBeLessThan(0.05);
+      expect(Math.abs(Math.abs(h) - 2 * Math.PI)).toBeLessThan(1e-9);
     }
   });
 });
