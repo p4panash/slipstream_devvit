@@ -45,6 +45,15 @@ The user said round 3 got two things wrong: the **ghosts** (the top 3, each its 
 - **Ghosts are only ghosts:** they were never in the sim (no blocking, towing or traps). Now a run is never both a ghost and a rival: with 8+ runs in the pool, the top 3 are excluded from `chooseField`; on a quieter day, a run picked as a rival is dropped from the ghosts.
 - **Grid behind the line:** `START_BACK` = 11 m. `createRace` starts you at −11 m (every run, so times compare; races are about 1 s longer). The front row is 3 m behind the line. Crossing the line off the grid isn't logged as a lap. New test.
 
+## The 3D view (29 Nov, late night)
+
+The user still saw the lane stripes flash in the 2D view and chose to move the road to WebGL with three.js. The hackathon rules name three.js as a welcome technology ("React, Phaser, three.js"). `src/client/gl.ts` is now the default view (`cam=3d`); `cam=chase` (2D, also the automatic fallback without WebGL) and `cam=top` remain. The engine, React screens and tests are unchanged.
+
+- The road follows the circuit's true shape, so hairpins are real; cosmetic hills of ±2.2 m; verges slope away from the road so close hairpin legs never cover it.
+- Smoothness comes from mipmapped, anisotropic textures for the lane lines and kerbs (no sub-pixel shimmer), plus the existing drawing between engine steps.
+- Bundle: 834 KB min / 236 KB gzip (was about 87 KB gzip). For the Devvit inline entry, consider loading three.js lazily or keeping the inline view light.
+- Not verified on a phone yet: smoothness and frame rate.
+
 ## Where things are
 
 - **Repo:** `~/Personal Projects/slipstream_devvit`, its own local git repo on `main`.
