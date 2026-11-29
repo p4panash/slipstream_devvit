@@ -1,16 +1,17 @@
 import {
   ALONGSIDE_MARGIN,
   BRAKE,
+  BUMP_AT,
   BUMP_KEEP,
   CAR_LEN,
   COAST_DRAG,
-  COAST_ZONE,
   CONE_KEEP,
   DRAFT_ACCEL,
   DRAFT_FROM_TICK,
   DRAFT_RANGE,
   START_BACK,
   DRAFT_V,
+  EXIT_GAIN,
   LANE_CHANGE_TICKS,
   LANES,
   METER_CHARGE,
@@ -24,9 +25,11 @@ import {
   RIVAL_HAZARD_LOOK,
   RIVAL_PASS_AFTER,
   SAMPLE_EVERY,
+  SCRUB_DIV,
+  SCRUB_MAX,
+  SETTLE,
   SKID_TICKS,
-  SLIDE_KEEP,
-  SLIDE_SLIP_TICKS,
+  SNOW_SLIP_TICKS,
   SLIDE_TOLERANCE,
   SLING_ACCEL,
   SLING_MIN,
@@ -37,8 +40,12 @@ import {
   TRAP_KEEP,
   TRAP_SLIP_TICKS,
   V_MIN,
-  VERGE_KEEP,
+  VERGE_AT,
+  VERGE_DRAG,
+  VERGE_MAX,
   VMAX,
+  WIDE_DIV,
+  WIDE_MAX,
   accelAt,
 } from './physics';
 import type {
@@ -53,13 +60,7 @@ import type {
 } from './recording';
 import { occupies, playback, timeMs, trapId } from './recording';
 import type { Corner, Track } from './track';
-import {
-  hazardOn,
-  insideLane,
-  nextCorner,
-  segmentAt,
-  segmentIndexAt,
-} from './track';
+import { hazardOn, insideLane, segmentAt, segmentIndexAt } from './track';
 
 export type Car = {
   s: number;
@@ -69,6 +70,8 @@ export type Car = {
   to: number;
   /** Ticks into the current lane change, or -1. */
   lc: number;
+  /** Lateral offset from the lane's middle (lane-hundredths) after running wide; fades in a lane change. */
+  wide: number;
   brake: boolean;
   meter: number;
   boostT: number;
@@ -179,11 +182,20 @@ export type Race = {
   inputCount: number;
 };
 
-export const lateral = (c: { lane: number; to: number; lc: number }): number =>
-  c.lc < 0
-    ? c.lane * 100
-    : c.lane * 100 +
-      Math.trunc(((c.to - c.lane) * 100 * c.lc) / LANE_CHANGE_TICKS);
+export const lateral = (c: {
+  lane: number;
+  to: number;
+  lc: number;
+  wide?: number;
+}): number => {
+  const w = c.wide ?? 0;
+  if (c.lc < 0) return c.lane * 100 + w;
+  return (
+    c.lane * 100 +
+    Math.trunc((w * (LANE_CHANGE_TICKS - c.lc)) / LANE_CHANGE_TICKS) +
+    Math.trunc(((c.to - c.lane) * 100 * c.lc) / LANE_CHANGE_TICKS)
+  );
+};
 
 const LANE_LIST = Array.from({ length: LANES }, (_, i) => i);
 
@@ -507,6 +519,7 @@ export const createRace = (
       lane: startLane,
       to: startLane,
       lc: -1,
+      wide: 0,
       brake: false,
       meter: 0,
       boostT: 0,
@@ -575,23 +588,32 @@ export const alongside = (r: Race, lane: number): number => {
   return -1;
 };
 
-const startLaneChange = (r: Race, dir: -1 | 1, forced: boolean): boolean => {
+const startLaneChange = (r: Race, dir: -1 | 1): boolean => {
   const me = r.me;
   if (me.lc >= 0 || me.finishTick >= 0) return false;
-  const target = me.lane + dir;
-  if (target < 0 || target >= LANES) return false;
-  const blocker = alongside(r, target);
-  if (blocker >= 0) {
-    if (!forced) {
-      me.refusedT = r.tick;
-      log(r, 'refused', blocker);
-      fx(r, 'refused');
+  // Run wide past halfway, you're in the next lane now.
+  if (Math.abs(me.wide) >= 50) {
+    const sign = Math.sign(me.wide);
+    const nl = me.lane + sign;
+    if (nl >= 0 && nl < LANES) {
+      me.lane = nl;
+      me.wide -= sign * 100;
     }
+  }
+  // Drifted the other way: this swipe brings you back to the middle of your lane.
+  const target =
+    me.wide * dir < 0 && Math.abs(me.wide) >= 20 ? me.lane : me.lane + dir;
+  if (target < 0 || target >= LANES) return false;
+  const blocker = target === me.lane ? -1 : alongside(r, target);
+  if (blocker >= 0) {
+    me.refusedT = r.tick;
+    log(r, 'refused', blocker);
+    fx(r, 'refused');
     return false;
   }
   me.to = target;
   me.lc = 0;
-  if (!forced && me.meter >= SLING_MIN) {
+  if (me.meter >= SLING_MIN) {
     me.boostV = Math.floor((SLING_V * me.meter) / METER_MAX);
     me.boostT = SLING_TICKS;
     me.meter = 0;
@@ -613,7 +635,7 @@ export const applyInput = (r: Race, k: InputKey): void => {
     dropTrap(r);
   } else {
     r.inputCount++;
-    startLaneChange(r, k === 'L' ? -1 : 1, false);
+    startLaneChange(r, k === 'L' ? -1 : 1);
   }
 };
 
@@ -630,49 +652,100 @@ const dropTrap = (r: Race): void => {
   fx(r, 'drop');
 };
 
-/** Speed the throttle holds in corner c (the first half of an S holds the slower half's speed). */
-const cornerHold = (c: Corner, me: Car): number =>
-  (me.lc >= 0 ? c.hold[me.to] : c.hold[me.lane]) ?? VMAX;
-
-/** Safe speed for the lane(s) we are in on corner c: the destination lane while changing. */
-const cornerCap = (c: Corner, me: Car): number =>
-  (me.lc >= 0 ? c.safe[me.to] : c.safe[me.lane]) ?? VMAX;
-
+/** The length of corner c along the car's line: each lane's length, blended by where it is across the road (longer still out on the snow). */
 const laneLenNow = (c: Corner, me: Car): number => {
-  const a = c.laneLen[me.lane] ?? c.len;
-  if (me.lc < 0) return a;
-  const b = c.laneLen[me.to] ?? c.len;
-  return a + Math.trunc(((b - a) * me.lc) / LANE_CHANGE_TICKS);
+  const x = lateral(me);
+  const l0 = Math.max(0, Math.min(LANES - 2, Math.floor(x / 100)));
+  const a = c.laneLen[l0] ?? c.len;
+  const b = c.laneLen[l0 + 1] ?? a;
+  return Math.max(1, a + Math.trunc(((b - a) * (x - l0 * 100)) / 100));
 };
 
-const slide = (r: Race, c: Corner, cap: number): void => {
+/**
+ * The grip limit at lateral x, at position s on corner c: each lane's safe speed, blended between
+ * lanes, rising over the second half as the corner opens up (not on an S: its halves are short and
+ * lead into each other).
+ */
+export const gripAt = (c: Corner, x: number, s: number): number => {
+  const cx = Math.max(0, Math.min((LANES - 1) * 100, x));
+  const l0 = Math.min(LANES - 2, Math.floor(cx / 100));
+  const a = c.safe[l0] ?? VMAX;
+  const b = c.safe[l0 + 1] ?? a;
+  const base = a + Math.trunc(((b - a) * (cx - l0 * 100)) / 100);
+  const half = Math.floor(c.len / 2);
+  const into = s - c.start - half;
+  if (into <= 0 || c.type === 'esse') return base;
+  const gain = Math.floor(
+    (EXIT_GAIN * Math.min(into, half)) / Math.max(1, half)
+  );
+  return base + Math.floor((base * gain) / 1000);
+};
+
+/** Off the road on the snow: run wide past the outer lane. */
+const offRoad = (me: Car): boolean => {
+  const sign = Math.sign(me.wide);
+  const edge = me.lane + sign < 0 || me.lane + sign >= LANES;
+  return me.lc < 0 && edge && Math.abs(me.wide) > VERGE_AT;
+};
+
+/**
+ * Running wide: over the grip limit, the car drifts outward, faster the further over it is. Past
+ * halfway it is in the next lane (where the limit is higher); past the outer lane it is on the
+ * snow; a car beside it on the outside stops the drift with a bump.
+ */
+const runWide = (r: Race, out: number, excess: number): void => {
   const me = r.me;
-  const base = me.lc >= 0 ? me.to : me.lane;
-  const out = insideLane(c) === 0 ? base + 1 : base - 1;
+  if (me.skidT === 0) {
+    log(r, 'slide');
+    fx(r, 'slide');
+  }
   me.skidT = SKID_TICKS;
-  me.slipT = SLIDE_SLIP_TICKS;
-  if (out < 0 || out >= LANES) {
-    me.v = Math.floor((cap * VERGE_KEEP) / 100);
-    log(r, 'verge');
-    fx(r, 'verge');
+  const nl = me.lane + out;
+  const edge = nl < 0 || nl >= LANES;
+  const rate = Math.max(
+    1,
+    Math.min(WIDE_MAX, Math.floor((excess - 30) / WIDE_DIV))
+  );
+  let w = me.wide + out * rate;
+  if (!edge && w * out > BUMP_AT) {
+    const car = alongside(r, nl);
+    if (car >= 0) {
+      if (!recent(r, 'bump', car, 30)) {
+        me.v = Math.floor((me.v * BUMP_KEEP) / 100);
+        log(r, 'bump', car);
+        fx(r, 'bump');
+      }
+      w = out * BUMP_AT;
+    }
+  }
+  if (edge) {
+    if (me.wide * out <= VERGE_AT && w * out > VERGE_AT) {
+      log(r, 'verge');
+      fx(r, 'verge');
+      me.slipT = Math.max(me.slipT, SNOW_SLIP_TICKS);
+    }
+    if (w * out > VERGE_MAX) w = out * VERGE_MAX;
+  } else if (w * out >= 50) {
+    me.lane = nl;
+    me.to = nl;
+    w -= out * 100;
+  }
+  me.wide = w;
+};
+
+/** Back under the limit: the car settles to the middle of its lane (or the next, past halfway). */
+const settle = (r: Race): void => {
+  const me = r.me;
+  if (me.wide === 0 || me.lc >= 0) return;
+  const sign = Math.sign(me.wide);
+  const nl = me.lane + sign;
+  if (Math.abs(me.wide) >= 50 && nl >= 0 && nl < LANES) {
+    me.lane = nl;
+    me.to = nl;
+    me.wide -= sign * 100;
     return;
   }
-  if (me.lc >= 0) {
-    // Finish the change instantly into `base`, then slide from there.
-    me.lane = base;
-    me.lc = -1;
-  }
-  if (alongside(r, out) >= 0) {
-    me.v = Math.floor((cap * BUMP_KEEP) / 100);
-    log(r, 'bump', alongside(r, out));
-    fx(r, 'bump');
-    return;
-  }
-  me.to = out;
-  me.lc = 0;
-  me.v = Math.floor(((c.safe[out] ?? cap) * SLIDE_KEEP) / 100);
-  log(r, 'slide');
-  fx(r, 'slide');
+  me.wide -= sign * Math.min(SETTLE, Math.abs(me.wide));
 };
 
 /** Advance the race one tick (1/60 s), applying `keys` first. Integer arithmetic only. */
@@ -692,35 +765,42 @@ export const step = (r: Race, keys: readonly InputKey[] = []): void => {
   const corner = seg.kind === 'corner' ? seg : null;
   const drafting = me.draftOf >= 0;
   const boosting = me.boostT > 0;
-  let top = VMAX + (drafting ? DRAFT_V : 0) + (boosting ? me.boostV : 0);
-  if (!corner) {
-    // Approaching a corner, the throttle holds your lane's safe speed once you have braked to it.
-    const nc = nextCorner(track, me.s);
-    if (nc.at - me.s <= COAST_ZONE) {
-      const safe = nc.corner.hold[me.lc >= 0 ? me.to : me.lane] ?? VMAX;
-      if (me.v * 100 <= safe * SLIDE_TOLERANCE) top = Math.min(top, safe);
-    }
-  }
+  const top = VMAX + (drafting ? DRAFT_V : 0) + (boosting ? me.boostV : 0);
+  // Grip: over the limit where you are across the road, the car runs wide and the tyres scrub.
+  const grip = corner ? gripAt(corner, lateral(me), me.s) : 0;
+  const over = corner !== null && me.v * 100 > grip * SLIDE_TOLERANCE;
+  const excess = over
+    ? Math.floor((me.v * 1000) / Math.max(1, grip)) - 1000
+    : 0;
+  const snow = offRoad(me);
 
-  // Speed.
-  const v0 = me.v;
+  // Speed: the throttle is on whenever you aren't braking (not while running wide or on the snow).
   if (me.brake) me.v = Math.max(V_MIN, me.v - BRAKE);
-  else if (me.slipT > 0) me.slipT--;
+  else if (over || snow) {
+    // No grip to put the power down.
+  } else if (me.slipT > 0) me.slipT--;
   else if (me.v < top) {
+    const v0 = me.v;
     const a =
       accelAt(me.v, top) +
       (drafting ? DRAFT_ACCEL : 0) +
       (boosting ? SLING_ACCEL : 0);
     me.v = Math.min(top, me.v + a);
-    if (corner) me.v = Math.min(me.v, Math.max(v0, cornerHold(corner, me)));
+    // In a corner the tyres only put down as much power as the grip holds.
+    if (corner) me.v = Math.min(me.v, Math.max(v0, grip));
   } else me.v = Math.max(top, me.v - COAST_DRAG);
+  if (over)
+    me.v = Math.max(
+      V_MIN,
+      me.v - Math.min(SCRUB_MAX, Math.floor(excess / SCRUB_DIV))
+    );
+  if (snow) me.v = Math.max(V_MIN, me.v - VERGE_DRAG);
   if (boosting) me.boostT--;
   if (me.skidT > 0) me.skidT--;
 
-  if (corner) {
-    const cap = cornerCap(corner, me);
-    if (me.v * 100 > cap * SLIDE_TOLERANCE) slide(r, corner, cap);
-  }
+  if (corner && over && me.lc < 0)
+    runWide(r, insideLane(corner) === 0 ? 1 : -1, excess);
+  else if (!over) settle(r);
 
   // Position.
   const sOld = me.s;
@@ -733,6 +813,7 @@ export const step = (r: Race, keys: readonly InputKey[] = []): void => {
     if (me.lc >= LANE_CHANGE_TICKS) {
       me.lane = me.to;
       me.lc = -1;
+      me.wide = 0;
     }
   }
   const x = lateral(me);

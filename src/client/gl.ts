@@ -780,12 +780,12 @@ export const createGlView = (
   // Lane speeds painted 26 m before each corner.
   for (const c of track.segments) {
     if (c.kind !== 'corner') continue;
-    const low = Math.min(...c.hold);
+    const low = Math.min(...c.safe);
     const t = canvasTexture(512, 128, (x) => {
       x.font = '900 104px system-ui, sans-serif';
       x.textAlign = 'center';
       x.textBaseline = 'middle';
-      c.hold.forEach((v, l) => {
+      c.safe.forEach((v, l) => {
         x.fillStyle = v === low ? pal.paintLow : pal.paint;
         x.fillText(
           v >= 32_000 ? '▲' : String(Math.round((v * 3.6) / 1000)),

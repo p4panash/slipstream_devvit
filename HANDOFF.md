@@ -77,6 +77,16 @@ The user's screen recording showed three things: rivals **swapping places just b
 - **The 2D views are gone** (the user's call: "Why do we still offer support for the 2D logic"). `chase.ts` (2D chase view) and `render.ts` (top-down view) are deleted, along with the `cam` URL parameter, the canvas tilt maths in Stage, `buildScenery`, and the unused `--c-*` tokens. The types and palette the 3D view needs live in `frame.ts`. Without WebGL the stage says so instead of falling back.
 - **The void after the finish:** the road was built to 290 m past the finish while the view draws 340 m ahead, and your car keeps rolling behind the results. Now the road is built to 420 m past it, and beyond that `gl.ts` draws the frame whole laps back (`lapBack`/`frameBack`; the circuit is closed, so it's the same road); the chase camera's heading smoothing wraps angles (`turnTo`), so the lap jump doesn't spin it. Checked at 150, 400 and 900 m past the line.
 
+## Driving feel (30 Nov)
+
+The user: the car should accelerate whenever it isn't braking (the throttle hold and the in-corner speed cap felt wrong), and the slide (an instant one-lane jump with a speed cut to 55%) didn't feel natural.
+
+- **Throttle:** on whenever you aren't braking. `COAST_ZONE` and the in-corner cap are gone. In a corner the tyres put down only as much power as the grip holds (`gripAt`: each lane's safe speed blended by lateral position), and the grip rises by up to `EXIT_GAIN` (25%) over the second half as the corner opens up, so you accelerate out of every corner (not on S halves). The HUD shows "grip N" in corners.
+- **Understeer instead of the slide:** over `SLIDE_TOLERANCE` (103%) of the grip where you are, the car runs wide: `Car.wide` (lane-hundredths) drifts outward at (‰ over − 30) / 12 a tick (1–12), the tyres scrub (‰ over) / 2 mm/s a tick (at most 300, less than the brakes), no throttle. Drifting outward raises the grip, so a little too fast is a small drift that corrects itself; past halfway you're in the next lane. Back under the limit it settles to the middle of its lane (3 a tick). Past the outer lane is the snow: 800 mm/s a tick of drag, then 1 s with no throttle once back on the road. A car beside you on the outside stops the drift at 25 with a bump (92% kept): never through it. A swipe while drifted brings you back to the middle of your lane first. Corner progress uses the lane length at your lateral position, so drifting wide is a longer way round.
+- **S-bends:** without the throttle hold, the car accelerates on the straight between the halves, so each half has its own number (`Corner.hold` is gone); one more brake per lap.
+- **Tests (6 new):** the car accelerates through a corner under the limit; at the limit it holds its lane; a little too fast it drifts smoothly (no step over 12) and settles in a lane; far too fast it ends on the snow; a car on the outside stops the drift; running wide is slower than a clean line, even one in the faster outer lane; the car accelerates out of the second half.
+- **Tune after:** expert race 62.4 s (was 67.7: cars now accelerate out of corners); best line changes on 7 of 7 circuits with only 3 strangers' runs (was 4); expert over naive in a field 2.21 s (was 1.29); blocking mean 0.41 s, over 0.3 s in 48%; drafting changes the finishing position in 52%. Bot inputs rose to 29–38 per race (was 22–26), mostly the extra S-bend brake; humans will make fewer, but it's further from the 6–10 target.
+
 ## Where things are
 
 - **Repo:** `~/Personal Projects/slipstream_devvit`, its own local git repo on `main`.
@@ -110,7 +120,7 @@ The user's screen recording showed three things: rivals **swapping places just b
 
 - **Corners:** each lane has its own length and safe speed (2.45 × r^0.625, built from square roots only).
   - The inside lane is shorter but slower.
-  - Entering above 103% of your lane's safe speed **slides** you one lane wide, costing speed plus 0.67 s without acceleration. Off the outside lane it's the snow, which costs more.
+  - Over 103% of the grip limit where you are across the road, the car **runs wide** (see "Driving feel" above).
   - `corner.hold` is the speed to brake to. For the first half of an S it is the slower of the two halves in that lane, so one brake covers the whole S.
 
 ### Car (`src/shared/sim.ts`, `physics.ts`)
@@ -118,7 +128,7 @@ The user's screen recording showed three things: rivals **swapping places just b
 - **Speed:** auto-acceleration to 32 m/s.
 - **Brake:** **hold** anywhere or Space, at 20 m/s².
 - **Lane change:** **swipe** or the arrow keys; a change takes 0.3 s (18 ticks).
-- **Throttle hold:** within 70 m of a corner, once you're at or below your lane's hold speed, the car won't accelerate past it. You brake once, let go, and the car carries that speed into the corner. This was added after play-testing.
+- **Throttle:** on whenever you aren't braking (the old throttle hold is gone, see "Driving feel" above).
 
 ### The solid field
 

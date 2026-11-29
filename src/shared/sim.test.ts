@@ -15,8 +15,10 @@ import {
   METER_MAX,
   S_PER_M,
   SAMPLE_EVERY,
-  SLIDE_KEEP,
-  SLIDE_TOLERANCE,
+  BUMP_AT,
+  SCRUB_MAX,
+  VERGE_AT,
+  WIDE_MAX,
   SLING_MIN,
   TRAP_KEEP,
   VMAX,
@@ -53,7 +55,13 @@ import {
   toRecording,
 } from './sim';
 import type { Straight, Track } from './track';
-import { hazardOn, insideLane, makeCorner, makeTrack } from './track';
+import {
+  hazardOn,
+  insideLane,
+  makeCorner,
+  makeTrack,
+  segmentAt,
+} from './track';
 
 /** A test track: a 300 m straight, then a right-hand hairpin, then 200 m. No hazards. */
 const testTrack = (): Track => {
@@ -214,34 +222,105 @@ describe('corners', () => {
     return r;
   };
 
-  test('entering below the safe speed holds the lane', () => {
+  /** Lateral and speed every tick through the corner (and 60 m after). */
+  const trace = (r: Race): { x: number[]; v: number[] } => {
+    const out = { x: [lateral(r.me)], v: [r.me.v] };
+    while (r.me.s < 300 * S_PER_M + hp.len + 60 * S_PER_M) {
+      step(r, r.me.brake ? ['b'] : []);
+      out.x.push(lateral(r.me));
+      out.v.push(r.me.v);
+    }
+    return out;
+  };
+  const maxStep = (a: number[]): number =>
+    Math.max(...a.slice(1).map((n, i) => Math.abs(n - (a[i] ?? n))));
+
+  test('the throttle is on in corners: under the limit the car accelerates through it', () => {
+    const entry = Math.floor(((hp.safe[IN] ?? 0) * 85) / 100);
+    const r = driveInto(IN, entry);
+    if (r.me.brake) step(r, ['b']);
+    r.me.v = entry;
+    const v0 = r.me.v;
+    runTicks(r, 20);
+    expect(segmentAt(r.track, r.me.s).kind).toBe('corner');
+    expect(r.me.v).toBeGreaterThan(v0);
+  });
+
+  test('at the limit the car holds its lane', () => {
     const r = driveInto(IN, hp.safe[IN] ?? 0);
-    expect(r.log.some((e) => e.k === 'slide')).toBe(false);
-    expect(r.me.lane).toBe(IN);
-    expect(r.me.v * 100).toBeLessThanOrEqual(
-      (hp.safe[IN] ?? 0) * SLIDE_TOLERANCE
+    const t = trace(r);
+    expect(r.log.some((e) => e.k === 'verge')).toBe(false);
+    // Barely over at most: a small drift, never a lane.
+    expect(Math.max(...t.x.map((x) => Math.abs(x - IN * 100)))).toBeLessThan(
+      50
     );
   });
 
-  test('entering the inside lane too fast slides one lane wide and costs speed', () => {
-    const r = createRace(testTrack(), [], undefined, IN);
-    while (!r.log.some((e) => e.k === 'slide') && r.tick < 2000) step(r);
-    expect(r.me.s).toBeGreaterThanOrEqual(300 * S_PER_M);
-    expect(r.me.to).toBe(IN - 1);
-    expect(r.me.v).toBe(
-      Math.floor(((hp.safe[IN - 1] ?? 0) * SLIDE_KEEP) / 100)
-    );
-    expect(r.me.skidT).toBeGreaterThan(0);
+  test('a little too fast: the car runs wide smoothly, then settles in a lane', () => {
+    const r = driveInto(IN, Math.floor(((hp.safe[IN] ?? 0) * 115) / 100));
+    const t = trace(r);
+    expect(r.log.some((e) => e.k === 'slide')).toBe(true);
+    // It drifted toward the outside (lower x on a right-hander), with no jumps.
+    expect(Math.min(...t.x)).toBeLessThan(IN * 100 - 20);
+    expect(maxStep(t.x)).toBeLessThanOrEqual(WIDE_MAX);
+    // The tyres scrub speed off gradually, never all at once.
+    expect(maxStep(t.v)).toBeLessThanOrEqual(SCRUB_MAX);
+    // Back under the limit it settles in the middle of a lane, and stays on the road.
+    expect(r.me.wide).toBe(0);
+    expect(r.log.some((e) => e.k === 'verge')).toBe(false);
   });
 
-  test('a slide costs time over a clean entry', () => {
-    const finish = (brakeTo: number): number => {
-      const r = driveInto(IN, brakeTo);
+  test('far too fast: it runs wide across the road onto the snow, which slows it hard', () => {
+    const r = driveInto(IN, VMAX);
+    const t = trace(r);
+    expect(r.log.some((e) => e.k === 'verge')).toBe(true);
+    expect(Math.min(...t.x)).toBeLessThan(-VERGE_AT);
+    expect(maxStep(t.x)).toBeLessThanOrEqual(WIDE_MAX);
+  });
+
+  test('a car beside you on the outside stops the drift with a bump: never through it', () => {
+    // A steady car in the lane outside yours, level with you into the hairpin, both too fast for your lane.
+    const v = Math.floor(((hp.safe[IN] ?? 0) * 125) / 100);
+    const from = 300 * S_PER_M - S_PER_M;
+    const side = steadyRun('side', IN - 1, v, from, 2400);
+    const r = createRace(testTrack(), [at(side)], undefined, IN);
+    syncField(r);
+    r.me.s = from;
+    r.me.v = v;
+    let bumped = false;
+    for (let i = 0; i < 200; i++) {
+      step(r);
+      const p = r.pos[0];
+      if (r.log.some((e) => e.k === 'bump')) bumped = true;
+      if (p && Math.abs(p.s - r.me.s) < CAR_LEN)
+        expect(Math.abs(p.x - lateral(r.me))).toBeGreaterThanOrEqual(
+          100 - BUMP_AT
+        );
+    }
+    expect(bumped).toBe(true);
+  });
+
+  test('running wide costs time over a clean line, even into the faster outer lane', () => {
+    const finish = (lane: number, brakeTo: number): number => {
+      const r = driveInto(lane, brakeTo);
       while (r.me.s < 300 * S_PER_M + hp.len + 100 * S_PER_M)
         step(r, r.me.brake ? ['b'] : []);
       return r.tick;
     };
-    expect(finish(VMAX)).toBeGreaterThan(finish(hp.safe[IN] ?? 0));
+    // Flat out into the inside lane ends up in the outside lane: slower than taking it cleanly.
+    const OUT = LANES - 1 - IN;
+    expect(finish(IN, VMAX)).toBeGreaterThan(finish(OUT, hp.safe[OUT] ?? 0));
+    expect(finish(IN, VMAX)).toBeGreaterThan(finish(IN, hp.safe[IN] ?? 0));
+  });
+
+  test('corners open up: the car accelerates out of the second half on the limit', () => {
+    const r = driveInto(IN, hp.safe[IN] ?? 0);
+    if (r.me.brake) step(r, ['b']);
+    while (r.me.s < 300 * S_PER_M + Math.floor(hp.len / 2)) step(r);
+    const atApex = r.me.v;
+    while (r.me.s < 300 * S_PER_M + hp.len - S_PER_M) step(r);
+    expect(r.me.v).toBeGreaterThan(Math.floor((atApex * 115) / 100));
+    expect(r.log.some((e) => e.k === 'slide')).toBe(false);
   });
 });
 

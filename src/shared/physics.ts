@@ -42,14 +42,31 @@ export const SLING_V = 5_000; // extra top speed at a full meter
 export const SLING_TICKS = 90; // 1.5 s
 export const SLING_ACCEL = 120;
 
-// Corners.
-/** Within this distance of a corner the auto-throttle never pushes past your lane's safe speed. */
-export const COAST_ZONE = 70_000 * 60;
-export const SLIDE_TOLERANCE = 103; // % of the safe speed before you slide
-export const SLIDE_KEEP = 55; // % of the new lane's safe speed kept after a slide
-export const SLIDE_SLIP_TICKS = 40; // no acceleration while the tyres find grip again
-export const VERGE_KEEP = 45; // % kept when sliding off the outside lane into the snow
-export const BUMP_KEEP = 60; // % kept when the slide hits a car alongside
+// Corners: grip and understeer. The throttle is on whenever you aren't braking.
+/** A corner opens up after its apex: over its second half the grip limit rises by up to this (‰). */
+export const EXIT_GAIN = 250;
+/** % of the grip limit the tyres take before the car starts to run wide. */
+export const SLIDE_TOLERANCE = 103;
+/** Running wide: the car drifts outward (‰ over the limit − 30) / WIDE_DIV lane-hundredths a tick (at least 1). */
+export const WIDE_DIV = 12;
+/** The fastest the car runs wide (lane-hundredths per tick: a lane in about 0.14 s, far over the limit). */
+export const WIDE_MAX = 12;
+/** Running wide, the tyres scrub (‰ over the limit) / SCRUB_DIV mm/s per tick, with no throttle. */
+export const SCRUB_DIV = 2;
+/** The most the tyres scrub off in a tick (mm/s): 18 m/s², a little less than the brakes. */
+export const SCRUB_MAX = 300;
+/** Back under the limit, the car settles to the middle of its lane (lane-hundredths per tick). */
+export const SETTLE = 3;
+/** Beyond the outer lane's middle by more than this (lane-hundredths), you're on the snow. */
+export const VERGE_AT = 55;
+export const VERGE_MAX = 95;
+/** On the snow: mm/s lost per tick, with no throttle. */
+export const VERGE_DRAG = 800;
+/** Off into the snow, the wheels spin for a second once you're back on the road (no throttle). */
+export const SNOW_SLIP_TICKS = 60;
+/** A car beside you on the outside stops the drift this far over (lane-hundredths), with a bump. */
+export const BUMP_AT = 25;
+export const BUMP_KEEP = 92; // % of speed kept in the bump
 export const SKID_TICKS = 36;
 
 // Hazards.

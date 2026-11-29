@@ -149,7 +149,7 @@ export const makeDriver = (
 
     // Brake once for the corner: press at the braking point, release so that the car
     // re-accelerates to the planned lane's target speed exactly at the turn-in.
-    const safeHere = nc.corner.hold[near ? planned : laneNow] ?? 10_000;
+    const safeHere = nc.corner.safe[near ? planned : laneNow] ?? 10_000;
     const vt = Math.floor((safeHere * (100 - skill.margin)) / 100);
     let wantBrake = me.brake;
     if (!inCorner) {
