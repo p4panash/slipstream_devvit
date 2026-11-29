@@ -200,6 +200,8 @@ export type DrawCar = {
   /** Flash: it refused our lane change. */
   refused: boolean;
   skid: boolean;
+  /** How hard the car is sliding, 0..1 (running wide in a corner). */
+  drift: number;
   sling: number; // 0..1 slingshot glow on the player
   done: boolean;
   /** Overlapping another recorded car (they pass through each other). */

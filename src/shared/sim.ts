@@ -78,6 +78,8 @@ export type Car = {
   boostV: number;
   slipT: number;
   skidT: number;
+  /** How far the car ran wide this tick (lane-hundredths; 0 with grip). For drawing. */
+  drift: number;
   /** Index of the field car holding us back this tick, or -1. */
   blockedBy: number;
   /** Index of the field car we are drafting, or -1. */
@@ -526,6 +528,7 @@ export const createRace = (
       boostV: 0,
       slipT: 0,
       skidT: 0,
+      drift: 0,
       blockedBy: -1,
       draftOf: -1,
       refusedT: -1,
@@ -706,6 +709,7 @@ const runWide = (r: Race, out: number, excess: number): void => {
     1,
     Math.min(WIDE_MAX, Math.floor((excess - 30) / WIDE_DIV))
   );
+  me.drift = rate;
   let w = me.wide + out * rate;
   if (!edge && w * out > BUMP_AT) {
     const car = alongside(r, nl);
@@ -798,6 +802,7 @@ export const step = (r: Race, keys: readonly InputKey[] = []): void => {
   if (boosting) me.boostT--;
   if (me.skidT > 0) me.skidT--;
 
+  me.drift = 0;
   if (corner && over && me.lc < 0)
     runWide(r, insideLane(corner) === 0 ? 1 : -1, excess);
   else if (!over) settle(r);

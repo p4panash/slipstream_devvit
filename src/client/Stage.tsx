@@ -295,7 +295,8 @@ export const Stage = ({
             step(r, k);
             acc -= 1 / TICK_HZ;
             n++;
-            if (r.me.skidT > 0)
+            // Marks on the road while the tyres slide: running wide, or spinning on a trap or oil.
+            if (r.me.drift > 0 || (r.me.skidT > 0 && r.me.slipT > 0))
               skids.push({
                 m: r.me.s / S_PER_M - 3.6,
                 lat: latOf(lateral(r.me)),
@@ -417,6 +418,7 @@ export const Stage = ({
             holding: r.me.blockedBy === i,
             refused: refusedBy === i,
             skid: vis.skid(t),
+            drift: vis.skid(t) ? 0.6 : 0,
             sling: 0,
             done: pos.done || pos.s >= r.track.raceLen,
             phase: false,
@@ -437,6 +439,7 @@ export const Stage = ({
           holding: false,
           refused: false,
           skid: r.me.skidT > 0,
+          drift: r.me.drift > 0 ? Math.min(1, 0.4 + r.me.drift / 12) : 0,
           sling: r.me.boostT > 0 ? r.me.boostT / 90 : 0,
           done: false,
           phase: false,
@@ -658,6 +661,7 @@ export const Stage = ({
             holding: false,
             refused: false,
             skid: vis.skid(champTick - p.delay),
+            drift: vis.skid(champTick - p.delay) ? 0.6 : 0,
             sling: 0,
             done: pos.s >= raceLen + 30 * S_PER_M,
             phase: false,

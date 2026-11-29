@@ -87,6 +87,17 @@ The user: the car should accelerate whenever it isn't braking (the throttle hold
 - **Tests (6 new):** the car accelerates through a corner under the limit; at the limit it holds its lane; a little too fast it drifts smoothly (no step over 12) and settles in a lane; far too fast it ends on the snow; a car on the outside stops the drift; running wide is slower than a clean line, even one in the faster outer lane; the car accelerates out of the second half.
 - **Tune after:** expert race 62.4 s (was 67.7: cars now accelerate out of corners); best line changes on 7 of 7 circuits with only 3 strangers' runs (was 4); expert over naive in a field 2.21 s (was 1.29); blocking mean 0.41 s, over 0.3 s in 48%; drafting changes the finishing position in 52%. Bot inputs rose to 29–38 per race (was 22–26), mostly the extra S-bend brake; humans will make fewer, but it's further from the 6–10 target.
 
+## Car animation (30 Nov)
+
+The user asked for a better drift animation and a lane-change animation (the old one was a 6° nose turn that switched on and off). All client-side in `gl.ts`; the engine only gained `Car.drift` (how far the car ran wide this tick, for drawing).
+
+- **Pose per car** (`poseOf`): the drawn sideways position follows the engine's through a critically damped spring (20 rad/s), so a lane change eases in and out; the nose points along the car's actual path (sideways speed against forward speed, up to about 18°), and the body rolls away from the turn. Rivals get it too.
+- **Drift:** `DrawCar.drift` (yours from `Car.drift`; rivals when their recording slid) swings the tail out, nose into the corner (up to about 24°), easing in fast and out slowly; tyre smoke from both rear wheels grows with it.
+- **Skid marks:** the 3D view now draws `Frame.skids` as an instanced layer of dark streaks under the rear wheels that fade back to tarmac over 5 s; they're laid only while sliding (running wide, or spinning on a trap or oil).
+- Name tags follow the drawn position. Checked on recorded clips: lane changes steer, a flat-out hairpin entry drifts tail-out with curved skid marks.
+
+**Next:** see `TODO.md` (braking lines instead of grip/hold numbers).
+
 ## Where things are
 
 - **Repo:** `~/Personal Projects/slipstream_devvit`, its own local git repo on `main`.

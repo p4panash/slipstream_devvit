@@ -1111,6 +1111,28 @@ export const createGlView = (
   const bandStrip = strip(pal.brakeBand, 0.9);
   const draftStrip = strip(pal.draft, 0.28);
 
+  // Skid marks: two dark streaks under the rear wheels for each skid point, fading to the road.
+  const SKID_MAX = 520;
+  const skidGeo = keep(new THREE.PlaneGeometry(0.24, 1.5));
+  skidGeo.rotateX(-Math.PI / 2);
+  const skidMat = keep(
+    new THREE.MeshBasicMaterial({
+      color: 0xffffff,
+      transparent: true,
+      opacity: 0.55,
+      depthWrite: false,
+    })
+  );
+  const skidMesh = keep(new THREE.InstancedMesh(skidGeo, skidMat, SKID_MAX));
+  skidMesh.frustumCulled = false;
+  skidMesh.count = 0;
+  skidMesh.renderOrder = 1;
+  scene.add(skidMesh);
+  const skidDark = new THREE.Color(0x121318);
+  const skidRoad = colour(pal.roadA);
+  const skidC = new THREE.Color();
+  const skidO = new THREE.Object3D();
+
   // ---- Per frame ----
   const camPos = new THREE.Vector3();
   const camLook = new THREE.Vector3();
@@ -1123,26 +1145,63 @@ export const createGlView = (
   let puffT = 0;
   const tmpV = new THREE.Vector3();
 
+  /**
+   * Place a car: `lat` metres across the road, its nose `yawOff` radians off the road's heading
+   * (toward +lat), rolled by `roll`, wobbling while `spin` > 0 (a trap or oil).
+   */
   const placeCar = (
     g: THREE.Group,
     s: number,
-    x100: number,
-    lean: number,
+    lat: number,
+    yawOff: number,
+    roll: number,
     spin: number
   ): void => {
     const mid = s / S_PER_M - carL / 2;
-    const lat = latOf(x100);
     const p = wp(mid, lat);
     g.position.copy(p);
     // Pitch with the hill: compare the road height a car length apart.
     const pitch = Math.atan2(hill(mid + 2) - hill(mid - 2), 4);
     const wobble = spin > 0 ? Math.sin(spin * 30) * 0.5 * spin : 0;
-    g.rotation.set(
-      pitch,
-      -headingAt(mid) - lean * 0.12 + wobble,
-      lean * -0.06,
-      'YXZ'
-    );
+    g.rotation.set(pitch, -headingAt(mid) - yawOff + wobble, roll, 'YXZ');
+  };
+
+  /**
+   * How each car is drawn between engine steps. The engine moves cars sideways at a constant rate;
+   * here the drawn position follows it through a stiff spring, so a lane change eases in and out,
+   * the nose points along the car's actual path, the body rolls away from the turn, and a sliding
+   * car swings its tail out (nose into the corner).
+   */
+  type Pose = {
+    lat: number;
+    vlat: number;
+    m: number;
+    v: number;
+    drift: number;
+    roll: number;
+  };
+  const poses = new Map<string, Pose>();
+  const LAT_W = 20; // spring stiffness (rad/s): about 0.1 s to follow a lane change
+  const poseOf = (c: DrawCar, dt: number): Pose => {
+    const target = latOf(c.x);
+    const m = c.s / S_PER_M;
+    let p = poses.get(c.key);
+    if (!p || Math.abs(p.lat - target) > 8 || Math.abs(m - p.m) > 20) {
+      p = { lat: target, vlat: 0, m, v: 0, drift: 0, roll: 0 };
+      poses.set(c.key, p);
+    }
+    // A critically damped spring, in small steps so it's stable at any frame rate.
+    const n = Math.max(1, Math.ceil(dt / 0.004));
+    const h = dt / n;
+    for (let i = 0; i < n; i++) {
+      const a = LAT_W * LAT_W * (target - p.lat) - 2 * LAT_W * p.vlat;
+      p.vlat += a * h;
+      p.lat += p.vlat * h;
+    }
+    if (dt > 0) p.v += ((m - p.m) / dt - p.v) * ease(0.25, dt);
+    p.m = m;
+    p.drift += (c.drift - p.drift) * ease(c.drift > p.drift ? 0.3 : 0.07, dt);
+    return p;
   };
 
   const render: GlView['render'] = (f0, ex0, w, h, tctx) => {
@@ -1284,16 +1343,24 @@ export const createGlView = (
       o.cabin.depthWrite = op === 1;
       o.tail.color.copy(colour(c.braking ? pal.brake : pal.tail));
       o.g.visible = true;
-      placeCar(
-        o.g,
-        c.s,
-        c.x,
-        Math.max(-1, Math.min(1, c.dx / 6)),
-        c.me ? ex.spin : c.skid ? 0.4 : 0
+      const p = poseOf(c, dt);
+      const mid = c.s / S_PER_M - carL / 2;
+      // Which way the road turns here (+1 toward +lat), for the drift angle.
+      const turn = Math.sign(turnTo(headingAt(mid + 4) - headingAt(mid - 4)));
+      // The nose follows the car's path: sideways speed against forward speed.
+      const steer = Math.max(
+        -0.32,
+        Math.min(0.32, Math.atan2(p.vlat, Math.max(4, p.v)) * 0.9)
       );
+      const yawOff = steer + turn * p.drift * 0.42;
+      // Body roll away from the turn (and away from the corner while sliding).
+      const rollT = -steer * 0.35 - turn * p.drift * 0.07;
+      p.roll += (rollT - p.roll) * ease(0.25, dt);
+      placeCar(o.g, c.s, p.lat, yawOff, p.roll, c.me ? ex.spin : 0);
       o.g.renderOrder = op < 1 ? 2 : 0;
     }
     for (const [k, o] of cars) if (!seen.has(k)) o.g.visible = false;
+    for (const k of poses.keys()) if (!seen.has(k)) poses.delete(k);
     const gSeen = new Set<string>();
     for (const g of f.ghosts) {
       if (g.s < meS - 2 * S_PER_M) continue;
@@ -1304,10 +1371,29 @@ export const createGlView = (
         ghosts.set(g.key, o);
       }
       o.g.visible = true;
-      placeCar(o.g, g.s, g.x, 0, 0);
+      placeCar(o.g, g.s, latOf(g.x), 0, 0, 0);
       o.g.renderOrder = 3;
     }
     for (const [k, o] of ghosts) if (!gSeen.has(k)) o.g.visible = false;
+
+    // Skid marks.
+    let nSkid = 0;
+    for (const k of f.skids) {
+      if (k.m < m0 || k.m > m1) continue;
+      skidC.copy(skidDark).lerp(skidRoad, Math.min(1, k.age / 5));
+      for (const side of [-0.78, 0.78]) {
+        if (nSkid >= SKID_MAX) break;
+        skidO.position.copy(wp(k.m, k.lat + side, 0.03));
+        skidO.rotation.set(0, -headingAt(k.m), 0);
+        skidO.updateMatrix();
+        skidMesh.setMatrixAt(nSkid, skidO.matrix);
+        skidMesh.setColorAt(nSkid, skidC);
+        nSkid++;
+      }
+    }
+    skidMesh.count = nSkid;
+    skidMesh.instanceMatrix.needsUpdate = true;
+    if (skidMesh.instanceColor) skidMesh.instanceColor.needsUpdate = true;
 
     // Brake band, lane tint, draft tunnel.
     tintStrip.visible = false;
@@ -1357,16 +1443,22 @@ export const createGlView = (
         ok: tmpV.z < 1 && tmpV.z > -1,
       };
     };
-    if (meCar && meCar.skid) {
+    // Tyre smoke from the rear wheels: thicker the harder the car slides.
+    const meDrift = poses.get('me')?.drift ?? 0;
+    if (meCar && (meCar.skid || meDrift > 0.05)) {
       puffT++;
-      if (puffT % 3 === 0 && smoke.length < 14) {
+      const every = meDrift > 0.6 ? 1 : meDrift > 0.25 ? 2 : 3;
+      if (puffT % every === 0 && smoke.length < 40) {
+        const lat = poses.get('me')?.lat ?? latOf(meCar.x);
         for (const side of [-1, 1]) {
-          const p = toScreen(
-            meS / S_PER_M - carL,
-            latOf(meCar.x) + side * 0.75,
-            0.3
-          );
-          if (p.ok) smoke.push({ x: p.x, y: p.y, r: 7, a: 0.45 });
+          const p = toScreen(meS / S_PER_M - carL, lat + side * 0.75, 0.3);
+          if (p.ok)
+            smoke.push({
+              x: p.x + (Math.random() - 0.5) * 6,
+              y: p.y,
+              r: 6 + 7 * meDrift,
+              a: 0.35 + 0.3 * meDrift,
+            });
         }
       }
     }
@@ -1467,7 +1559,11 @@ export const createGlView = (
       ctx.globalAlpha = 1;
     };
     for (const c of solid) {
-      const p = toScreen(c.s / S_PER_M - carL / 2, latOf(c.x), 1.9);
+      const p = toScreen(
+        c.s / S_PER_M - carL / 2,
+        poses.get(c.key)?.lat ?? latOf(c.x),
+        1.9
+      );
       if (p.ok)
         tag(
           c.key,
