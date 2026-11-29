@@ -1,0 +1,148 @@
+# Slipstream: handoff (state at 29 Nov 2026, evening)
+
+Read this first, then `REPORT.md` (findings and numbers) and `README.md` (commands and URL parameters).
+
+## What it is
+
+A daily lane racer for Reddit's Game of the Day Hackathon (Devvit Web). The deadline is **Tue 8 Dec 2026, 6 pm PT**; judging runs 9–16 Dec. It's a possible **second entry** next to the main one, Culori (`~/Personal Projects/culori_devvit`), which must not be changed.
+
+**Hook:** "Every day, race real redditors. They drove earlier; their cars still race." The cars in your field are **solid recorded runs**: they hold you up, and you can draft them. Ghost racers in the hackathon field (Ghost Run, Updraft, Skyline Gauntlet, Maist) all use harmless pass-through ghosts. Solid, draftable recorded cars are the difference.
+
+**Two tests every idea must pass:**
+1. It's fun with no one else around.
+2. A stranger's action changes my next move.
+
+Today it is a **local prototype only**: a Vite page, with no Devvit server, Redis or upload. The user played it on a phone, liked it ("I can see it having a good chance"), and has more feedback coming.
+
+## Where things are
+
+- **Repo:** `~/Personal Projects/slipstream_devvit`, its own local git repo on `main`.
+- **Dev server:** `npm run dev` on port 5320. Vite runs with `host: true`, so the phone can reach it at `http://192.168.1.227:5320/`. It may still be running from the last session.
+
+## Hard rules (from the user)
+
+- **Don't change `culori_devvit`** (or `fogbound_devvit` / `rink_devvit`).
+- **Don't push**, create a GitHub repo, upload or publish the app, or post to Reddit. Commit locally as you go.
+- **Stack:** React 19, Vite, TypeScript, plain CSS with tokens (no Tailwind), Vitest. The tooling was copied from `rink_devvit`.
+- **Code style:** type aliases, named exports, never cast (no `as`, not even `as const`).
+- **Run `npm run type-check`, `npm run lint` and `npm test` before every commit.** Run Prettier on changed files.
+- **The race simulation lives in `src/shared`:** pure and deterministic. Fixed 60 Hz step, integer state only, seeded RNG (lint bans `Math.random` there). A server must be able to replay a run to the same millisecond.
+- **Never use a trademarked game's name, cars, tracks or look.**
+- **Keep runs short and readable;** this lesson comes from the Rink prototype (`~/Personal Projects/rink_devvit/REPORT.md`). The target is about 6–10 inputs per race. The current count is about 17–22, which is a known issue.
+- **The crowd layer must matter with only 3 players.**
+- **Screenshots:** `tools/shoot.mjs` with playwright@1.57.0 installed in a scratch folder, not the repo (`PW=<folder>`). The cached Chromium is `~/Library/Caches/ms-playwright/chromium_headless_shell-1255`.
+
+## The game as it stands
+
+### Circuit (`src/shared/track.ts`)
+
+- **Daily from a seed:** `?seed=` or today's date. 3 laps, about 62 s for a good run, laps of about 480–540 m.
+- **4 lanes**, 4 m each.
+- **Each lap:** a start straight, then three features in a seeded order:
+  - a hairpin;
+  - an **S-bend**: two 60° "esse" bends in opposite directions, 10 m apart;
+  - a medium or gentle bend.
+
+  There is a short run to the line and **2 hazards** per lap: an oil slick or cones in one lane. They slow you, never crash you.
+- **Corners:** each lane has its own length and safe speed (2.45 × r^0.625, built from square roots only).
+  - The inside lane is shorter but slower.
+  - Entering above 103% of your lane's safe speed **slides** you one lane wide, costing speed plus 0.67 s without acceleration. Off the outside lane it's the snow, which costs more.
+  - `corner.hold` is the speed to brake to. For the first half of an S it is the slower of the two halves in that lane, so one brake covers the whole S.
+
+### Car (`src/shared/sim.ts`, `physics.ts`)
+
+- **Speed:** auto-acceleration to 32 m/s.
+- **Brake:** **hold** anywhere or Space, at 20 m/s².
+- **Lane change:** **swipe** or the arrow keys; a change takes 0.3 s (18 ticks).
+- **Throttle hold:** within 70 m of a corner, once you're at or below your lane's hold speed, the car won't accelerate past it. You brake once, let go, and the car carries that speed into the corner. This was added after play-testing.
+
+### The solid field
+
+- **5 recorded runs** share the race.
+  - **3 are closest to your pace**, skipping near-duplicates within 0.25 s.
+  - **2 are strangers drawn at random from today's board**, seeded per attempt (`chooseField(pool, house, pace, exclude, mixSeed)`).
+  - **House drivers** fill the field when the pool is small. They are labelled bots ("Pace car", "Rookie" …), 7 in all.
+- **Recorded cars** follow their recording exactly and never react. They pass through each other; overlapping ones are drawn see-through.
+- **Blocking:**
+  - A recorded car in front, in a lane you occupy, **holds you at its speed**.
+  - You **can't change into a lane where a car is alongside**: the change is refused with a toast and honk.
+  - A faster recorded car that catches you from behind passes through you.
+- **Drafting:**
+  - Within 2 car lengths behind a car on a straight: +1.8 m/s top speed, and a slingshot meter charges in about 1 s.
+  - **Changing lane fires the slingshot** (up to +5 m/s for 1.5 s).
+- **The grid:**
+  - You start at the back. Recorded cars start ahead in their own start lane, slowest at the front.
+  - A car starting d metres ahead is held back d / top-speed seconds, so its finishing time is its real time.
+  - The start-jam problem from 3 lanes / 7 cars is mostly gone now.
+- **A run stores:** inputs, cosmetic fx, lane and distance sampled at 10 Hz, the finish time, and its field's run ids. `replayInputs()` reproduces it exactly; tests cover this.
+
+### The day (`src/shared/pool.ts`)
+
+- **The pool:** `simulateDay` builds 40 bot runs with fake usernames, raced in arrival order (each later run had earlier runs in its field). Bots come in 4 skill tiers (`driver.ts`).
+- **Expert line:** found by coordinate descent over each corner's lane.
+- **"Your car's day" (simulated):** after your run, every pool bot re-races with your run in its field. Results show "Your car raced N times: won X, podium Y, towed others for Z s". On a real server this would be counted from real replays instead.
+- **Race of Champions:** the top 5 runs of the day replayed together.
+
+### Client (`src/client`)
+
+- **Rendering:** React plus one canvas (`render.ts`). The road canvas is larger than the screen and **tilted back 30° with CSS perspective**, for a 3D-ish chase view.
+  - Cars, trees, lamps and cabins get height by being drawn along the screen's "up" direction.
+  - Name tags go on a second, flat canvas, positioned with the same projection maths (`Stage.tsx` `project`).
+  - The draw range is 70 m behind and 240 m ahead.
+  - Two schemes: **winter dusk** (dark) and a snowy afternoon (light), as CSS tokens `--c-*` in `styles/tokens.css`.
+- **Readability:**
+  - Each lane's number is painted on the road before each corner.
+  - A corner callout at the top shows the 4 lane numbers with your lane boxed.
+  - A **red BRAKE band across your lane** marks where to start braking at your current speed, and your lane is tinted red up to the corner.
+  - The speed box says "brake to 71" (amber, then red) or "hold 71".
+  - Wind lines show behind every car on straights, and a cyan tunnel lights up while you draft.
+  - The slingshot meter shows "Swipe to slingshot".
+  - The car holding you gets a red name tag, and brake lights show.
+  - Toasts announce events.
+- **Labels:** cars carry their **day rank by time** ("#16 u/icicle_ivo"); house drivers show BOT. Ghosts are the **top 3** day runs, see-through with dashed outlines and no shadow, and can be toggled.
+- **Results:** they lead with **your rank by time today** ("#7 of 41 today"), the gap to #1, and "Race: Nth of 6". Below that: a 3-line race story ("Drafted u/x and slingshotted past on the start straight on lap 1"), a board (top 3 plus the runs around you), your car's day, and buttons for Race again and Race of Champions.
+- **Sound:** synthesised WebAudio for the engine, draft wind, swipe, brake, holds, refusals, slingshot, skids, cones, oil, passes, laps, the countdown and the finish.
+- **URL parameters:** `seed`, `pool=0|3|40`, `ghosts=on|off`, `theme=dark|light`, `view=results|champions`, `moment=draft|block|slide`, `at=<tick>`, `drive=bot`, `debug=1`. See the README.
+
+### Tests and tools
+
+- **Tests:** 24 Vitest tests in `src/shared/sim.test.ts`: determinism, lane timing, corner safe speed and slides, blocking and refusal, drafting and slingshot, recording playback and replay, field choice (by pace, house fill, random mix), and the S-bend shape.
+- **`npm run tune`:** the bot tuning report, written to `docs/tuning/tune.txt` in about 15 s.
+- **`tools/play.mjs`:** a real-time scripted player with a 180 ms reaction time. Its `sighted` mode reads car positions through `?debug=1`. Use it as a smoke test, not a judge of fun.
+- **Screenshots:** `docs/screens/`, numbered 01–11 at 390×844 and 20–27 at 390×512.
+
+## Latest numbers (5 cars, 4 lanes, S-bends)
+
+| Measure | Value |
+|---|---|
+| Expert race time | about 62.3 s |
+| Drafting changes the finishing position | 66% of races |
+| Blocking: mean cost / costs over 0.3 s | 0.88 s / 67% of races |
+| Net effect of the field | about 0 s |
+| Expert line over naive line, solo / in a field | 2.5 s / 2.7 s |
+| Best line changed by the field | 7 of 7 circuits with pool 3 or 40; 5 of 7 with only 3 strangers' runs; 1 of 7 with house drivers only |
+| Inputs per race | 17–22 (scripted human-like player) |
+
+## Known issues and open questions
+
+- **Inputs** are well above the 6–10 target. Options: 2 laps, fewer forced brakes, or a gentler S.
+- **An empty day** (house drivers only) barely changes your line now. Empty-day play is close to a solo time trial.
+- **One-way collisions:** a faster recorded car passes through you from behind, which may look like a bug.
+- **Feel on a phone** has been checked by the user only once. Swipe threshold 22 px, hold-to-brake delay 80 ms.
+- **The Race of Champions** has no share text or post yet.
+- **Recommendation in REPORT.md:** a conditional go as a lean build (about 5–7 days) next to Culori, gated on the phone test. The user now likes it, so the next step is their new feedback, then a Devvit build plan:
+  - Devvit scaffold from Culori, daily post;
+  - server replay of submitted runs;
+  - a Redis run pool with field matching;
+  - a real "your car's day" counted from replays;
+  - a Race of Champions result post at day rollover.
+
+## Git
+
+Commits so far, newest first:
+
+- `33f15c4` Report and README: update after the phone feedback
+- S-bend hold speed, start-card fixes, screenshots and tune refresh
+- Phone feedback: 4 lanes, S-bends, field of 5, day ranks, results by time, tilted view, brake line
+- Dev server on the network
+- Earlier: engine, tuning, client, play tool, report
