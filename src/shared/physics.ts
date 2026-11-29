@@ -41,6 +41,8 @@ export const SLING_TICKS = 90; // 1.5 s
 export const SLING_ACCEL = 120;
 
 // Corners.
+/** Within this distance of a corner the auto-throttle never pushes past your lane's safe speed. */
+export const COAST_ZONE = 70_000 * 60;
 export const SLIDE_TOLERANCE = 103; // % of the safe speed before you slide
 export const SLIDE_KEEP = 55; // % of the new lane's safe speed kept after a slide
 export const SLIDE_SLIP_TICKS = 40; // no acceleration while the tyres find grip again

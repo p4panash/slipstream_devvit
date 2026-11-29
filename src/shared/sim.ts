@@ -4,6 +4,7 @@ import {
   BUMP_KEEP,
   CAR_LEN,
   COAST_DRAG,
+  COAST_ZONE,
   CONE_KEEP,
   DRAFT_ACCEL,
   DRAFT_RANGE,
@@ -33,7 +34,7 @@ import {
 import type { Fx, FxKind, Input, InputKey, Placed, Pos, Recording } from './recording';
 import { occupies, placedPos, timeMs } from './recording';
 import type { Corner, Track } from './track';
-import { insideLane, segmentAt, segmentIndexAt } from './track';
+import { insideLane, nextCorner, segmentAt, segmentIndexAt } from './track';
 
 export type Car = {
   s: number;
@@ -258,7 +259,15 @@ export const step = (r: Race, keys: readonly InputKey[] = []): void => {
   const corner = seg.kind === 'corner' ? seg : null;
   const drafting = me.draftOf >= 0;
   const boosting = me.boostT > 0;
-  const top = VMAX + (drafting ? DRAFT_V : 0) + (boosting ? me.boostV : 0);
+  let top = VMAX + (drafting ? DRAFT_V : 0) + (boosting ? me.boostV : 0);
+  if (!corner) {
+    // Approaching a corner, the throttle holds your lane's safe speed once you have braked to it.
+    const nc = nextCorner(track, me.s);
+    if (nc.at - me.s <= COAST_ZONE) {
+      const safe = nc.corner.safe[me.lc >= 0 ? me.to : me.lane] ?? VMAX;
+      if (me.v <= safe) top = Math.min(top, safe);
+    }
+  }
 
   // Speed.
   const v0 = me.v;

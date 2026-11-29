@@ -111,7 +111,10 @@ export const App = () => {
   // The live race object for the current attempt.
   const race = useMemo(() => {
     void raceKey;
-    return createRace(track, placed, undefined, startLane);
+    const r = createRace(track, placed, undefined, startLane);
+    // Dev hook for tools/play.mjs (a scripted player that reads car positions like eyes would).
+    if (params.get('debug') === '1') Object.assign(window, { __slip: r });
+    return r;
   }, [track, placed, startLane, raceKey]);
 
   // Quick looks from the URL.

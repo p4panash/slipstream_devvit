@@ -13,7 +13,7 @@ import {
   SLING_MIN,
   VMAX,
 } from './physics';
-import { FIELD_SIZE, cachedExpertPlan, chooseField, houseDrivers, placeField, simulateDay } from './pool';
+import { FIELD_SIZE, FIELD_SPACING_MS, cachedExpertPlan, chooseField, houseDrivers, placeField, simulateDay } from './pool';
 import type { Placed, Recording } from './recording';
 import { playedFinishTick } from './recording';
 import type { Race } from './sim';
@@ -291,14 +291,19 @@ describe('choosing the field', () => {
     expect(Math.max(...chosenHouse)).toBeLessThanOrEqual(Math.min(...leftOut));
   });
 
-  test('a pool of 40 gives the 7 runs closest to your pace and no house drivers', () => {
+  test('a pool of 40 gives the 7 runs closest to your pace, spaced apart, and no house drivers', () => {
     const pace = 63_500;
     const f = chooseField(day.pool, day.house, pace);
     expect(f).toHaveLength(FIELD_SIZE);
     expect(f.every((r) => !r.house)).toBe(true);
+    // Every run left out is either further from the pace than the furthest chosen, or a near-duplicate.
     const worst = Math.max(...f.map((r) => Math.abs(r.timeMs - pace)));
-    const rest = day.pool.filter((r) => !f.includes(r)).map((r) => Math.abs(r.timeMs - pace));
-    expect(worst).toBeLessThanOrEqual(Math.min(...rest));
+    for (const r of day.pool.filter((x) => !f.includes(x))) {
+      const dupe = f.some((c) => Math.abs(c.timeMs - r.timeMs) < FIELD_SPACING_MS);
+      expect(dupe || Math.abs(r.timeMs - pace) >= worst).toBe(true);
+    }
+    const times = f.map((r) => r.timeMs).sort((a, b) => a - b);
+    for (let i = 1; i < times.length; i++) expect((times[i] ?? 0) - (times[i - 1] ?? 0)).toBeGreaterThanOrEqual(FIELD_SPACING_MS);
   });
 
   test('the grid puts the slowest at the front and holds each car back by its head start', () => {

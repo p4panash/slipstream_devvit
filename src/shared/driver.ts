@@ -122,8 +122,8 @@ export const makeDriver = (track: Track, skill: Skill, seed: string): Driver => 
           wantBrake = true;
           brakedFor = nc.index;
         }
-      } else if (arrive * 10_000 > safeHere * safeHere * SLIDE_TOLERANCE * SLIDE_TOLERANCE && dist < 25 * S_PER_M) {
-        // About to arrive too hot after all: one more dab.
+      } else if (me.v * 100 > safeHere * SLIDE_TOLERANCE && dist < 25 * S_PER_M) {
+        // About to arrive too hot after all (the throttle holds the safe speed, so only if above it): one more dab.
         wantBrake = true;
       }
     } else wantBrake = false;

@@ -345,9 +345,12 @@ export const Stage = ({ scene, mode, ghosts, ghostsOn, onPreStart, theme }: Prop
           const safe = nc.corner.safe[lane] ?? VMAX;
           const inCorner = r.me.s >= nc.at;
           const hot = !inCorner && r.me.v * 100 > safe * SLIDE_TOLERANCE;
-          const needM = Math.max(0, (r.me.v * r.me.v - safe * safe) / (2 * 330 * 60 * 1000)) + (r.me.v / 1000) * 0.25;
-          const urgent = hot && distM < needM + 8;
-          co.dataset.state = inCorner ? 'in' : urgent ? 'brake' : hot ? 'warn' : 'ok';
+          // Braking distance at 20 m/s², plus 0.6 s to react (BRAKE) or 1.6 s (amber warning).
+          const needM = Math.max(0, (r.me.v * r.me.v - safe * safe) / (2 * 330 * 60 * 1000));
+          const vM = r.me.v / 1000;
+          const urgent = hot && distM < needM + vM * 0.6;
+          const warn = hot && distM < needM + vM * 1.6;
+          co.dataset.state = inCorner ? 'in' : urgent ? 'brake' : warn ? 'warn' : 'ok';
           const lanes = nc.corner.safe.map((v, i) => `<b data-me="${i === lane ? 1 : 0}" data-low="${v === Math.min(...nc.corner.safe) ? 1 : 0}">${v >= 32_000 ? 'flat' : kmh(v)}</b>`).join('');
           co.innerHTML = `<span class="co-name">${nc.corner.name}</span><span class="co-dist">${inCorner ? 'now' : `${distM} m`}</span><span class="co-lanes">${lanes}</span>${urgent ? '<span class="co-brake">BRAKE</span>' : ''}`;
         }

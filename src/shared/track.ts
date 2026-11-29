@@ -45,22 +45,21 @@ export type Track = {
 
 type CornerSpec = { radiusM: number; degrees: number };
 export const CORNER_SPECS: Record<CornerKind, CornerSpec> = {
-  gentle: { radiusM: 62, degrees: 50 },
+  gentle: { radiusM: 70, degrees: 45 },
   medium: { radiusM: 38, degrees: 90 },
   hairpin: { radiusM: 15, degrees: 180 },
 };
 /**
- * Safe speed = GRIP × r^(11/16) (m/s, r in m), built from square roots only
- * (r^½ · r^⅛ · r^1⁄16), which IEEE 754 rounds exactly, so it is the same on every machine.
+ * Safe speed = GRIP × r^(5/8) (m/s, r in m), built from square roots only (r^½ · r^⅛),
+ * which IEEE 754 rounds exactly, so it is the same on every machine.
  * An exponent under 1 means the inside lane is quicker through the corner but slower out of it.
  */
-export const GRIP = 2.07;
+export const GRIP = 2.45;
 
 export const safeSpeed = (rM: number): number => {
   const r2 = Math.sqrt(rM);
   const r8 = Math.sqrt(Math.sqrt(r2));
-  const r16 = Math.sqrt(r8);
-  const v = GRIP * r2 * r8 * r16 * 1000;
+  const v = GRIP * r2 * r8 * 1000;
   return Math.min(VMAX + 4_000, Math.floor(v));
 };
 

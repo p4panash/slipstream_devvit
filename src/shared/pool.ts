@@ -97,11 +97,27 @@ export const placeField = (recs: Recording[]): Placed[] => {
 /** Pure time reference: no grid shift (used by the top-10 ghosts). */
 export const asGhost = (rec: Recording): Placed => ({ rec, offset: 0, delay: 0 });
 
-/** The 7 runs closest to `paceMs`, from the pool first, then house drivers. */
+/** Runs closer together than this in time drive as one blob, so the field skips near-duplicates. */
+export const FIELD_SPACING_MS = 250;
+
+/**
+ * The 7 runs closest to `paceMs`, from the pool first, then house drivers.
+ * Runs within FIELD_SPACING_MS of one already chosen are passed over while others are left.
+ */
 export const chooseField = (pool: Recording[], house: Recording[], paceMs: number, exclude: string[] = []): Recording[] => {
   const byPace = (a: Recording, b: Recording): number =>
     Math.abs(a.timeMs - paceMs) - Math.abs(b.timeMs - paceMs) || a.id.localeCompare(b.id);
-  const fromPool = pool.filter((r) => !exclude.includes(r.id)).sort(byPace).slice(0, FIELD_SIZE);
+  const cands = pool.filter((r) => !exclude.includes(r.id)).sort(byPace);
+  const fromPool: Recording[] = [];
+  for (const r of cands) {
+    if (fromPool.length >= FIELD_SIZE) break;
+    if (fromPool.some((f) => Math.abs(f.timeMs - r.timeMs) < FIELD_SPACING_MS)) continue;
+    fromPool.push(r);
+  }
+  for (const r of cands) {
+    if (fromPool.length >= FIELD_SIZE) break;
+    if (!fromPool.includes(r)) fromPool.push(r);
+  }
   const fill = house.filter((r) => !exclude.includes(r.id)).sort(byPace).slice(0, FIELD_SIZE - fromPool.length);
   return [...fromPool, ...fill];
 };
