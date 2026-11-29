@@ -6,11 +6,12 @@ import {
   makeDriver,
   tierSkill,
 } from './driver';
-import { LANES, ROW_GAP, VMAX } from './physics';
+import { LANES, MERGE_TICKS, ROW_GAP, VMAX } from './physics';
 import type { Placed, Recording } from './recording';
+import { playback } from './recording';
 import { makeRng } from './rng';
 import type { Driver, Race, RaceOpts } from './sim';
-import { DEFAULT_OPTS, runRace, toRecording } from './sim';
+import { DEFAULT_OPTS, rivalTimeMs, runRace, toRecording } from './sim';
 import type { Track } from './track';
 import { corners, insideLane } from './track';
 
@@ -138,36 +139,81 @@ export const linePlan = (track: Track, line: HouseSpec['line']): number[] => {
 /** Start lane: the lane planned for the first corner. */
 const startLaneOf = (skill: Skill): number => skill.plan[0] ?? 1;
 
+/** The lane a run heads for once off the grid (where it is when a ghost has finished merging). */
+const headsFor = (rec: Recording): number =>
+  Math.max(
+    0,
+    Math.min(LANES - 1, Math.floor((playback(rec, MERGE_TICKS).x + 50) / 100))
+  );
+
 /**
- * The grid. You start on the line in `startLane`. Nobody ever starts in your lane: the 2 fastest
- * runs sit alongside you in other lanes (the lanes furthest from yours first), and the rest fill rows
- * of 3 ahead of you in the other lanes, ROW_GAP apart, slowest at the front. Each car eases from its
- * slot into its own recorded line over MERGE_TICKS. A car `offset` ahead is held back offset / VMAX
- * ticks, so its finishing time is still its real time. Without a start lane (the Race of Champions)
- * every car starts on the line in its own lane.
+ * The grid. You start in `startLane`, and nobody starts in your lane: the 2 fastest runs sit
+ * alongside you (in the lanes furthest from yours), and the rest fill rows of 3 ahead of you in
+ * the other lanes, ROW_GAP apart, slowest at the front. Within a row, the lanes go to the cars in
+ * the order of the lanes they head for, so nobody has to cross another car's path. A car `offset`
+ * ahead is held back offset / VMAX ticks, so its finishing time is still its real time. In the
+ * race, each car is solid (see `Rival` in sim.ts): it moves toward its own line only when the lane
+ * is clear. Without a start lane (the Race of Champions) the fastest are on the front row, 4 abreast.
  */
 export const placeField = (recs: Recording[], startLane = -1): Placed[] => {
   const fastest = [...recs].sort(
     (a, b) => a.timeMs - b.timeMs || a.id.localeCompare(b.id)
   );
-  if (startLane < 0) return fastest.map((rec) => asGhost(rec));
-  const others = Array.from({ length: LANES }, (_, l) => l)
-    .filter((l) => l !== startLane)
-    .sort((a, b) => Math.abs(b - startLane) - Math.abs(a - startLane) || a - b);
-  const slots: { row: number; lane: number }[] = [];
-  for (const lane of others.slice(0, 2)) slots.push({ row: 0, lane });
-  for (let row = 1; slots.length < fastest.length; row++)
-    for (const lane of others) slots.push({ row, lane });
-  return fastest.map((rec, i) => {
-    const slot = slots[i] ?? { row: 1, lane: others[0] ?? 0 };
-    const offset = slot.row * ROW_GAP;
-    return {
-      rec,
-      offset,
-      delay: Math.floor(offset / VMAX),
-      fromX: slot.lane * 100,
-    };
-  });
+  const lanes = Array.from({ length: LANES }, (_, l) => l);
+  // Rows of (car, lane-choices), front row last for you, first for the champions.
+  const rows: { recs: Recording[]; lanes: number[]; offset: number }[] = [];
+  if (startLane < 0) {
+    const nRows = Math.ceil(fastest.length / LANES);
+    for (let k = 0; k < nRows; k++)
+      rows.push({
+        recs: fastest.slice(k * LANES, (k + 1) * LANES),
+        lanes,
+        offset: (nRows - 1 - k) * ROW_GAP,
+      });
+  } else {
+    const others = lanes
+      .filter((l) => l !== startLane)
+      .sort(
+        (a, b) => Math.abs(b - startLane) - Math.abs(a - startLane) || a - b
+      );
+    rows.push({
+      recs: fastest.slice(0, 2),
+      lanes: others.slice(0, 2),
+      offset: 0,
+    });
+    for (let k = 2, row = 1; k < fastest.length; k += others.length, row++)
+      rows.push({
+        recs: fastest.slice(k, k + others.length),
+        lanes: others,
+        offset: row * ROW_GAP,
+      });
+  }
+  const out: Placed[] = [];
+  for (const row of rows) {
+    // The lanes this row uses: for a short row, the ones closest to where its cars head.
+    const heads = row.recs.map(headsFor);
+    const mean = Math.floor(
+      heads.reduce((a, b) => a + b, 0) / Math.max(1, heads.length)
+    );
+    const use = [...row.lanes]
+      .sort((a, b) => Math.abs(a - mean) - Math.abs(b - mean) || a - b)
+      .slice(0, row.recs.length)
+      .sort((a, b) => a - b);
+    const byHead = row.recs
+      .map((rec, k) => ({ rec, head: heads[k] ?? 0 }))
+      .sort((a, b) => a.head - b.head || a.rec.timeMs - b.rec.timeMs);
+    byHead.forEach(({ rec }, k) => {
+      const lane = use[k] ?? use[0] ?? 0;
+      out.push({
+        rec,
+        offset: row.offset,
+        delay: Math.floor(row.offset / VMAX),
+        fromX: lane * 100,
+      });
+    });
+  }
+  // Keep the order fastest first (callers index the field by it).
+  return fastest.map((rec) => out.find((p) => p.rec === rec) ?? asGhost(rec));
 };
 
 /** A top-3 ghost: it starts on your spot (`startLane`) and eases into its own line. */
@@ -393,11 +439,14 @@ export const yourCarsDay = (
       if (id.startsWith(`${mine.id}#`)) out.trapped.push(bot.name);
     }
     out.raced++;
+    // Times in this race: your car may have been held up (or held others up) on the way.
+    const at = r.field.findIndex((p) => p.rec.id === mine.id);
+    const myTime = rivalTimeMs(r, at);
     const times = [
       r.me.timeMs,
-      ...field.filter((f) => f.id !== mine.id).map((f) => f.timeMs),
-    ].sort((a, b) => a - b);
-    const place = times.filter((t) => t < mine.timeMs).length;
+      ...r.field.map((_, i) => rivalTimeMs(r, i)).filter((_, i) => i !== at),
+    ];
+    const place = times.filter((t) => t < myTime).length;
     if (place === 0) out.won++;
     if (place < 3) out.podiums++;
     if (r.me.timeMs > mine.timeMs && r.me.timeMs < bestBeatTime) {

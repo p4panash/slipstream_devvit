@@ -1,4 +1,4 @@
-# Slipstream: handoff (state at 29 Nov 2026, late evening)
+# Slipstream: handoff (state at 30 Nov 2026)
 
 Read this first, then `REPORT.md` (findings and numbers) and `README.md` (commands and URL parameters).
 
@@ -61,6 +61,15 @@ The user saw a road crossing the start and snow on the road in the 3D view. Caus
 - **Engine:** `makeTrack` now builds the paperclip above. New tests: 60 days all build, close (to 5 cm by integration) and have one hairpin, one carousel, the S-bend and a crate row.
 - **3D view:** `buildGeo` wraps before the line to the end of the lap; `gl.ts` builds a lap back and draws exactly one lap at a time (340 m ahead, the rest behind), with gantries, markings, hazards and crates copied from lap −1 to lap 3. Hills are a height field over the map (slopes ≤ 3%), and the snow banks fall 1.6 m in the first 8 m, so a nearby stretch can't poke through.
 - **Tune after:** expert race about 67.7 s (was 62.3); drafting changes the finishing position in 53% of races; blocking mean 0.78 s, over 0.3 s in 57%; best line changes on 2 of 7 circuits with 3 strangers' runs (fewer line choices on a paperclip), 4 of 7 at pool 40.
+
+## Solid rivals (30 Nov)
+
+The user's screen recording showed three things: rivals **swapping places just before the start line**, u/lumen_ray **driving through** the player's car from behind, and the player **boxed into cones** ("is alongside" refusals).
+
+- **Cause:** rivals were pure replays (`placedPos`). Every recording starts from the back of its own grid, and most start in the lane of the first corner (in most fields 4–5 of 5 head for the same lane). The grid put them in different slots, then eased each one into its recorded lane over 1.5 s without looking at anyone, so they converged through each other and through you at the line. A faster recording also drove through you from behind. And `alongside()` counted a car up to 5 m behind your nose, so cars you could barely see refused your dodge.
+- **Fix, in the engine (`sim.ts`, pure, integer-only, deterministic):** each rival is a `Rival` (lane, lane change, `lag` behind its recording). `moveField` moves the field front to back with you in the order: every car is held behind the car ahead in its lane. A rival moves toward its recorded lane only with a real 18-tick lane change into clear space (`RIVAL_GAP` = 6 m, plus 1.5 s of closing speed for a faster car behind: no cutting in), never before the start line; held 20 ticks behind a slower car, it pulls out to pass (not into a hazard); lag is made back at 1.2 m/s. `alongside()` now only counts cars beside you or just ahead. **Giving room:** with a hazard within 80 m in your lane and both sides blocked by cars beside you, the cars on the side needing least room drive 6 m/s slower than you until you can move over, and no rival moves in beside you then. Rival traps land under the car. Race places use `rivalTimeMs` (its time in this race). The Race of Champions runs as a race too (`createReplay`), 4 abreast. `placeField` sorts each row's lanes by where its cars head. Ghosts are unchanged (still pure replays from your spot).
+- **Tests (8 new, 40 in all):** 24 full bot races (6 days × 4 grids × 4 skills), every tick: no two cars ever overlap, nobody changes lane before the line, everyone finishes, no refusal from a car behind, no hazard hit while boxed in on both sides; grid row order; a held rival's race time; replay stays exact.
+- **Tune after:** blocking mean 0.43 s (was 0.78), costs over 0.3 s in 50% (was 57%); drafting changes the finishing position in 54% (was 53%); net effect of the field −0.55 s (was −0.82); best line changes on 3 of 7 circuits with only 3 strangers' runs (was 2), 7 of 7 at pool 40. Bots in a field hit hazards about as often as alone.
 
 ## Where things are
 

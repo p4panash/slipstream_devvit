@@ -1,4 +1,5 @@
 import { describe, expect, test } from 'vitest';
+import type { SkillTier } from './driver';
 import { constPlan, makeDriver, tierSkill } from './driver';
 import {
   BRAKE,
@@ -30,9 +31,26 @@ import {
   simulateDay,
 } from './pool';
 import type { Placed, Recording } from './recording';
-import { playback, placedPos, playedFinishTick, trapId } from './recording';
+import {
+  occupies,
+  playback,
+  placedPos,
+  playedFinishTick,
+  trapId,
+} from './recording';
 import type { Race } from './sim';
-import { createRace, replayInputs, runRace, step, toRecording } from './sim';
+import {
+  MAX_TICKS,
+  alongside,
+  createRace,
+  lateral,
+  replayInputs,
+  rivalTimeMs,
+  runRace,
+  step,
+  syncField,
+  toRecording,
+} from './sim';
 import type { Straight, Track } from './track';
 import { insideLane, makeCorner, makeTrack } from './track';
 
@@ -266,10 +284,22 @@ describe('the solid field', () => {
     expect(r.me.meter).toBe(0);
   });
 
-  test('a recorded car that catches you from behind passes through (collisions are one-way)', () => {
+  test('a faster car that catches you from behind pulls out and passes: never through you', () => {
     const fast = steadyRun('fast', 1, 31_000, -30 * S_PER_M, 1200);
     const r = createRace(testTrack(), [at(fast)]);
-    runTicks(r, 200);
+    let wasBehind = false;
+    for (let i = 0; i < 400; i++) {
+      step(r);
+      const p = r.pos[0];
+      if (!p) continue;
+      if (p.s < r.me.s) wasBehind = true;
+      const lane = [0, 1, 2, 3].find(
+        (l) => occupies(p.x, l) && occupies(lateral(r.me), l)
+      );
+      if (lane !== undefined)
+        expect(Math.abs(p.s - r.me.s)).toBeGreaterThanOrEqual(CAR_LEN);
+    }
+    expect(wasBehind).toBe(true);
     expect(r.pos[0]?.s ?? 0).toBeGreaterThan(r.me.s);
     expect(r.blockedTicks).toBe(0);
   });
@@ -290,7 +320,7 @@ describe('drafting and the slingshot', () => {
     );
     const r = createRace(testTrack(), [at(lead)], { drafting, blocking: true });
     r.tick = DRAFT_FROM_TICK;
-    r.pos = r.field.map((f) => placedPos(f, r.tick));
+    syncField(r);
     r.me.s = 50 * S_PER_M - CAR_LEN - 6 * S_PER_M;
     r.me.v = 30_000;
     return r;
@@ -444,12 +474,11 @@ describe('choosing the field', () => {
         );
       }
     }
-    // The Race of Champions starts everyone on the line in their own lane.
-    for (const p of placeField(day.pool.slice(0, 5)))
-      expect(placedPos(p, 0)).toMatchObject({
-        s: p.rec.s[0],
-        x: p.rec.x[0],
-      });
+    // The Race of Champions: the 4 fastest on the front row, one per lane; the 5th a row behind.
+    const champs = placeField(day.pool.slice(0, 5));
+    expect(champs.slice(0, 4).every((p) => p.offset === ROW_GAP)).toBe(true);
+    expect(new Set(champs.slice(0, 4).map((p) => p.fromX)).size).toBe(4);
+    expect(champs[4]?.offset).toBe(0);
   });
 
   test('the grid is behind the start line, and crossing it is not a lap', () => {
@@ -654,5 +683,218 @@ describe('traps', () => {
     expect(new Set(hits).size).toBe(hits.length);
     expect(day.spent).toEqual(hits);
     expect(day.pool.some((r) => r.traps.length > 0)).toBe(true);
+  });
+});
+
+describe('rivals are solid traffic', () => {
+  /** Two cars overlap when they sit in a common lane and less than a car length apart. */
+  const overlapping = (
+    a: { s: number; x: number },
+    b: { s: number; x: number }
+  ): boolean =>
+    Math.abs(a.s - b.s) < CAR_LEN &&
+    Array.from({ length: LANES }, (_, l) => l).some(
+      (l) => occupies(a.x, l) && occupies(b.x, l)
+    );
+
+  type Check = {
+    overlaps: string[];
+    earlyMoves: number;
+    unfinished: number;
+    refusedFromBehind: number;
+    hazards: number;
+    boxedHits: number;
+    races: number;
+  };
+
+  /** Full bot races on several days, grids and skills; every tick checked. */
+  const drive = (): Check => {
+    const out: Check = {
+      overlaps: [],
+      earlyMoves: 0,
+      unfinished: 0,
+      refusedFromBehind: 0,
+      hazards: 0,
+      boxedHits: 0,
+      races: 0,
+    };
+    const tiers: SkillTier[] = ['rookie', 'club', 'quick', 'expert'];
+    for (const seed of [
+      'dec-01',
+      'dec-02',
+      'dec-04',
+      'dec-06',
+      'nov-13',
+      'nov-14',
+    ]) {
+      const track = makeTrack(seed);
+      const day = simulateDay(track, 16);
+      const plan = cachedExpertPlan(track);
+      for (let lane = 0; lane < LANES; lane++) {
+        const tier = tiers[lane] ?? 'club';
+        const recs = chooseField(
+          day.pool,
+          day.house,
+          63_000,
+          [],
+          `${seed}-${lane}`
+        );
+        const r = createRace(track, placeField(recs, lane), undefined, lane);
+        const driver = makeDriver(
+          track,
+          tierSkill(tier, plan),
+          `${seed}-${lane}`
+        );
+        const lanes = r.rv.map((v) => v.lane);
+        let logged = 0;
+        // Was each side blocked (a car beside you, or the edge), tick by tick?
+        const boxed: boolean[] = [];
+        while (
+          r.tick < MAX_TICKS &&
+          (r.me.finishTick < 0 || r.rv.some((v) => v.s < track.raceLen))
+        ) {
+          const L = r.me.lane;
+          boxed.push(
+            (L === 0 || alongside(r, L - 1) >= 0) &&
+              (L === LANES - 1 || alongside(r, L + 1) >= 0)
+          );
+          const beforeS = r.rv.map((v) => v.s);
+          const meBefore = r.me.s;
+          step(r, r.me.finishTick < 0 ? driver(r) : []);
+          for (const e of r.log.slice(logged)) {
+            if (
+              e.k === 'refused' &&
+              (beforeS[e.car] ?? 0) - meBefore <= -CAR_LEN
+            )
+              out.refusedFromBehind++;
+            if (e.k === 'cone' || e.k === 'oil') {
+              out.hazards++;
+              if (boxed.slice(-45).every(Boolean)) out.boxedHits++;
+            }
+          }
+          logged = r.log.length;
+          const cars = r.pos
+            .map((p, i) => ({ s: p.s, x: p.x, who: `rival ${i}`, on: !p.done }))
+            .concat({
+              s: r.me.s,
+              x: lateral(r.me),
+              who: 'you',
+              on: r.me.finishTick < 0,
+            })
+            .filter((c) => c.on);
+          for (let a = 0; a < cars.length; a++)
+            for (let b = a + 1; b < cars.length; b++) {
+              const ca = cars[a];
+              const cb = cars[b];
+              if (ca && cb && overlapping(ca, cb) && out.overlaps.length < 5)
+                out.overlaps.push(
+                  `${seed} lane ${lane} tick ${r.tick}: ${ca.who} / ${cb.who}`
+                );
+            }
+          r.rv.forEach((v, i) => {
+            if (v.s < 0 && (v.lc >= 0 || v.lane !== lanes[i])) out.earlyMoves++;
+          });
+        }
+        out.unfinished += r.rv.filter((v) => v.finishTick < 0).length;
+        if (r.me.finishTick < 0) out.unfinished++;
+        out.races++;
+      }
+    }
+    return out;
+  };
+  const result = drive();
+
+  test('no two cars ever overlap: not at the start, not from behind, not in a lane change', () => {
+    expect(result.overlaps).toEqual([]);
+  });
+
+  test('nobody changes lane before crossing the start line (no grid switcheroo)', () => {
+    expect(result.earlyMoves).toBe(0);
+  });
+
+  test('every car finishes', () => {
+    expect(result.unfinished).toBe(0);
+  });
+
+  test('a car behind you never refuses your lane change', () => {
+    expect(result.refusedFromBehind).toBe(0);
+    // Unit check: a car just behind you (nose behind your tail) lets you in; one beside you does not.
+    const behind = steadyRun(
+      'behind',
+      0,
+      25_000,
+      -11 * S_PER_M - CAR_LEN - 100,
+      1200
+    );
+    const r = createRace(testTrack(), [at(behind)], undefined, 1);
+    syncField(r);
+    expect(alongside(r, 0)).toBe(-1);
+    const beside = steadyRun(
+      'beside',
+      0,
+      25_000,
+      -11 * S_PER_M - CAR_LEN / 2,
+      1200
+    );
+    const r2 = createRace(testTrack(), [at(beside)], undefined, 1);
+    syncField(r2);
+    expect(alongside(r2, 0)).toBe(0);
+  });
+
+  test('nobody boxes you into a hazard: a car beside you lifts to let you over', () => {
+    // A hit with both sides blocked for the 0.75 s before it.
+    expect(result.boxedHits).toBe(0);
+  });
+
+  test('within a grid row, cars start in the order of the lanes they head for', () => {
+    const track = makeTrack('dec-04');
+    const day = simulateDay(track, 16);
+    for (let lane = 0; lane < LANES; lane++) {
+      const placed = placeField(day.pool.slice(0, 5), lane);
+      for (const a of placed)
+        for (const b of placed) {
+          if (a.offset !== b.offset || a.fromX >= b.fromX) continue;
+          const ha = Math.floor((playback(a.rec, MERGE_TICKS).x + 50) / 100);
+          const hb = Math.floor((playback(b.rec, MERGE_TICKS).x + 50) / 100);
+          expect(ha).toBeLessThanOrEqual(hb);
+        }
+    }
+  });
+
+  test('a rival held up loses time in this race, and the race place counts it', () => {
+    // A fast car right behind you in your lane on a one-lane-wide squeeze: lanes 0 and 2 are taken.
+    const fast = steadyRun(
+      'fast',
+      1,
+      31_000,
+      -11 * S_PER_M - CAR_LEN - 2 * S_PER_M,
+      1200
+    );
+    const r = createRace(testTrack(), [at(fast)], undefined, 1);
+    syncField(r);
+    runTicks(r, 30);
+    const v = r.rv[0];
+    expect(v?.lag ?? 0).toBeGreaterThan(0);
+    expect(rivalTimeMs(r, 0)).toBeGreaterThan(fast.timeMs);
+  });
+
+  test('replays stay exact with solid rivals', () => {
+    const track = makeTrack('nov-14');
+    const day = simulateDay(track, 12);
+    const placed = placeField(day.pool.slice(0, 5), 2);
+    const driver = makeDriver(
+      track,
+      tierSkill('quick', cachedExpertPlan(track)),
+      'x'
+    );
+    const a = runRace(track, placed, driver, undefined, 2);
+    const b = replayInputs(
+      track,
+      placeField(day.pool.slice(0, 5), 2),
+      a.inputs,
+      2
+    );
+    expect(b.me.timeMs).toBe(a.me.timeMs);
+    expect(b.rv.map((v) => v.s)).toEqual(a.rv.map((v) => v.s));
   });
 });

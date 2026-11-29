@@ -12,7 +12,13 @@ import {
 import type { InputKey, Placed } from '../shared/recording';
 import { formatTime, placedPos } from '../shared/recording';
 import type { Driver, Race } from '../shared/sim';
-import { finishPlace, lateral, step } from '../shared/sim';
+import {
+  createReplay,
+  finishPlace,
+  lateral,
+  rivalTimeMs,
+  step,
+} from '../shared/sim';
 import { displayName } from '../shared/story';
 import { nextCorner, segmentAt } from '../shared/track';
 import type { ChaseScene, DrawTrap } from './chase';
@@ -236,6 +242,7 @@ export const Stage = ({
     let last = performance.now();
     let acc = 0;
     let champTick = 0;
+    let champ: Race | null = null;
     // The sim steps at a fixed 60 Hz; the screen may refresh faster or unevenly. Each frame is drawn
     // at the exact moment between the last two steps (alpha), so motion is smooth on any display.
     let prevMeS = Number.NaN;
@@ -471,7 +478,8 @@ export const Stage = ({
             : -1;
         const cars: DrawCar[] = r.field.map((p, i) => {
           const pos = r.pos[i] ?? placedPos(p, r.tick);
-          const prev = placedPos(p, r.tick - 1);
+          const prev = r.prevPos[i] ?? pos;
+          const held = (r.rv[i]?.heldT ?? 0) > 0;
           const vis = recVisual(p.rec);
           const t = r.tick - p.delay;
           return {
@@ -479,7 +487,7 @@ export const Stage = ({
             s: lerp(prev.s, pos.s),
             x: lerp(prev.x, pos.x),
             dx: pos.x - prev.x,
-            braking: vis.braking(t) || decelerating(p, r.tick),
+            braking: vis.braking(t) || held || decelerating(p, r.tick),
             colour: colourFor(p.rec.name),
             label: labelOf(p.rec),
             bot: p.rec.house,
@@ -677,24 +685,29 @@ export const Stage = ({
       } else {
         // Race of Champions: replay the top runs together; the camera follows the leader.
         const field = m.field;
+        // The champions race as solid traffic too: nobody drives through anybody.
+        if (!champ || champ.field !== field)
+          champ = createReplay(scene.track, field);
+        const cr = champ;
         acc += dt;
         while (acc >= 1 / TICK_HZ) {
           champTick++;
+          step(cr);
           acc -= 1 / TICK_HZ;
         }
         const raceLen = scene.track.raceLen;
         const ca = Math.min(1, acc * TICK_HZ);
-        const poss = field.map((p) => {
-          const a = placedPos(p, champTick - 1);
-          const b = placedPos(p, champTick);
+        const poss = field.map((p, i) => {
+          const b = cr.pos[i] ?? placedPos(p, champTick);
+          const a = cr.prevPos[i] ?? b;
           return { ...b, s: a.s + (b.s - a.s) * ca, x: a.x + (b.x - a.x) * ca };
         });
         const order = field
-          .map((p, i) => ({
+          .map((_, i) => ({
             i,
             s: poss[i]?.s ?? 0,
             done: (poss[i]?.s ?? 0) >= raceLen,
-            t: p.rec.timeMs,
+            t: rivalTimeMs(cr, i),
           }))
           .sort((a, b) => (a.done && b.done ? a.t - b.t : b.s - a.s));
         const leader = order.find((o) => !o.done) ?? order[0];
@@ -704,7 +717,8 @@ export const Stage = ({
         );
         const cars: DrawCar[] = field.map((p, i) => {
           const pos = poss[i] ?? placedPos(p, champTick);
-          const prev = placedPos(p, champTick - 1);
+          const prev = cr.prevPos[i] ?? pos;
+          const held = (cr.rv[i]?.heldT ?? 0) > 0;
           const vis = recVisual(p.rec);
           return {
             key: p.rec.id,
@@ -712,7 +726,9 @@ export const Stage = ({
             x: pos.x,
             dx: pos.x - prev.x,
             braking:
-              vis.braking(champTick - p.delay) || decelerating(p, champTick),
+              vis.braking(champTick - p.delay) ||
+              held ||
+              decelerating(p, champTick),
             colour: colourFor(p.rec.name),
             label: labelOf(p.rec),
             bot: p.rec.house,
@@ -727,16 +743,9 @@ export const Stage = ({
             phase: false,
           };
         });
-        traps = field.flatMap((p, i) =>
-          p.rec.traps
-            .filter((t) => champTick >= t.t + p.delay)
-            .map((t, n) => ({
-              key: `${i}-${n}`,
-              s: t.s + p.offset,
-              lane: t.lane,
-              mine: false,
-            }))
-        );
+        traps = cr.traps
+          .filter((t) => champTick >= t.from)
+          .map((t) => ({ key: t.id, s: t.s, lane: t.lane, mine: false }));
         f = {
           camS,
           cars,
@@ -748,7 +757,7 @@ export const Stage = ({
         };
         const lapNow = Math.min(
           LAPS,
-          Math.floor(camS / scene.track.lapLen) + 1
+          Math.max(1, Math.floor(camS / scene.track.lapLen) + 1)
         );
         if (hudLap.current)
           hudLap.current.textContent = `Lap ${lapNow}/${LAPS}`;
@@ -763,7 +772,7 @@ export const Stage = ({
             .map((o) => {
               const rec = field[o.i]?.rec;
               if (!rec) return '';
-              return `<li data-me="${rec.id.startsWith('me-') ? 1 : 0}"><i style="background:${colourFor(rec.name)}"></i>${labelOf(rec)}${o.done ? `<em>${formatTime(rec.timeMs)}</em>` : ''}</li>`;
+              return `<li data-me="${rec.id.startsWith('me-') ? 1 : 0}"><i style="background:${colourFor(rec.name)}"></i>${labelOf(rec)}${o.done ? `<em>${formatTime(o.t)}</em>` : ''}</li>`;
             })
             .join('');
         }

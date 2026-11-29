@@ -11,6 +11,7 @@ import {
   DRAFT_RANGE,
   START_BACK,
   DRAFT_V,
+  GIVE_LOOK,
   LANE_CHANGE_TICKS,
   LANES,
   METER_CHARGE,
@@ -18,6 +19,13 @@ import {
   METER_MAX,
   OIL_KEEP,
   OIL_SLIP_TICKS,
+  S_PER_MM,
+  RIVAL_CUT_TICKS,
+  RIVAL_GAP,
+  RIVAL_GIVE,
+  RIVAL_HAZARD_LOOK,
+  RIVAL_PASS_AFTER,
+  RIVAL_RECOVER,
   SAMPLE_EVERY,
   SKID_TICKS,
   SLIDE_KEEP,
@@ -46,7 +54,7 @@ import type {
   Pos,
   Recording,
 } from './recording';
-import { occupies, placedPos, timeMs, trapId } from './recording';
+import { occupies, playback, timeMs, trapId } from './recording';
 import type { Corner, Track } from './track';
 import { insideLane, nextCorner, segmentAt, segmentIndexAt } from './track';
 
@@ -72,6 +80,27 @@ export type Car = {
   refusedT: number;
   /** Carrying a trap (from a crate) to drop. */
   trap: boolean;
+  finishTick: number;
+  timeMs: number;
+};
+
+/**
+ * A rival: a recorded run made solid. It drives its recording's pace, minus `lag` (time lost being
+ * held up, made back slowly), and moves toward its recording's lane with a real lane change, only
+ * when the lane is clear. So it never drives through you or another car.
+ */
+export type Rival = {
+  s: number;
+  lane: number;
+  /** Target lane while changing; equals `lane` otherwise. */
+  to: number;
+  /** Ticks into the current lane change, or -1. */
+  lc: number;
+  /** S units behind its recording. */
+  lag: number;
+  /** Ticks held up behind a car in a row. */
+  heldT: number;
+  ds: number;
   finishTick: number;
   timeMs: number;
 };
@@ -127,8 +156,11 @@ export type Race = {
   opts: RaceOpts;
   tick: number;
   me: Car;
-  /** Field positions at the current tick. */
+  /** The field as solid cars. */
+  rv: Rival[];
+  /** Field positions at the current tick, and at the one before (for drawing between ticks). */
   pos: Pos[];
+  prevPos: Pos[];
   /** Hysteresis: is car i ahead of us. */
   ahead: boolean[];
 
@@ -144,7 +176,7 @@ export type Race = {
   inputCount: number;
 };
 
-export const lateral = (c: Car): number =>
+export const lateral = (c: { lane: number; to: number; lc: number }): number =>
   c.lc < 0
     ? c.lane * 100
     : c.lane * 100 +
@@ -153,6 +185,292 @@ export const lateral = (c: Car): number =>
 const LANE_LIST = Array.from({ length: LANES }, (_, i) => i);
 
 const racing = (r: Race, p: Pos): boolean => !p.done && p.s < r.track.raceLen;
+
+const laneOfX = (x: number): number =>
+  Math.max(0, Math.min(LANES - 1, Math.floor((x + 50) / 100)));
+
+/** Where a placed recording is at `tick`: its race position and the lane it drove. */
+const recordedAt = (f: Placed, tick: number): { s: number; lane: number } => {
+  const q = playback(f.rec, tick - f.delay);
+  return { s: q.s + f.offset, lane: laneOfX(q.x) };
+};
+
+const newRival = (f: Placed): Rival => {
+  const lane = laneOfX(f.fromX);
+  return {
+    s: recordedAt(f, 0).s,
+    lane,
+    to: lane,
+    lc: -1,
+    lag: 0,
+    heldT: 0,
+    ds: 0,
+    finishTick: -1,
+    timeMs: 0,
+  };
+};
+
+const rivalPos = (raceLen: number, v: Rival): Pos => ({
+  s: v.s,
+  x: lateral(v),
+  ds: v.ds,
+  done: v.s >= raceLen,
+});
+
+/** Is the rival in (or moving into) `lane`? */
+export const rivalIn = (v: Rival, lane: number): boolean =>
+  v.lane === lane || (v.lc >= 0 && v.to === lane);
+
+const carIn = (c: Car, lane: number): boolean =>
+  c.lane === lane || (c.lc >= 0 && c.to === lane) || occupies(lateral(c), lane);
+
+const hazardAhead = (
+  track: Track,
+  s: number,
+  lane: number,
+  from = -CAR_LEN,
+  look = RIVAL_HAZARD_LOOK
+): boolean => {
+  for (const h of track.hazards)
+    for (let lap = 0; lap < 3; lap++) {
+      const d = lap * track.lapLen + h.at - s;
+      if (h.lane === lane && d > from && d < look) return true;
+    }
+  return false;
+};
+
+/** Racing rivals beside us (at `meS`) in `lane` (see `alongside`). */
+const besideIn = (r: Race, lane: number, meS: number): number[] => {
+  const out: number[] = [];
+  for (let i = 0; i < r.rv.length; i++) {
+    const v = r.rv[i];
+    if (!v || v.s >= r.track.raceLen) continue;
+    const d = v.s - meS;
+    if (rivalIn(v, lane) && d > -CAR_LEN && d < CAR_LEN + ALONGSIDE_MARGIN)
+      out.push(i);
+  }
+  return out;
+};
+
+/**
+ * Who gives you room: with a hazard ahead in your lane and both sides blocked by cars beside you
+ * (or the edge), the cars on the side that needs the least room lift, so you can slot in behind
+ * them. Empty if nobody needs to.
+ */
+export const givesRoom = (r: Race, meS = r.me.s): number[] => {
+  const me = r.me;
+  if (me.finishTick >= 0 || me.lc >= 0 || meS < 0) return [];
+  if (!hazardAhead(r.track, meS, me.lane, 0, GIVE_LOOK)) return [];
+  let best: number[] = [];
+  let bestNeed = Number.MAX_SAFE_INTEGER;
+  for (const side of [me.lane - 1, me.lane + 1]) {
+    if (side < 0 || side >= LANES) continue;
+    const cars = besideIn(r, side, meS);
+    if (cars.length === 0) return [];
+    const need = Math.max(...cars.map((i) => (r.rv[i]?.s ?? 0) - meS));
+    if (need < bestNeed) {
+      bestNeed = need;
+      best = cars;
+    }
+  }
+  return best;
+};
+
+/**
+ * Can rival i move into `lane` now? Nobody (you or a rival) within RIVAL_GAP of it there, and a
+ * faster car behind gets RIVAL_GAP plus RIVAL_CUT_TICKS of its closing speed: no cutting in.
+ */
+const laneClear = (
+  r: Race,
+  i: number,
+  lane: number,
+  meOn: boolean
+): boolean => {
+  if (lane < 0 || lane >= LANES) return false;
+  const v = r.rv[i];
+  if (!v) return false;
+  const room = (s: number, ds: number): boolean => {
+    const d = s - v.s;
+    if (d >= RIVAL_GAP) return true;
+    if (d > -RIVAL_GAP) return false;
+    return -d >= RIVAL_GAP + Math.max(0, ds - v.ds) * RIVAL_CUT_TICKS;
+  };
+  if (meOn && carIn(r.me, lane) && !room(r.me.s, r.me.v)) return false;
+  // Never move in beside you when your lane has a hazard ahead: that lane is your way round it.
+  if (
+    meOn &&
+    Math.abs(lane - r.me.lane) === 1 &&
+    Math.abs(r.me.s - v.s) < RIVAL_GAP + CAR_LEN &&
+    hazardAhead(r.track, r.me.s, r.me.lane, 0, GIVE_LOOK)
+  )
+    return false;
+  for (let j = 0; j < r.rv.length; j++) {
+    const o = r.rv[j];
+    if (j === i || !o || o.s >= r.track.raceLen) continue;
+    if (rivalIn(o, lane) && !room(o.s, o.ds)) return false;
+  }
+  return true;
+};
+
+/** A rival's lane: finish a change, or start one toward its recorded lane (or out to pass). */
+const steerRival = (r: Race, i: number, want: number, meOn: boolean): void => {
+  const v = r.rv[i];
+  if (!v) return;
+  if (v.lc >= 0) {
+    v.lc++;
+    if (v.lc >= LANE_CHANGE_TICKS) {
+      v.lane = v.to;
+      v.lc = -1;
+    }
+    return;
+  }
+  // Everyone keeps their grid lane until they have crossed the start line.
+  if (v.s < 0) return;
+  if (want !== v.lane) {
+    const next = v.lane + Math.sign(want - v.lane);
+    if (laneClear(r, i, next, meOn)) {
+      v.to = next;
+      v.lc = 0;
+      return;
+    }
+  }
+  if (v.heldT >= RIVAL_PASS_AFTER) {
+    const sides = [v.lane - 1, v.lane + 1].sort(
+      (a, b) => Math.abs(a - want) - Math.abs(b - want) || a - b
+    );
+    for (const l of sides)
+      if (laneClear(r, i, l, meOn) && !hazardAhead(r.track, v.s, l)) {
+        v.to = l;
+        v.lc = 0;
+        return;
+      }
+  }
+};
+
+/**
+ * Move the field one tick, front to back, with you among them (`me` given while you race): each
+ * car is held behind the car ahead in its lane. You keep the speed you had; a rival keeps its
+ * recording's pace less its lag. Returns the field's new positions.
+ */
+const moveField = (r: Race, me: { sOld: number; x: number } | null): Pos[] => {
+  const len = r.track.raceLen;
+  const prevS = r.rv.map((v) => v.s);
+  const order = r.rv.map((_, i) => i);
+  if (me) order.push(-1);
+  const sOf = (i: number): number =>
+    i < 0 ? (me?.sOld ?? 0) : (prevS[i] ?? 0);
+  order.sort((a, b) => sOf(b) - sOf(a) || a - b);
+  const done: boolean[] = r.rv.map(() => false);
+  let meDone = false;
+  // Rivals haven't moved yet this tick, so measure from where you were too.
+  const yielders = me ? givesRoom(r, me.sOld) : [];
+  const myDs = me ? r.me.s - me.sOld : 0;
+  r.me.blockedBy = -1;
+  for (const i of order) {
+    if (i < 0) {
+      if (me) holdMe(r, me.sOld, me.x, done, prevS);
+      meDone = true;
+      continue;
+    }
+    const v = r.rv[i];
+    const f = r.field[i];
+    if (!v || !f) continue;
+    const sPrev = v.s;
+    const rec = recordedAt(f, r.tick);
+    const giving = yielders.includes(i);
+    if (!giving && v.heldT === 0) v.lag = Math.max(0, v.lag - RIVAL_RECOVER);
+    let s = Math.max(sPrev, rec.s - v.lag);
+    // Giving you room: drive slower than you until you can move over behind it.
+    if (giving) s = Math.min(s, sPrev + Math.max(0, myDs - RIVAL_GIVE));
+    let held = false;
+    if (sPrev < len && r.opts.blocking) {
+      const inLane = (l: number): boolean => rivalIn(v, l);
+      // You, ahead in its lane.
+      if (
+        me &&
+        meDone &&
+        r.me.s < len &&
+        me.sOld - CAR_LEN - sPrev >= 0 &&
+        LANE_LIST.some((l) => inLane(l) && carIn(r.me, l)) &&
+        s > r.me.s - CAR_LEN
+      ) {
+        s = Math.max(sPrev, r.me.s - CAR_LEN);
+        held = true;
+      }
+      // Rivals ahead in its lane (already moved this tick).
+      for (let j = 0; j < r.rv.length; j++) {
+        const o = r.rv[j];
+        if (j === i || !o || !done[j] || (prevS[j] ?? 0) >= len) continue;
+        if ((prevS[j] ?? 0) - CAR_LEN - sPrev < 0) continue;
+        if (!LANE_LIST.some((l) => inLane(l) && rivalIn(o, l))) continue;
+        if (s > o.s - CAR_LEN) {
+          s = Math.max(sPrev, o.s - CAR_LEN);
+          held = true;
+        }
+      }
+    }
+    v.s = s;
+    v.ds = s - sPrev;
+    v.lag = Math.max(0, rec.s - s);
+    v.heldT = held || giving ? v.heldT + 1 : 0;
+    if (sPrev < len && s >= len && v.finishTick < 0) {
+      v.finishTick = r.tick;
+      v.timeMs = timeMs(r.tick - 1, len - sPrev, Math.max(1, s - sPrev));
+    }
+    if (sPrev < len) steerRival(r, i, rec.lane, me !== null);
+    done[i] = true;
+  }
+  return r.rv.map((v) => rivalPos(len, v));
+};
+
+/** Put every rival exactly on its recording at the current tick (for tests and set pieces). */
+export const syncField = (r: Race): void => {
+  r.rv = r.field.map((f) => {
+    const at = recordedAt(f, r.tick);
+    return { ...newRival(f), s: at.s, lane: at.lane, to: at.lane };
+  });
+  r.pos = r.rv.map((v) => rivalPos(r.track.raceLen, v));
+  r.prevPos = r.pos;
+};
+
+/** You are held behind a rival ahead in your lane (one that was clear ahead of you last tick). */
+const holdMe = (
+  r: Race,
+  sOld: number,
+  x: number,
+  done: readonly boolean[],
+  prevS: readonly number[]
+): void => {
+  const me = r.me;
+  if (!r.opts.blocking) return;
+  let clampS = Number.MAX_SAFE_INTEGER;
+  let clampI = -1;
+  for (let i = 0; i < r.rv.length; i++) {
+    const v = r.rv[i];
+    if (!v || !done[i] || (prevS[i] ?? 0) >= r.track.raceLen) continue;
+    if ((prevS[i] ?? 0) - CAR_LEN - sOld < 0) continue;
+    const shares = LANE_LIST.some((l) => occupies(x, l) && rivalIn(v, l));
+    if (!shares) continue;
+    if (me.s > v.s - CAR_LEN && v.s - CAR_LEN < clampS) {
+      clampS = v.s - CAR_LEN;
+      clampI = i;
+    }
+  }
+  if (clampI < 0) return;
+  const v = r.rv[clampI];
+  me.s = Math.max(sOld, clampS);
+  if (v) {
+    const seg = segmentAt(r.track, me.s);
+    const vEq =
+      seg.kind === 'corner'
+        ? Math.floor((v.ds * laneLenNow(seg, me)) / seg.len)
+        : v.ds;
+    me.v = Math.max(0, Math.min(me.v, vEq));
+  }
+  me.blockedBy = clampI;
+  r.blockedTicks++;
+  r.blockedTicksBy[clampI] = (r.blockedTicksBy[clampI] ?? 0) + 1;
+};
 
 /** The field's traps still live (not in `spent`), placed on this race's grid. */
 export const roadTraps = (
@@ -185,7 +503,8 @@ export const createRace = (
   spent: readonly string[] = [],
   startS = -START_BACK
 ): Race => {
-  const pos = field.map((f) => placedPos(f, 0));
+  const rv = field.map((f) => newRival(f));
+  const pos = rv.map((v) => rivalPos(track.raceLen, v));
   const traps = roadTraps(field, spent);
   return {
     track,
@@ -218,7 +537,9 @@ export const createRace = (
       finishTick: -1,
       timeMs: 0,
     },
+    rv,
     pos,
+    prevPos: pos,
     ahead: pos.map((p) => p.s > startS),
 
     log: [],
@@ -234,6 +555,17 @@ export const createRace = (
   };
 };
 
+/**
+ * A race with nobody driving: the field alone as solid traffic, for the Race of Champions. Step it
+ * like any race.
+ */
+export const createReplay = (track: Track, field: Placed[]): Race => {
+  const r = createRace(track, field);
+  r.me.finishTick = 0;
+  r.me.s = -100 * track.raceLen;
+  return r;
+};
+
 const segIdx = (r: Race): number => segmentIndexAt(r.track, r.me.s);
 const lapOf = (r: Race): number =>
   Math.min(2, Math.floor(Math.max(0, r.me.s) / r.track.lapLen));
@@ -245,15 +577,16 @@ const fx = (r: Race, k: FxKind): void => {
   r.fx.push({ t: r.tick, k });
 };
 
-/** Is any racing field car alongside us in `lane` (so we may not move into it)? */
+/**
+ * Is a racing rival alongside us in `lane`, so we may not move into it? Only a car that overlaps
+ * us (or is just ahead) counts: a car behind gives way when you move in front of it.
+ */
 export const alongside = (r: Race, lane: number): number => {
-  for (let i = 0; i < r.pos.length; i++) {
-    const p = r.pos[i];
-    if (!p || !racing(r, p)) continue;
-    if (
-      occupies(p.x, lane) &&
-      Math.abs(p.s - r.me.s) < CAR_LEN + ALONGSIDE_MARGIN
-    )
+  for (let i = 0; i < r.rv.length; i++) {
+    const v = r.rv[i];
+    if (!v || v.s >= r.track.raceLen) continue;
+    const d = v.s - r.me.s;
+    if (rivalIn(v, lane) && d > -CAR_LEN && d < CAR_LEN + ALONGSIDE_MARGIN)
       return i;
   }
   return -1;
@@ -364,8 +697,10 @@ export const step = (r: Race, keys: readonly InputKey[] = []): void => {
   const me = r.me;
   if (me.finishTick >= 0) {
     r.tick++;
-    r.pos = r.field.map((f) => placedPos(f, r.tick));
     me.s += me.v;
+    r.prevPos = r.pos;
+    r.pos = moveField(r, null);
+    landTraps(r);
     return;
   }
   for (const k of keys) applyInput(r, k);
@@ -472,41 +807,10 @@ export const step = (r: Race, keys: readonly InputKey[] = []): void => {
     }
   }
 
-  // The field moves to the next tick; we may be held behind a car ahead.
+  // The field moves to the next tick, front to back; we may be held behind a car ahead.
   r.tick++;
-  const prev = r.pos;
-  const next = r.field.map((f) => placedPos(f, r.tick));
-  me.blockedBy = -1;
-  if (r.opts.blocking) {
-    let clampS = Number.MAX_SAFE_INTEGER;
-    let clampI = -1;
-    for (let i = 0; i < next.length; i++) {
-      const p = next[i];
-      const q = prev[i];
-      if (!p || !q || !racing(r, p)) continue;
-      const wasClear = q.s - CAR_LEN - sOld >= 0;
-      if (!wasClear) continue;
-      const shares = LANE_LIST.some((l) => occupies(x, l) && occupies(p.x, l));
-      if (!shares) continue;
-      if (me.s > p.s - CAR_LEN && p.s - CAR_LEN < clampS) {
-        clampS = p.s - CAR_LEN;
-        clampI = i;
-      }
-    }
-    if (clampI >= 0) {
-      const p = next[clampI];
-      me.s = Math.max(sOld, clampS);
-      if (p) {
-        const vEq = corner
-          ? Math.floor((p.ds * laneLenNow(corner, me)) / corner.len)
-          : p.ds;
-        me.v = Math.max(0, Math.min(me.v, vEq));
-      }
-      me.blockedBy = clampI;
-      r.blockedTicks++;
-      r.blockedTicksBy[clampI] = (r.blockedTicksBy[clampI] ?? 0) + 1;
-    }
-  }
+  const next = moveField(r, { sOld, x });
+  landTraps(r);
   if (
     me.blockedBy >= 0 &&
     (r.log.length === 0 || !recent(r, 'blocked', me.blockedBy, 60))
@@ -555,6 +859,7 @@ export const step = (r: Race, keys: readonly InputKey[] = []): void => {
       log(r, 'passedBy', i);
     }
   }
+  r.prevPos = r.pos;
   r.pos = next;
 
   // Recording and the finish.
@@ -572,6 +877,17 @@ export const step = (r: Race, keys: readonly InputKey[] = []): void => {
   } else if (r.tick % SAMPLE_EVERY === 0) {
     r.sS.push(me.s);
     r.sX.push(x);
+  }
+};
+
+/** A rival's trap lands under the car as it drops it (the car may be off its recorded line). */
+const landTraps = (r: Race): void => {
+  for (const t of r.traps) {
+    if (t.from !== r.tick) continue;
+    const v = r.rv[t.car];
+    if (!v) continue;
+    t.s = v.s - TRAP_BACK;
+    t.lane = v.lc >= 0 && v.lc * 2 >= LANE_CHANGE_TICKS ? v.to : v.lane;
   }
 };
 
@@ -648,8 +964,22 @@ export const toRecording = (
   spent: r.spent,
 });
 
-/** Finishing position among the field by time (1 = won). */
+/**
+ * Rival i's time in this race: when it crossed the line, or, still racing, its recorded time plus
+ * the time it has lost to traffic (never ahead of a finished you).
+ */
+export const rivalTimeMs = (r: Race, i: number): number => {
+  const v = r.rv[i];
+  const rec = r.field[i]?.rec;
+  if (!v || !rec) return 0;
+  if (v.timeMs > 0) return v.timeMs;
+  const lost = Math.floor((v.lag * 1000) / (VMAX * S_PER_MM));
+  const est = rec.timeMs + lost;
+  return r.me.finishTick >= 0 ? Math.max(est, r.me.timeMs + 1) : est;
+};
+
+/** Finishing position among the field by time in this race (1 = won). */
 export const finishPlace = (r: Race): number =>
-  1 + r.field.filter((f) => f.rec.timeMs < r.me.timeMs).length;
+  1 + r.field.filter((_, i) => rivalTimeMs(r, i) < r.me.timeMs).length;
 
 export { CAR_LEN, TICK_HZ };

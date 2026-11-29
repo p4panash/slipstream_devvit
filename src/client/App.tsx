@@ -19,6 +19,7 @@ import type { Driver, Race } from '../shared/sim';
 import {
   createRace,
   finishPlace,
+  rivalTimeMs,
   runRace,
   step,
   toRecording,
@@ -199,7 +200,12 @@ export const App = () => {
     (r: Race): void => {
       const rec = toRecording(r, `me-${mine.length + 1}`, 'you', false);
       const all = [
-        ...field.map((f) => ({ rec: f, ms: f.timeMs, me: false })),
+        // Times in this race: a rival held up in traffic finishes later than its recording.
+        ...r.field.map((p, i) => ({
+          rec: p.rec,
+          ms: rivalTimeMs(r, i),
+          me: false,
+        })),
         { rec: null, ms: rec.timeMs, me: true },
       ].sort((a, b) => a.ms - b.ms);
       const ranked = topRuns([...pool, rec], pool.length + 1);
@@ -231,7 +237,7 @@ export const App = () => {
         );
       }, 60);
     },
-    [day, field, mine.length, pool]
+    [day, mine.length, pool]
   );
 
   // The live race object for the current attempt.

@@ -63,8 +63,26 @@ export const TRAP_SLIP_TICKS = 48; // spinning: no acceleration for 0.8 s
 /** A trap lands this far behind the car that drops it. */
 export const TRAP_BACK = CAR_LEN;
 
-/** Recorded cars ease from their grid slot (or a ghost from your spot) into their own line over this. */
+/** A ghost eases from your spot into its own line over this. */
 export const MERGE_TICKS = 90;
+
+// Rivals: recorded runs made solid. They follow their recording but never drive through a car.
+/** The space a rival needs in a lane, ahead and behind, before it moves into it. */
+export const RIVAL_GAP = CAR_LEN + 1_500 * S_PER_MM;
+/** A rival won't pull in front of a faster car unless it has this many ticks of the closing speed spare. */
+export const RIVAL_CUT_TICKS = 90;
+/** A rival held up makes the time back at about 1.2 m/s over its recording (S units per tick). */
+export const RIVAL_RECOVER = 1_200;
+/** Ticks a rival waits behind a slower car before it pulls out to pass. */
+export const RIVAL_PASS_AFTER = 20;
+/**
+ * Giving room: when your lane has a hazard this close ahead and cars beside you box you in on both
+ * sides, the one furthest back lifts by RIVAL_GIVE (S units per tick, 6 m/s) until you can move over.
+ */
+export const GIVE_LOOK = 80 * S_PER_M;
+export const RIVAL_GIVE = 6_000;
+/** A rival won't pull out to pass into a lane with a hazard this close ahead. */
+export const RIVAL_HAZARD_LOOK = 40 * S_PER_M;
 /** The grid's row spacing. */
 export const ROW_GAP = 8 * S_PER_M;
 /**
