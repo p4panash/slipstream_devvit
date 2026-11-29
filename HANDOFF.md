@@ -54,6 +54,14 @@ The user still saw the lane stripes flash in the 2D view and chose to move the r
 - Bundle: 834 KB min / 236 KB gzip (was about 87 KB gzip). For the Devvit inline entry, consider loading three.js lazily or keeping the inline view light.
 - Not verified on a phone yet: smoothness and frame rate.
 
+## Closed circuits (30 Nov)
+
+The user saw a road crossing the start and snow on the road in the 3D view. Cause: the circuit didn't close, so laps were laid out one after another and crossed earlier stretches; hills were along the lap, so close stretches could sit at different heights.
+
+- **Engine:** `makeTrack` now builds the paperclip above. New tests: 60 days all build, close (to 5 cm by integration) and have one hairpin, one carousel, the S-bend and a crate row.
+- **3D view:** `buildGeo` wraps before the line to the end of the lap; `gl.ts` builds a lap back and draws exactly one lap at a time (340 m ahead, the rest behind), with gantries, markings, hazards and crates copied from lap −1 to lap 3. Hills are a height field over the map (slopes ≤ 3%), and the snow banks fall 1.6 m in the first 8 m, so a nearby stretch can't poke through.
+- **Tune after:** expert race about 67.7 s (was 62.3); drafting changes the finishing position in 53% of races; blocking mean 0.78 s, over 0.3 s in 57%; best line changes on 2 of 7 circuits with 3 strangers' runs (fewer line choices on a paperclip), 4 of 7 at pool 40.
+
 ## Where things are
 
 - **Repo:** `~/Personal Projects/slipstream_devvit`, its own local git repo on `main`.
@@ -76,14 +84,14 @@ The user still saw the lane stripes flash in the 2D view and chose to move the r
 
 ### Circuit (`src/shared/track.ts`)
 
-- **Daily from a seed:** `?seed=` or today's date. 3 laps, about 62 s for a good run, laps of about 480–540 m.
+- **Daily from a seed:** `?seed=` or today's date. 3 laps, about 68 s for a good run, laps of about 440–570 m.
 - **4 lanes**, 4 m each.
-- **Each lap:** a start straight, then three features in a seeded order:
-  - a hairpin;
-  - an **S-bend**: two 60° "esse" bends in opposite directions, 10 m apart;
-  - a medium or gentle bend.
+- **A closed loop** (since 30 Nov), so every lap is the same road. It's a paperclip:
+  - the start straight, then a 180° bend at each end: the **hairpin** (r 17 m) and a wider **carousel** (r 36–45 m, solved);
+  - an **S-bend** on the back straight: two 60° "esse" bends in opposite directions, 10–24 m apart. Its sideways step makes up the difference between the two ends' widths;
+  - the run to the line.
 
-  There is a short run to the line and **2 hazards** per lap: an oil slick or cones in one lane. They slow you, never crash you.
+  Seeded: the turn direction, which end comes first, the lengths. The carousel radius, the S-bend's middle straight and the start straight are solved so the loop closes exactly, using only √3 (deterministic on every machine), and the road never comes within 24 m of itself. 3 braking corners per lap, as before. A convex loop with a 17 m hairpin and 90° bends can't close; that's why it's a paperclip. **2 hazards** per lap (oil or cones) and a crate row on a straight of 35 m or more.
 
 - **Corners:** each lane has its own length and safe speed (2.45 × r^0.625, built from square roots only).
   - The inside lane is shorter but slower.

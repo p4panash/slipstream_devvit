@@ -67,18 +67,19 @@ const canvasTexture = (
   return t;
 };
 
-/** Gentle cosmetic hills: whole sine periods per lap, so laps join without a step. */
-const makeHills = (track: Track): ((m: number) => number) => {
-  const lapM = track.lapLen / S_PER_M;
+/**
+ * Gentle cosmetic hills: a height field over the map (x, z in metres), not along the lap, so two
+ * stretches of road that pass close together (a hairpin's legs, the parallel straights) sit at
+ * nearly the same height. Slopes are at most about 3%, so 34 m apart differs by about 1 m at most.
+ */
+const makeTerrain = (track: Track): ((x: number, z: number) => number) => {
   const rng = makeRng(`hills:${track.seed}`);
-  const n1 = 2 + rng.int(2);
-  const n2 = 5 + rng.int(3);
   const p1 = rng.int(628) / 100;
   const p2 = rng.int(628) / 100;
-  return (m) => {
-    const t = (m / lapM) * Math.PI * 2;
-    return 1.7 * Math.sin(n1 * t + p1) + 0.5 * Math.sin(n2 * t + p2);
-  };
+  const p3 = rng.int(628) / 100;
+  return (x, z) =>
+    1.6 * Math.sin(x / 95 + p1) * Math.sin(z / 110 + p2) +
+    0.6 * Math.sin((x + z) / 60 + p3);
 };
 
 type Prop = {
@@ -144,9 +145,15 @@ export const createGlView = (
     return x;
   };
 
-  const geo: Geo = buildGeo(track, 300, 80);
-  const hill = makeHills(track);
   const lapM = track.lapLen / S_PER_M;
+  // A full lap before the line too: the circuit is closed, and one whole lap is drawn at a time.
+  const geo: Geo = buildGeo(track, 300, Math.ceil(lapM) + 60);
+  const terrain = makeTerrain(track);
+  /** Road height at race metre m: the terrain under the centre line, so the road is level across. */
+  const hill = (m: number): number => {
+    const p = pointAt(geo, m);
+    return terrain(p.x, p.y);
+  };
   const mStart = -geo.pre;
   const mEnd = track.raceLen / S_PER_M + 290;
 
@@ -278,15 +285,19 @@ export const createGlView = (
   const kerbL = new THREE.Mesh(ribbon(-half - KERB_M, -half, 0, 0, 8), kerbMat);
   const kerbR = new THREE.Mesh(ribbon(half, half + KERB_M, 0, 0, 8), kerbMat);
   // The verges fall away from the road, so where a hairpin's legs come close the road stays on top.
-  const vergeL = new THREE.Mesh(
-    ribbon(-half - KERB_M - VERGE_M, -half - KERB_M, -2.6, -0.02, 50),
+  // The snow banks fall 1.6 m in the first 8 m, then to 3 m down 26 m out.
+  const e = half + KERB_M;
+  const vergeL = new THREE.Mesh(ribbon(-e - 8, -e, -1.6, -0.02, 50), snowMat);
+  const vergeR = new THREE.Mesh(ribbon(e, e + 8, -0.02, -1.6, 50), snowMat);
+  const farL = new THREE.Mesh(
+    ribbon(-e - VERGE_M, -e - 8, -3, -1.6, 50),
     snowMat
   );
-  const vergeR = new THREE.Mesh(
-    ribbon(half + KERB_M, half + KERB_M + VERGE_M, -0.02, -2.6, 50),
+  const farR = new THREE.Mesh(
+    ribbon(e + 8, e + VERGE_M, -1.6, -3, 50),
     snowMat
   );
-  const ribbons = [roadMesh, kerbL, kerbR, vergeL, vergeR];
+  const ribbons = [roadMesh, kerbL, kerbR, vergeL, vergeR, farL, farR];
   for (const r of ribbons) {
     r.frustumCulled = false;
     scene.add(r);
@@ -709,7 +720,7 @@ export const createGlView = (
   if (banner) keep(banner);
   const bannerMat = keep(new THREE.MeshBasicMaterial({ map: banner }));
   const gantryMat = lit();
-  for (let lap = 0; lap <= 3; lap++) {
+  for (let lap = -1; lap <= 3; lap++) {
     const m = lap * lapM;
     const line = decal(m, m + 2, -half, half, chequer, 0.03, 1);
     scene.add(line);
@@ -751,7 +762,7 @@ export const createGlView = (
       });
     });
     const mat = decalMat(t);
-    for (let lap = 0; lap < 3; lap++) {
+    for (let lap = -1; lap <= 3; lap++) {
       const m = lap * lapM + c.start / S_PER_M - 26;
       // The texture's top is at the far end, so the numbers read upright as you drive toward them.
       const d = decal(m, m + 3.4, -half, half, mat, 0.035, 2);
@@ -774,7 +785,7 @@ export const createGlView = (
   const coneGeo = keep(
     tint(new THREE.ConeGeometry(0.28, 0.75, 8), colour(pal.cone))
   );
-  for (let lap = 0; lap < 3; lap++)
+  for (let lap = -1; lap <= 3; lap++)
     for (const hz of track.hazards) {
       const m = lap * lapM + hz.at / S_PER_M;
       const lat = latOf(hz.lane * 100);
@@ -845,7 +856,7 @@ export const createGlView = (
   const crateGeo = keep(new THREE.BoxGeometry(1.3, 1.3, 1.3));
   type CrateObj = { m: number; mesh: THREE.Mesh; base: THREE.Vector3 };
   const crates: CrateObj[] = [];
-  for (let lap = 0; lap < 3; lap++)
+  for (let lap = -1; lap <= 3; lap++)
     for (const cr of track.crates)
       for (const l of cr.lanes) {
         const m = lap * lapM + cr.at / S_PER_M;
@@ -1158,14 +1169,15 @@ export const createGlView = (
     ridge.position.set(camPos.x, ground.position.y, camPos.z);
 
     // What's near enough to draw.
-    const m0 = focus - BEHIND_M;
+    // Exactly one lap: up to AHEAD_M in front and the rest of the loop behind, each place once.
+    const m0 = focus - Math.max(BEHIND_M, lapM - AHEAD_M - 1);
     const m1 = focus + AHEAD_M;
     const s0 = segOf(m0);
     const s1 = segOf(m1);
     for (const r of ribbons)
       r.geometry.setDrawRange(s0 * 6, Math.max(0, s1 - s0) * 6);
     fillProps(m0, m1);
-    for (const x of fixed) x.obj.visible = x.m > m0 - 5 && x.m < m1;
+    for (const x of fixed) x.obj.visible = x.m >= m0 && x.m < m1;
     for (const c of crates) {
       if (!c.mesh.visible) continue;
       c.mesh.position.y = c.base.y + Math.sin(f.time * 4 + c.m) * 0.15;

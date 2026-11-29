@@ -25,13 +25,13 @@ URL parameters for quick looks:
 | `theme`     | `light` (bright alpine afternoon, the default) / `dark` (dusk)                                                                                                                         |
 | `cam`       | `3d` (the WebGL chase view, three.js, the default) / `chase` (the 2D pseudo-3D chase view, also the fallback without WebGL) / `top` (the earlier tilted top-down view; no traps drawn) |
 | `view`      | `results` (an autopilot run, then the results) / `champions` (Race of Champions)                                                                                                       |
-| `moment`    | `draft` / `block` / `slide` / `trap` / `carry`: freeze the autopilot race at the first such moment (try `seed=nov-17&moment=trap`, `seed=nov-10&moment=draft`)                         |
+| `moment`    | `draft` / `block` / `slide` / `trap` / `carry`: freeze the autopilot race at the first such moment (try `seed=nov-13&moment=trap`, `seed=nov-14&moment=draft`)                         |
 | `at`        | a tick (60 per second): freeze the autopilot race there                                                                                                                                |
 | `drive=bot` | let the autopilot drive the live race                                                                                                                                                  |
 | `debug=1`   | exposes the live race as `window.__slip` (for `tools/play.mjs`)                                                                                                                        |
 
 - `src/shared/`: the pure, deterministic engine. Integer state only, fixed 60 Hz step, seeded RNG (lint bans `Math.random`).
-  - `track.ts`: the daily circuit from a seed (each lap: a hairpin, an S-bend and a medium or gentle bend; 4 lanes; 2 hazards).
+  - `track.ts`: the daily circuit from a seed: a closed loop (a paperclip with a hairpin at one end, a carousel at the other and an S-bend on the back straight), solved to close exactly and never come near itself; 4 lanes; 2 hazards and a crate row per lap.
   - `sim.ts`: the race step: lanes, braking, corner slides, hazards, blocking, lane-change refusal, drafting, slingshot, recording at 10 Hz, replay from inputs.
   - `recording.ts`: the run format and playback; `pool.ts`: house drivers, the day's pool, field choice by pace, grid, your car's day; `driver.ts`: bot drivers; `story.ts`: the race story.
 - `src/client/`: React + canvas, plain CSS tokens, synthesised WebAudio. No other libraries.

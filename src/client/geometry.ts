@@ -32,9 +32,10 @@ export const buildGeo = (track: Track, extraM = 260, pre = 60): Geo => {
     y[i] = py;
     h[i] = ph;
     const m = i * STEP_M - pre;
-    const lapPosM = m % lapM;
+    // The circuit is a closed loop: before the line is the end of the previous lap.
+    const lapPosM = ((m % lapM) + lapM) % lapM;
     let curv = 0;
-    for (const g of m < 0 ? [] : track.segments) {
+    for (const g of track.segments) {
       const a = g.start / S_PER_M;
       const b = a + g.len / S_PER_M;
       if (lapPosM >= a && lapPosM < b && g.kind === 'corner') {
