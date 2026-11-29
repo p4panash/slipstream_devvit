@@ -456,4 +456,7 @@ export const toRecording = (r: Race, id: string, name: string, house: boolean): 
   field: r.field.map((f) => f.rec.id),
 });
 
+/** Finishing position among the field by time (1 = won). */
+export const finishPlace = (r: Race): number => 1 + r.field.filter((f) => f.rec.timeMs < r.me.timeMs).length;
+
 export { CAR_LEN, TICK_HZ };

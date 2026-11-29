@@ -18,14 +18,14 @@ import type { Placed, Recording } from './recording';
 import { playedFinishTick } from './recording';
 import type { Race } from './sim';
 import { createRace, replayInputs, runRace, step, toRecording } from './sim';
-import type { Track } from './track';
+import type { Straight, Track } from './track';
 import { insideLane, makeCorner, makeTrack } from './track';
 
 /** A test track: a 300 m straight, then a right-hand hairpin, then 200 m. No hazards. */
 const testTrack = (): Track => {
-  const st = { kind: 'straight' as const, start: 0, len: 300 * S_PER_M, name: 'the straight' };
+  const st: Straight = { kind: 'straight', start: 0, len: 300 * S_PER_M, name: 'the straight' };
   const hp = makeCorner('hairpin', 'R', st.len, 'Test hairpin');
-  const st2 = { kind: 'straight' as const, start: st.len + hp.len, len: 200 * S_PER_M, name: 'out' };
+  const st2: Straight = { kind: 'straight', start: st.len + hp.len, len: 200 * S_PER_M, name: 'out' };
   const lapLen = st2.start + st2.len;
   return { seed: 'test', segments: [st, hp, st2], lapLen, raceLen: lapLen * 3, hazards: [] };
 };
