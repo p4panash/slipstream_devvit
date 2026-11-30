@@ -62,7 +62,9 @@
   --a-crate-hi: #ffd76a;
   --a-draft: #23e0ff;
   --a-sling: #7df7ff;
-  --a-ghost: #ffffff;
+  --a-ghost-gold: #ffcf3f;
+  --a-ghost-silver: #d9dee8;
+  --a-ghost-bronze: #d98a4a;
   --a-brake-band: #ff2a2a;
   --a-tag-bg: rgba(20, 16, 40, 0.82);
   --a-tag-text: #ffffff;
@@ -134,7 +136,9 @@
   --a-crate-hi: #ffd76a;
   --a-draft: #00b8e6;
   --a-sling: #00e5ff;
-  --a-ghost: #ffffff;
+  --a-ghost-gold: #f5b800;
+  --a-ghost-silver: #c3cad6;
+  --a-ghost-bronze: #c06a2b;
   --a-brake-band: #ff1f1f;
   --a-tag-bg: rgba(255, 255, 255, 0.92);
   --a-tag-text: #17203a;

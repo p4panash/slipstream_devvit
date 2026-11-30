@@ -53,7 +53,9 @@ export type Palette = Record<
   | 'crateHi'
   | 'draft'
   | 'sling'
-  | 'ghost'
+  | 'ghostGold'
+  | 'ghostSilver'
+  | 'ghostBronze'
   | 'brakeBand'
   | 'tagBg'
   | 'tagText'
@@ -112,7 +114,9 @@ const KEYS: (keyof Palette)[] = [
   'crateHi',
   'draft',
   'sling',
-  'ghost',
+  'ghostGold',
+  'ghostSilver',
+  'ghostBronze',
   'brakeBand',
   'tagBg',
   'tagText',
@@ -178,7 +182,9 @@ export const readPalette = (el: HTMLElement): Palette => {
     crateHi: out.crateHi ?? '#f0f',
     draft: out.draft ?? '#f0f',
     sling: out.sling ?? '#f0f',
-    ghost: out.ghost ?? '#f0f',
+    ghostGold: out.ghostGold ?? '#f0f',
+    ghostSilver: out.ghostSilver ?? '#f0f',
+    ghostBronze: out.ghostBronze ?? '#f0f',
     brakeBand: out.brakeBand ?? '#f0f',
     tagBg: out.tagBg ?? '#f0f',
     tagText: out.tagText ?? '#f0f',

@@ -1129,15 +1129,29 @@ export const createGlView = (
   };
   const cars = new Map<string, CarObj>();
   // Ghosts: see-through shells with a dashed outline.
-  type GhostObj = { g: THREE.Group; model: CarModelId };
-  const ghostMat = keep(
-    new THREE.MeshBasicMaterial({
-      color: colour(pal.ghost),
-      transparent: true,
-      opacity: 0.22,
-      depthWrite: false,
-    })
-  );
+  type GhostObj = { g: THREE.Group; model: CarModelId; rank: number };
+  /** The top 3 in gold, silver and bronze: a see-through tint and a dashed outline each. */
+  const medals = [pal.ghostGold, pal.ghostSilver, pal.ghostBronze].map((c) => ({
+    shell: keep(
+      new THREE.MeshBasicMaterial({
+        color: colour(c),
+        transparent: true,
+        opacity: 0.3,
+        depthWrite: false,
+      })
+    ),
+    line: keep(
+      new THREE.LineDashedMaterial({
+        color: colour(c),
+        dashSize: 0.3,
+        gapSize: 0.2,
+        transparent: true,
+        opacity: 0.9,
+      })
+    ),
+  }));
+  const medalOf = (rank: number) =>
+    medals[Math.max(0, Math.min(medals.length - 1, rank - 1))] ?? medals[0];
   /** Each model's ghost outline (its sharper edges), built once. */
   const ghostEdges = new Map<CarModelId, THREE.EdgesGeometry>();
   const ghostEdgesOf = (id: CarModelId): THREE.EdgesGeometry => {
@@ -1147,26 +1161,19 @@ export const createGlView = (
     ghostEdges.set(id, e);
     return e;
   };
-  const ghostLine = keep(
-    new THREE.LineDashedMaterial({
-      color: colour(pal.ghost),
-      dashSize: 0.3,
-      gapSize: 0.2,
-      transparent: true,
-      opacity: 0.85,
-    })
-  );
   const ghosts = new Map<string, GhostObj>();
-  const makeGhost = (model: CarModelId): GhostObj => {
+  const makeGhost = (model: CarModelId, rank: number): GhostObj => {
     const g = new THREE.Group();
     const geos = geosOf(model);
-    const shell = new THREE.Mesh(geos.shell, ghostMat);
-    const wheels = new THREE.Mesh(geos.tyres, ghostMat);
-    const edges = new THREE.LineSegments(ghostEdgesOf(model), ghostLine);
+    const m = medalOf(rank);
+    if (!m) return { g, model, rank };
+    const shell = new THREE.Mesh(geos.shell, m.shell);
+    const wheels = new THREE.Mesh(geos.tyres, m.shell);
+    const edges = new THREE.LineSegments(ghostEdgesOf(model), m.line);
     edges.computeLineDistances();
     g.add(shell, wheels, edges);
     scene.add(g);
-    return { g, model };
+    return { g, model, rank };
   };
 
   // Dynamic strips: your brake band and lane tint, and the draft tunnel.
@@ -1476,9 +1483,9 @@ export const createGlView = (
       if (g.s < meS - 2 * S_PER_M) continue;
       gSeen.add(g.key);
       let o = ghosts.get(g.key);
-      if (!o || o.model !== g.model) {
+      if (!o || o.model !== g.model || o.rank !== g.rank) {
         if (o) scene.remove(o.g);
-        o = makeGhost(g.model);
+        o = makeGhost(g.model, g.rank);
         ghosts.set(g.key, o);
       }
       o.g.visible = true;
