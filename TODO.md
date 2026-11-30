@@ -11,7 +11,8 @@
   loaded with GLTFLoader, recoloured per run, brake lights, ghosts and see-through as before.
   See HANDOFF "Cosmo cars".
 - **Roadside from packs (first pass).** Kenney snowy pines, a plain pine, snowy rocks, a street
-  light and grandstands on the start straight. See HANDOFF "Roadside from packs".
+  light. Grandstands (Racing Kit) are built but off on this map (`SCENERY.stands` in `gl.ts`),
+  kept for a track-themed map. See HANDOFF "Roadside from packs".
 
 ## Next
 

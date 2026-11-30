@@ -167,7 +167,7 @@ const PROPS: Record<PropModel, { url: string; height: number; turn: number }> =
     bank: { url: 'env/holiday/rocks-large.glb', height: 1.5, turn: 0 },
     // Kenney City Kit Roads: a street light, its arm turned toward +x (over the road).
     lamp: { url: 'env/city/light-curved.glb', height: 6.2, turn: -Math.PI / 2 },
-    // Kenney Racing Kit: a covered grandstand, its seats (+z in the pack) turned toward +x.
+    // Kenney Racing Kit: a covered grandstand (only on maps with `SCENERY.stands` in gl.ts), its seats (+z in the pack) turned toward +x.
     stand: { url: 'env/racing/grandstand.glb', height: 7, turn: Math.PI / 2 },
   };
 

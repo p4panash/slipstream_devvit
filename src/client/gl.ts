@@ -56,6 +56,11 @@ const AHEAD_M = 340;
 const KERB_M = 0.9;
 const VERGE_M = 26;
 const CAR_W = 1.9;
+/**
+ * What this map's roadside has. The snowy mountain circuit has no grandstands (the user found them
+ * too much here); a track-themed map can turn them on (Racing Kit model, placement below).
+ */
+const SCENERY = { stands: false };
 const CAM_BACK = 8;
 const CAM_H = 6.2;
 const LOOK_M = 9;
@@ -542,10 +547,11 @@ export const createGlView = (
     const STANDS_FROM = -70;
     const STANDS_TO = 30;
     const nearLine = (m: number): boolean => {
+      if (!SCENERY.stands) return false;
       const d = ((m % lapM) + lapM) % lapM;
       return d > lapM + STANDS_FROM - 12 || d < STANDS_TO + 12;
     };
-    for (let m = STANDS_FROM; m <= STANDS_TO; m += 11)
+    for (let m = STANDS_FROM; SCENERY.stands && m <= STANDS_TO; m += 11)
       for (const side of [-1, 1])
         tmpl.push({
           m: (m + lapM) % lapM,
