@@ -117,6 +117,10 @@ The user asked for braking lines instead of the grip/hold numbers, then: "The ra
 - **Colours:** each sample of the guide records the pedal on the reference run (`Pedal`: gas, lift = no gain on the grip limit, brake); the paint is green for gas, yellow for lift (and the 10 m before the brakes), red for braking, blended. Tokens `--a-line` (green), `--a-line-warn` (yellow), `--a-line-brake` (red).
 - **TODO:** show the line only on easy rounds.
 
+## Ghosts on your car (30 Nov)
+
+The user saw the ghosts wrapped around their car on the grid (every ghost starts from your spot, and its model can be bigger than yours). `gl.ts` now hides a ghost while it overlaps your car: within a car length along the road and 0.6 lane across. It shows once either of you moves out of the other's path, and also hides if a ghost later runs right through you. Its tag already showed only 4 m ahead or more.
+
 ## Roadside from packs (30 Nov)
 
 The user: "the rest should match the cars". First pass, from the packs in `poly assets/` (all CC0; see TODO for what each holds):

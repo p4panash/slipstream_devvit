@@ -1545,6 +1545,14 @@ export const createGlView = (
     const gSeen = new Set<string>();
     for (const g of f.ghosts) {
       if (g.s < meS - 2 * S_PER_M) continue;
+      // A ghost on top of your car (on the grid, where every ghost starts from your spot) would
+      // wrap around it: hidden until one of you moves out of the other's path.
+      if (
+        meCar &&
+        Math.abs(g.s - meS) < CAR_LEN &&
+        Math.abs(g.x - meCar.x) < 60
+      )
+        continue;
       const geos = geosOf(g.model);
       if (!geos) continue;
       gSeen.add(g.key);
