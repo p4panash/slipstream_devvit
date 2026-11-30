@@ -98,6 +98,18 @@ The user asked for a better drift animation and a lane-change animation (the old
 
 **Next:** see `TODO.md` (braking lines instead of grip/hold numbers).
 
+## Racing line (30 Nov)
+
+The user asked for braking lines instead of the grip/hold numbers, then: "The racing line should be over multiple lanes, because there will be curves that will be better to attack them from lane 3 then move gradually to the first 1". Inside lane was always quickest before (grip depended only on your lane), so the engine had to reward a crossing line first. The user chose outside-in-outside.
+
+- **Engine:** each car remembers where across the road it turned in and how far in it got before the apex (`Car.lineAt/lineFrom/lineApex`). `lineCredit`: before the apex, how far in you've come since turn-in; after it, what you crossed in is kept only as far as you move back out, fading by the exit if you stay inside. `lineGrip` raises the lane grip by `CORNER_SPECS[type].line` ‰ for crossing the whole road (hairpin 450, medium 300, gentle/esse 250, carousel 200). Over the limit, a swipe toward the inside stalls (`lc` doesn't advance) until the grip is back: without that, chaining swipes dodged the understeer and a line could carry 79 km/h into a 39 km/h hairpin.
+- **Bug fixed:** `gripAt` was given the race position, so on laps 2 and 3 every corner had its full exit grip (+25%) from turn-in. It takes the lap position now (test: over the limit on lap 2 runs wide).
+- **`src/shared/line.ts`:** `findLines` runs a solo expert on a clean copy of the circuit (no hazards or crates) and, corner by corner on lap 2, does coordinate descent over entry/apex/exit lane, when the swipes start (‰ of the corner), the gap between swipes and the braking speed, from 8 starts (each lane held, each outside lane cut to the inside), timed from just after the previous corner to a little way down the next straight (snapshots with `structuredClone`). About 200 ms per circuit; cached per seed (`racingLines`). `guidesOf` records lap 2 of the run on the lines: the path and braking zone per corner, for painting. `brakeTarget`: the line's speed when you're in its entry lane, else your lane's grip.
+- **Driver:** `CornerLine` and `Skill.lines` (per race corner, like `plan`). A bot on a line moves to its entry lane, swipes toward the apex from `inAt`, toward the exit from `outAt`; kept out of the entry lane by traffic, it brakes for the lane it's in. `expertSkill(track, tier)` in `pool.ts`; house experts, pool bots that know the line and the autopilot use it. The old lane-plan descent (`expertPlan`) is now the line's entry lanes.
+- **View:** the road numbers, the callout's lane numbers and the HUD's "brake to"/"grip" are gone. `gl.ts` paints each corner's guide as a cyan ribbon (smoothed, cut into 8 m pieces for culling), amber for 14 m before the braking zone, red through it. Tokens `--a-line`, `--a-line-warn`, `--a-line-brake`. The BRAKE band, lane tint and brake lights are unchanged; the band and the callout's BRAKE use `brakeTarget`.
+- **Tests (5 new, 50 total):** grip on lap 2 = lap 1; the credit rules; the stalled swipe; on the test hairpin the found line comes in from outside, cuts to the inside and beats every single lane; the day's lines are deterministic, stay on the road and brake before turn-in.
+- **Tune after:** expert solo 58.6 s (the lap fix made single-lane driving slower: the same middle-lane bot is 64–69 s); the line is worth about 7 s a race solo. Bot inputs about 60 per race (was 29–38). In a field the expert loses 3–5 s and often finishes last: rivals hold the lanes the line needs. Drafting changes the place in 53%; blocking mean 0.41 s. See TODO.md "Open".
+
 ## Where things are
 
 - **Repo:** `~/Personal Projects/slipstream_devvit`, its own local git repo on `main`.
@@ -132,7 +144,7 @@ The user asked for a better drift animation and a lane-change animation (the old
 - **Corners:** each lane has its own length and safe speed (2.45 × r^0.625, built from square roots only).
   - The inside lane is shorter but slower.
   - Over 103% of the grip limit where you are across the road, the car **runs wide** (see "Driving feel" above).
-  - `corner.hold` is the speed to brake to. For the first half of an S it is the slower of the two halves in that lane, so one brake covers the whole S.
+  - (`corner.hold` was removed on 30 Nov; each corner uses its lane grip, raised by the racing line.)
 
 ### Car (`src/shared/sim.ts`, `physics.ts`)
 
@@ -176,10 +188,9 @@ The user asked for a better drift animation and a lane-change animation (the old
   - The draw range is 70 m behind and 240 m ahead.
   - Two schemes: **winter dusk** (dark) and a snowy afternoon (light), as CSS tokens `--c-*` in `styles/tokens.css`.
 - **Readability:**
-  - Each lane's number is painted on the road before each corner.
-  - A corner callout at the top shows the 4 lane numbers with your lane boxed.
+  - The day's **racing line** is painted on the road through every corner (cyan, amber then red where it brakes). No speed numbers anywhere (30 Nov).
+  - A corner callout at the top shows the corner's name, the distance and a BRAKE flash.
   - A **red BRAKE band across your lane** marks where to start braking at your current speed, and your lane is tinted red up to the corner.
-  - The speed box says "brake to 71" (amber, then red) or "hold 71".
   - Wind lines show behind every car on straights, and a cyan tunnel lights up while you draft.
   - The slingshot meter shows "Swipe to slingshot".
   - The car holding you gets a red name tag, and brake lights show.

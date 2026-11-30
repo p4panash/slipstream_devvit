@@ -10,6 +10,7 @@ import type { Track } from '../shared/track';
 import { hazardOn } from '../shared/track';
 import type { Geo } from './geometry';
 import { ROAD_HALF_M, buildGeo, latOf, pointAt } from './geometry';
+import { racingLines } from '../shared/line';
 import type { DrawCar, Frame, FrameExtras, Palette } from './frame';
 
 export type GlView = {
@@ -777,30 +778,103 @@ export const createGlView = (
     scene.add(g);
     fixed.push({ m, obj: g });
   }
-  // Lane speeds painted 26 m before each corner.
-  for (const c of track.segments) {
-    if (c.kind !== 'corner') continue;
-    const low = Math.min(...c.safe);
-    const t = canvasTexture(512, 128, (x) => {
-      x.font = '900 104px system-ui, sans-serif';
-      x.textAlign = 'center';
-      x.textBaseline = 'middle';
-      c.safe.forEach((v, l) => {
-        x.fillStyle = v === low ? pal.paintLow : pal.paint;
-        x.fillText(
-          v >= 32_000 ? '▲' : String(Math.round((v * 3.6) / 1000)),
-          (l + 0.5) * 128,
-          68
-        );
+  // The racing line: the day's fastest way through each corner, painted on the road, red where
+  // it brakes (amber just before), fading in and out at its ends. Cut into short pieces so only
+  // the stretch near the camera is drawn.
+  const lineMat = keep(
+    new THREE.MeshBasicMaterial({
+      vertexColors: true,
+      transparent: true,
+      depthWrite: false,
+      side: THREE.DoubleSide,
+      polygonOffset: true,
+      polygonOffsetFactor: -4,
+      polygonOffsetUnits: -4,
+    })
+  );
+  const lineCol = colour(pal.line);
+  const lineA = alphaOf(pal.line);
+  const brakeCol = colour(pal.lineBrake);
+  const warnCol = colour(pal.lineWarn);
+  const LINE_W = 0.5;
+  const PIECE_M = 8;
+  for (const g of racingLines(track).guides) {
+    // The engine moves across in straight steps; the paint follows a smoothed curve through them.
+    let lats = g.path.map((p) => latOf(p.x));
+    for (let pass = 0; pass < 3; pass++)
+      lats = lats.map((_, i) => {
+        let sum = 0;
+        let n = 0;
+        for (
+          let k = Math.max(0, i - 3);
+          k <= Math.min(lats.length - 1, i + 3);
+          k++
+        ) {
+          sum += lats[k] ?? 0;
+          n++;
+        }
+        return sum / n;
       });
-    });
-    const mat = decalMat(t);
+    const pts = g.path.map((p, i) => ({
+      m: p.s / S_PER_M,
+      lat: lats[i] ?? latOf(p.x),
+    }));
+    const first = pts[0];
+    const last = pts[pts.length - 1];
+    if (!first || !last) continue;
+    const bFrom = g.brakeFrom / S_PER_M;
+    const bTill = g.brakeTill / S_PER_M;
+    const rgbaAt = (m: number): [number, number, number, number] => {
+      const fade = Math.min(1, (m - first.m) / 15, (last.m - m) / 15);
+      const a = Math.max(0, fade) * lineA;
+      if (g.brakeFrom >= 0 && m >= bFrom && m <= bTill)
+        return [brakeCol.r, brakeCol.g, brakeCol.b, Math.max(a, 0.9)];
+      if (g.brakeFrom >= 0 && m < bFrom && m > bFrom - 14) {
+        const k = Math.min(1, (m - (bFrom - 14)) / 6);
+        const c = lineCol.clone().lerp(warnCol, k);
+        return [c.r, c.g, c.b, Math.max(a, 0.85)];
+      }
+      return [lineCol.r, lineCol.g, lineCol.b, a];
+    };
     for (let lap = -1; lap <= 3; lap++) {
-      const m = lap * lapM + c.start / S_PER_M - 26;
-      // The texture's top is at the far end, so the numbers read upright as you drive toward them.
-      const d = decal(m, m + 3.4, -half, half, mat, 0.035, 2);
-      scene.add(d);
-      fixed.push({ m, obj: d });
+      const base = lap * lapM;
+      let i = 0;
+      while (i < pts.length - 1) {
+        const m0 = pts[i]?.m ?? 0;
+        let j = i + 1;
+        while (j < pts.length - 1 && (pts[j]?.m ?? 0) - m0 < PIECE_M) j++;
+        const n = j - i + 1;
+        const pos = new Float32Array(n * 2 * 3);
+        const col = new Float32Array(n * 2 * 4);
+        const idx: number[] = [];
+        for (let k = 0; k < n; k++) {
+          const p = pts[i + k];
+          if (!p) continue;
+          const a = wp(base + p.m, p.lat - LINE_W / 2, 0.036);
+          const b = wp(base + p.m, p.lat + LINE_W / 2, 0.036);
+          pos.set([a.x, a.y, a.z, b.x, b.y, b.z], k * 6);
+          const c = rgbaAt(p.m);
+          col.set([...c, ...c], k * 8);
+          if (k < n - 1)
+            idx.push(
+              k * 2,
+              k * 2 + 2,
+              k * 2 + 1,
+              k * 2 + 1,
+              k * 2 + 2,
+              k * 2 + 3
+            );
+        }
+        const geom = keep(new THREE.BufferGeometry());
+        geom.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+        geom.setAttribute('color', new THREE.BufferAttribute(col, 4));
+        geom.setIndex(idx);
+        const mesh = new THREE.Mesh(geom, lineMat);
+        mesh.frustumCulled = false;
+        scene.add(mesh);
+        fixed.push({ m: base + m0, obj: mesh });
+        i = j;
+      }
     }
   }
   // Hazards: oil and cones.

@@ -15,13 +15,13 @@ import type { Driver, Race } from '../shared/sim';
 import {
   createReplay,
   finishPlace,
-  gripAt,
   lateral,
   rivalTimeMs,
   step,
 } from '../shared/sim';
+import { brakeTarget } from '../shared/line';
 import { displayName } from '../shared/story';
-import { nextCorner, segmentAt } from '../shared/track';
+import { cornersPerLap, nextCorner, segmentAt } from '../shared/track';
 import type { GlView } from './gl';
 import { createGlView } from './gl';
 import { latOf } from './geometry';
@@ -76,7 +76,6 @@ export const Stage = ({
   const wrap = useRef<HTMLDivElement>(null);
   const canvas = useRef<HTMLCanvasElement>(null);
   const tagCanvas = useRef<HTMLCanvasElement>(null);
-  const speedTarget = useRef<HTMLElement>(null);
   const hudLap = useRef<HTMLSpanElement>(null);
   const hudPos = useRef<HTMLSpanElement>(null);
   const hudTime = useRef<HTMLSpanElement>(null);
@@ -225,6 +224,7 @@ export const Stage = ({
     let champ: Race | null = null;
     // The sim steps at a fixed 60 Hz; the screen may refresh faster or unevenly. Each frame is drawn
     // at the exact moment between the last two steps (alpha), so motion is smooth on any display.
+    const perLap = Math.max(1, cornersPerLap(scene.track));
     let prevMeS = Number.NaN;
     let prevMeX = 0;
     let lastX = 100;
@@ -497,7 +497,7 @@ export const Stage = ({
         {
           const nc = nextCorner(r.track, r.me.s);
           const lane = r.me.lc >= 0 ? r.me.to : r.me.lane;
-          const safe = nc.corner.safe[lane] ?? VMAX;
+          const safe = brakeTarget(r.track, nc.corner, nc.index % perLap, lane);
           const distM = (nc.at - r.me.s) / S_PER_M;
           if (r.me.s < nc.at && safe < VMAX && distM < 160 && r.me.v > safe) {
             const needM =
@@ -506,7 +506,6 @@ export const Stage = ({
               m: nc.at / S_PER_M - needM - 2,
               entry: nc.at / S_PER_M,
               lane,
-              target: kmh(safe),
               urgent: distM < needM + 4,
             };
           }
@@ -561,13 +560,13 @@ export const Stage = ({
         if (co) {
           const distM = Math.max(0, Math.round((nc.at - r.me.s) / S_PER_M));
           const lane = r.me.lc >= 0 ? r.me.to : r.me.lane;
-          const safe = nc.corner.safe[lane] ?? VMAX;
+          const safe = brakeTarget(r.track, nc.corner, nc.index % perLap, lane);
           const inCorner = r.me.s >= nc.at;
           const hot = !inCorner && r.me.v * 100 > safe * SLIDE_TOLERANCE;
           // Braking distance at 20 m/s², plus 0.6 s to react (BRAKE) or 1.6 s (amber warning).
           const needM = Math.max(
             0,
-            (r.me.v * r.me.v - safe * safe) / (2 * 330 * 60 * 1000)
+            (r.me.v * r.me.v - safe * safe) / (2 * BRAKE * TICK_HZ * 1000)
           );
           const vM = r.me.v / 1000;
           const urgent = hot && distM < needM + vM * 0.6;
@@ -579,31 +578,7 @@ export const Stage = ({
               : warn
                 ? 'warn'
                 : 'ok';
-          const lanes = nc.corner.safe
-            .map(
-              (v, i) =>
-                `<b data-me="${i === lane ? 1 : 0}" data-low="${v === Math.min(...nc.corner.safe) ? 1 : 0}">${v >= 32_000 ? 'flat' : kmh(v)}</b>`
-            )
-            .join('');
-          const st = speedTarget.current;
-          if (st) {
-            const show = !inCorner && safe < VMAX && distM < 200;
-            st.textContent = show
-              ? `brake to ${kmh(safe)}`
-              : inCorner
-                ? `grip ${kmh(gripAt(nc.corner, lateral(r.me), r.me.s))}`
-                : 'km/h';
-            st.dataset.state = show
-              ? urgent
-                ? 'brake'
-                : warn
-                  ? 'warn'
-                  : r.me.v * 100 > safe * SLIDE_TOLERANCE
-                    ? 'warn'
-                    : 'ok'
-              : '';
-          }
-          co.innerHTML = `<span class="co-name">${nc.corner.name}</span><span class="co-dist">${inCorner ? 'now' : `${distM} m`}</span><span class="co-lanes">${lanes}</span>${urgent ? '<span class="co-brake">BRAKE</span>' : ''}`;
+          co.innerHTML = `<span class="co-name">${nc.corner.name}</span><span class="co-dist">${inCorner ? 'now' : `${distM} m`}</span>${urgent ? '<span class="co-brake">BRAKE</span>' : ''}`;
         }
       } else {
         // Race of Champions: replay the top runs together; the camera follows the leader.
@@ -750,7 +725,7 @@ export const Stage = ({
         <div className="hud-bottom">
           <div className="speed">
             <div ref={speedEl}>0</div>
-            <small ref={speedTarget}>km/h</small>
+            <small>km/h</small>
           </div>
           <div className="meter">
             <div className="meter-bar">

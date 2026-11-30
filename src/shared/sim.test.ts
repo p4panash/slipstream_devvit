@@ -1,6 +1,7 @@
 import { describe, expect, test } from 'vitest';
 import type { SkillTier } from './driver';
-import { constPlan, makeDriver, tierSkill } from './driver';
+import { constPlan, lapPlan, makeDriver, perRace, tierSkill } from './driver';
+import { findLines } from './line';
 import {
   BRAKE,
   HAZARD_FROM_LINE,
@@ -46,7 +47,11 @@ import {
   MAX_TICKS,
   alongside,
   createRace,
+  gripAt,
+  inward,
   lateral,
+  lineCredit,
+  lineGrip,
   replayInputs,
   rivalTimeMs,
   runRace,
@@ -56,6 +61,7 @@ import {
 } from './sim';
 import type { Straight, Track } from './track';
 import {
+  corners,
   hazardOn,
   insideLane,
   makeCorner,
@@ -321,6 +327,109 @@ describe('corners', () => {
     while (r.me.s < 300 * S_PER_M + hp.len - S_PER_M) step(r);
     expect(r.me.v).toBeGreaterThan(Math.floor((atApex * 115) / 100));
     expect(r.log.some((e) => e.k === 'slide')).toBe(false);
+  });
+});
+
+describe('the racing line', () => {
+  const hp = makeCorner('hairpin', 'R', 300 * S_PER_M, 'x');
+  const IN = insideLane(hp);
+  const OUT = LANES - 1 - IN;
+  const half = Math.floor(hp.len / 2);
+  const W = (LANES - 1) * 100;
+
+  test('grip is the same on every lap (lap position, not race position)', () => {
+    const tr = testTrack();
+    const p = hp.start + 10 * S_PER_M;
+    // The second half's opening up is measured from the corner, so turn-in is just the lane's grip.
+    expect(gripAt(hp, 100, p)).toBe(hp.safe[1]);
+    const r = createRace(tr, [], undefined, IN);
+    r.me.s = tr.lapLen + hp.start + 5 * S_PER_M;
+    r.me.v = Math.floor(((hp.safe[IN] ?? 0) * 110) / 100);
+    step(r);
+    // Over the limit on lap 2 as on lap 1: it runs wide.
+    expect(r.me.drift).toBeGreaterThan(0);
+  });
+
+  test('crossing in before the apex earns grip; staying in after it, the credit fades by the exit', () => {
+    const from = inward(hp, OUT * 100);
+    expect(from).toBe(0);
+    // Before the apex: how far in you've come since turn-in.
+    expect(lineCredit(hp, from, W, W, hp.start + 10)).toBe(W);
+    expect(lineCredit(hp, from, 0, 0, hp.start + 10)).toBe(0);
+    // Turning in from the inside lane earns nothing.
+    expect(lineCredit(hp, W, W, W, hp.start + 10)).toBe(0);
+    // After the apex, still on the inside: it fades to nothing at the exit.
+    expect(lineCredit(hp, from, W, W, hp.start + half)).toBe(W);
+    expect(lineCredit(hp, from, W, W, hp.start + hp.len)).toBe(0);
+    // Unwinding back out keeps it.
+    expect(lineCredit(hp, from, W, 0, hp.start + hp.len)).toBe(W);
+    // The full swing raises the inside lane's grip by the corner's bonus.
+    expect(lineGrip(hp, IN * 100, hp.start + 10, W)).toBeGreaterThan(
+      Math.floor(((hp.safe[IN] ?? 0) * 140) / 100)
+    );
+  });
+
+  test('over the limit, a swipe toward the inside waits for the grip', () => {
+    const r = createRace(testTrack(), [], undefined, OUT);
+    r.me.s = hp.start + S_PER_M;
+    r.me.v = Math.floor(((hp.safe[OUT] ?? 0) * 140) / 100);
+    step(r, [IN > OUT ? 'R' : 'L']);
+    const lc = r.me.lc;
+    expect(lc).toBeGreaterThanOrEqual(0);
+    runTicks(r, 5);
+    // Still far over: the change hasn't moved on.
+    expect(r.me.lc).toBe(lc);
+  });
+
+  /** A solo run through the test hairpin with a driver: ticks to 100 m past the exit. */
+  const through = (skill: Parameters<typeof makeDriver>[1]): number => {
+    const tr = testTrack();
+    const r = createRace(tr, [], undefined, skill.plan[0] ?? 1);
+    const d = makeDriver(tr, skill, 'through');
+    while (r.me.s < hp.start + hp.len + 100 * S_PER_M) step(r, d(r));
+    return r.tick;
+  };
+
+  test('outside, in to the apex and back out beats every single lane', () => {
+    const tr = testTrack();
+    const { lines } = findLines(tr);
+    const line = lines[0];
+    expect(line).toBeDefined();
+    if (!line) return;
+    expect(line.entry).not.toBe(IN);
+    expect(line.apex).toBe(IN);
+    const onLine = through(
+      tierSkill('expert', lapPlan([line.entry]), perRace(lines, null))
+    );
+    for (let l = 0; l < LANES; l++)
+      expect(onLine).toBeLessThan(
+        through(tierSkill('expert', constPlan(tr, l)))
+      );
+  });
+
+  test("the day's lines are the same every time, stay on the road and brake before turn-in", () => {
+    const tr = makeTrack('2026-11-30');
+    const a = findLines(tr);
+    const b = findLines(tr);
+    expect(b).toEqual(a);
+    const cs = corners(tr);
+    expect(a.lines.length).toBe(cs.length);
+    a.guides.forEach((g, k) => {
+      const c = cs[k];
+      if (!c) return;
+      expect(g.path.length).toBeGreaterThan(10);
+      for (const p of g.path) {
+        expect(p.x).toBeGreaterThanOrEqual(-VERGE_AT);
+        expect(p.x).toBeLessThanOrEqual(W + VERGE_AT);
+      }
+      if (g.brakeFrom >= 0) {
+        expect(g.brakeFrom).toBeLessThanOrEqual(g.brakeTill);
+        expect(g.brakeFrom).toBeLessThan(c.start);
+      }
+    });
+    // The hairpin needs the brakes.
+    const hi = cs.findIndex((c) => c.type === 'hairpin');
+    expect(a.guides[hi]?.brakeFrom ?? -1).toBeGreaterThanOrEqual(0);
   });
 });
 

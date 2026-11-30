@@ -16,6 +16,21 @@ import { alongside } from './sim';
 import type { Track } from './track';
 import { corners, hazardOn, nextCorner } from './track';
 
+/**
+ * A racing line through one corner: in from lane `entry`, swiping toward `apex` from `inAt` and
+ * back out toward `exit` from `outAt` (both ‰ of the corner; negative is before turn-in), one swipe
+ * every `gap` ticks, braking first to `brakeTo` (mm/s).
+ */
+export type CornerLine = {
+  entry: number;
+  apex: number;
+  exit: number;
+  inAt: number;
+  outAt: number;
+  gap: number;
+  brakeTo: number;
+};
+
 /** How a bot drives. All distances in metres, all percentages 0–100. */
 export type Skill = {
   /** Aim this % under the corner's safe speed. */
@@ -26,6 +41,8 @@ export type Skill = {
   noise: number;
   /** Lane for each of the race's corners (3 per lap × 3 laps). */
   plan: number[];
+  /** A racing line for each of the race's corners (like `plan`); null or missing: it holds its planned lane. */
+  lines: (CornerLine | null)[];
   /** Chance to see a hazard and change lane. */
   hazardSeeing: number;
   /** Pulls out of a held position after this many ticks; 0 = never. */
@@ -45,12 +62,16 @@ export type Skill = {
 export const constPlan = (track: Track, lane: number): number[] =>
   Array.from({ length: corners(track).length * LAPS }, () => lane);
 
+/** One entry per corner of the lap, repeated for every lap. */
+export const perRace = <T>(lap: readonly T[], none: T): T[] =>
+  Array.from(
+    { length: lap.length * LAPS },
+    (_, i) => lap[i % lap.length] ?? none
+  );
+
 /** A per-lap plan (one lane per corner of the lap) repeated for every lap. */
 export const lapPlan = (lanes: readonly number[]): number[] =>
-  Array.from(
-    { length: lanes.length * LAPS },
-    (_, i) => lanes[i % lanes.length] ?? 1
-  );
+  perRace(lanes, 1);
 
 /** The inside lane of each corner of the lap. */
 export const insidePlan = (track: Track): number[] =>
@@ -141,15 +162,32 @@ export const makeDriver = (
     held = me.blockedBy >= 0 ? held + 1 : 0;
     const nc = nextCorner(track, me.s);
     const inCorner = me.s >= nc.at;
-    const planned = skill.plan[nc.index] ?? 1;
+    const line = skill.lines[nc.index] ?? null;
+    const planned = line ? line.entry : (skill.plan[nc.index] ?? 1);
     const dist = nc.at - me.s;
     const near = !inCorner && dist < skill.decideM * S_PER_M;
     const laneNow = me.lc >= 0 ? me.to : me.lane;
-    const aim = near ? planned : laneNow;
+    let aim = near ? planned : laneNow;
+    /** On a line: swipe toward its apex, then its exit, at the line's own pace. */
+    let onLine = false;
+    if (line) {
+      const pr = Math.floor(((me.s - nc.at) * 1000) / nc.corner.len);
+      if (pr >= line.outAt) aim = line.exit;
+      else if (pr >= line.inAt) aim = line.apex;
+      onLine = pr >= Math.min(line.inAt, 0);
+    }
 
     // Brake once for the corner: press at the braking point, release so that the car
     // re-accelerates to the planned lane's target speed exactly at the turn-in.
-    const safeHere = nc.corner.safe[near ? planned : laneNow] ?? 10_000;
+    // Kept out of the line's entry lane (traffic), it brakes for the lane it's in instead.
+    const lineOn =
+      line !== null &&
+      (laneNow === line.entry ||
+        Math.floor(((me.s - nc.at) * 1000) / nc.corner.len) >= line.inAt);
+    const safeHere =
+      line && lineOn
+        ? line.brakeTo
+        : (nc.corner.safe[line ? laneNow : near ? planned : laneNow] ?? 10_000);
     const vt = Math.floor((safeHere * (100 - skill.margin)) / 100);
     let wantBrake = me.brake;
     if (!inCorner) {
@@ -204,6 +242,8 @@ export const makeDriver = (
       }
       if (aim !== me.lane) {
         tryMove(r, aim, keys);
+        if (onLine && line && keys.length > 0)
+          cooldown = r.tick + Math.max(line.gap, 20);
         return keys;
       }
       // Traffic: held too long, or a full slingshot.
@@ -234,7 +274,11 @@ const clearAhead = (r: Race, lane: number): number => {
 // Skill ladder. The plan is filled in per track (see pool.ts).
 export type SkillTier = 'rookie' | 'club' | 'quick' | 'expert';
 
-export const tierSkill = (tier: SkillTier, plan: number[]): Skill => {
+export const tierSkill = (
+  tier: SkillTier,
+  plan: number[],
+  lines: (CornerLine | null)[] = []
+): Skill => {
   switch (tier) {
     case 'rookie':
       return {
@@ -242,6 +286,7 @@ export const tierSkill = (tier: SkillTier, plan: number[]): Skill => {
         early: 10,
         noise: 8,
         plan,
+        lines,
         hazardSeeing: 25,
         patience: 0,
         slingAt: 0,
@@ -254,6 +299,7 @@ export const tierSkill = (tier: SkillTier, plan: number[]): Skill => {
         early: 4,
         noise: 5,
         plan,
+        lines,
         hazardSeeing: 55,
         patience: 90,
         slingAt: 0,
@@ -266,6 +312,7 @@ export const tierSkill = (tier: SkillTier, plan: number[]): Skill => {
         early: 1,
         noise: 3,
         plan,
+        lines,
         hazardSeeing: 80,
         patience: 40,
         slingAt: 800,
@@ -278,6 +325,7 @@ export const tierSkill = (tier: SkillTier, plan: number[]): Skill => {
         early: 0,
         noise: 0,
         plan,
+        lines,
         hazardSeeing: 100,
         patience: 15,
         slingAt: 600,

@@ -30,8 +30,9 @@
   --a-kerb-b: #f6f3ff;
   --a-edge: #f6f3ff;
   --a-lane: rgba(246, 243, 255, 0.8);
-  --a-paint: rgba(255, 255, 255, 0.85);
-  --a-paint-low: #ffd23f;
+  --a-line: rgba(64, 214, 255, 0.8);
+  --a-line-warn: #ffb020;
+  --a-line-brake: #ff2a2a;
   --a-pine: #1f5a5a;
   --a-pine-hi: #27706a;
   --a-pine-snow: #eef0ff;
@@ -99,8 +100,9 @@
   --a-kerb-b: #ffffff;
   --a-edge: #ffffff;
   --a-lane: rgba(255, 255, 255, 0.85);
-  --a-paint: rgba(255, 255, 255, 0.9);
-  --a-paint-low: #ffd23f;
+  --a-line: rgba(0, 170, 255, 0.8);
+  --a-line-warn: #ff9d00;
+  --a-line-brake: #ff1f1f;
   --a-pine: #138a5e;
   --a-pine-hi: #1fae73;
   --a-pine-snow: #ffffff;

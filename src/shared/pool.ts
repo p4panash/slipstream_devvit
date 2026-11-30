@@ -1,19 +1,21 @@
-import type { Skill, SkillTier } from './driver';
+import type { CornerLine, Skill, SkillTier } from './driver';
 import {
   constPlan,
   insidePlan,
   lapPlan,
   makeDriver,
+  perRace,
   tierSkill,
 } from './driver';
 import { LANES, MERGE_TICKS, ROW_GAP, VMAX } from './physics';
 import type { Placed, Recording } from './recording';
 import { playback } from './recording';
+import { racingLines } from './line';
 import { makeRng } from './rng';
 import type { Driver, Race, RaceOpts } from './sim';
 import { DEFAULT_OPTS, rivalTimeMs, runRace, toRecording } from './sim';
 import type { Track } from './track';
-import { corners, insideLane } from './track';
+import { corners } from './track';
 
 export const FIELD_SIZE = 5;
 /** How many of the field are chosen by pace; the rest are drawn at random from the day's board. */
@@ -80,42 +82,19 @@ export const HOUSE: HouseSpec[] = [
   { name: 'Rookie', tier: 'rookie', line: 'inside' },
 ];
 
-/**
- * The best per-lap lane plan for an expert alone on the track: coordinate descent over the
- * lap's corners (each lane in turn), starting from the inside line.
- */
-export const expertPlan = (track: Track): number[] => {
-  const n = corners(track).length;
-  let lanes = corners(track).map((c) => insideLane(c));
-  let bestT = soloTime(track, tierSkill('expert', lapPlan(lanes)), 'plan');
-  for (let pass = 0; pass < 2; pass++) {
-    let improved = false;
-    for (let i = 0; i < n; i++) {
-      for (let l = 0; l < LANES; l++) {
-        if (l === lanes[i]) continue;
-        const cand = [...lanes];
-        cand[i] = l;
-        const t = soloTime(track, tierSkill('expert', lapPlan(cand)), 'plan');
-        if (t < bestT) {
-          bestT = t;
-          lanes = cand;
-          improved = true;
-        }
-      }
-    }
-    if (!improved) break;
-  }
-  return lapPlan(lanes);
-};
+/** The day's racing line: the lane each corner of the lap is entered from, for 3 laps. */
+export const expertPlan = (track: Track): number[] =>
+  lapPlan(racingLines(track).lines.map((l) => l.entry));
 
-const planCache = new Map<string, number[]>();
-export const cachedExpertPlan = (track: Track): number[] => {
-  const known = planCache.get(track.seed);
-  if (known) return known;
-  const p = expertPlan(track);
-  planCache.set(track.seed, p);
-  return p;
-};
+/** The day's racing line through each of the race's corners. */
+export const expertLines = (track: Track): (CornerLine | null)[] =>
+  perRace<CornerLine | null>(racingLines(track).lines, null);
+
+export const cachedExpertPlan = expertPlan;
+
+/** A tier's skill on the day's racing line. */
+export const expertSkill = (track: Track, tier: SkillTier): Skill =>
+  tierSkill(tier, expertPlan(track), expertLines(track));
 
 export const soloTime = (track: Track, skill: Skill, seed: string): number =>
   runRace(track, [], makeDriver(track, skill, seed)).me.timeMs;
@@ -296,7 +275,10 @@ export const houseDrivers = (track: Track): Recording[] =>
       id: `house-${i}`,
       name: h.name,
       house: true,
-      skill: tierSkill(h.tier, linePlan(track, h.line)),
+      skill:
+        h.line === 'expert'
+          ? expertSkill(track, h.tier)
+          : tierSkill(h.tier, linePlan(track, h.line)),
     };
     return toRecording(raceBot(track, bot, []), bot.id, bot.name, true);
   });
@@ -325,13 +307,11 @@ export const poolBots = (track: Track, n: number): Bot[] => {
           : tier === 'club'
             ? 35
             : 10;
-    let plan: number[];
-    if (lineRoll < knows) plan = cachedExpertPlan(track);
-    else {
-      // A homemade line: a random lane per corner of the lap.
-      plan = lapPlan(corners(track).map(() => rng.int(LANES)));
-    }
-    const base = tierSkill(tier, plan);
+    // Knows the racing line, or drives a homemade one: a random lane per corner of the lap.
+    const base =
+      lineRoll < knows
+        ? expertSkill(track, tier)
+        : tierSkill(tier, lapPlan(corners(track).map(() => rng.int(LANES))));
     const skill: Skill = {
       ...base,
       margin: Math.max(0, base.margin + rng.int(5) - 2),

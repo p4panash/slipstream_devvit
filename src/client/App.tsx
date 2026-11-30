@@ -1,11 +1,11 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { makeDriver, tierSkill } from '../shared/driver';
+import { makeDriver } from '../shared/driver';
 import { LANES, LAPS, S_PER_M } from '../shared/physics';
 import type { CarDay, Day } from '../shared/pool';
 import {
   FIELD_SIZE,
   asGhost,
-  cachedExpertPlan,
+  expertSkill,
   chooseField,
   medianTime,
   placeField,
@@ -65,11 +65,7 @@ type Phase =
   | { k: 'champions' };
 
 const autopilot = (day: Day): Driver =>
-  makeDriver(
-    day.track,
-    tierSkill('quick', cachedExpertPlan(day.track)),
-    'you-autopilot'
-  );
+  makeDriver(day.track, expertSkill(day.track, 'quick'), 'you-autopilot');
 
 /** For quick looks: the first tick of the autopilot race where a moment happens. */
 const findMoment = (

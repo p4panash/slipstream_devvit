@@ -20,8 +20,9 @@ export type Palette = Record<
   | 'kerbB'
   | 'edge'
   | 'lane'
-  | 'paint'
-  | 'paintLow'
+  | 'line'
+  | 'lineWarn'
+  | 'lineBrake'
   | 'pine'
   | 'pineHi'
   | 'pineSnow'
@@ -76,8 +77,9 @@ const KEYS: (keyof Palette)[] = [
   'kerbB',
   'edge',
   'lane',
-  'paint',
-  'paintLow',
+  'line',
+  'lineWarn',
+  'lineBrake',
   'pine',
   'pineHi',
   'pineSnow',
@@ -139,8 +141,9 @@ export const readPalette = (el: HTMLElement): Palette => {
     kerbB: out.kerbB ?? '#f0f',
     edge: out.edge ?? '#f0f',
     lane: out.lane ?? '#f0f',
-    paint: out.paint ?? '#f0f',
-    paintLow: out.paintLow ?? '#f0f',
+    line: out.line ?? '#f0f',
+    lineWarn: out.lineWarn ?? '#f0f',
+    lineBrake: out.lineBrake ?? '#f0f',
     pine: out.pine ?? '#f0f',
     pineHi: out.pineHi ?? '#f0f',
     pineSnow: out.pineSnow ?? '#f0f',
@@ -233,7 +236,6 @@ export type BrakeLine = {
   /** Where the corner starts (metres). */
   entry: number;
   lane: number;
-  target: number;
   urgent: boolean;
 };
 

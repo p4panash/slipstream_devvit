@@ -136,34 +136,8 @@ button {
   color: var(--muted);
   min-width: 34px;
 }
-.co-lanes {
-  display: flex;
-  gap: 3px;
-}
-.co-lanes b {
-  min-width: 30px;
-  text-align: center;
-  border-radius: 6px;
-  padding: 1px 3px;
-  background: rgba(127, 140, 170, 0.18);
-  font-weight: 650;
-}
-.co-lanes b[data-low='1'] {
-  color: var(--accent);
-}
-.co-lanes b[data-me='1'] {
-  outline: 2px solid var(--text);
-}
-.callout[data-state='warn'] .co-lanes b[data-me='1'] {
-  outline-color: var(--accent);
-}
 .callout[data-state='brake'] {
   border-color: var(--bad);
-}
-.callout[data-state='brake'] .co-lanes b[data-me='1'] {
-  outline-color: var(--bad);
-  background: var(--bad);
-  color: #fff;
 }
 .co-brake {
   font-weight: 800;

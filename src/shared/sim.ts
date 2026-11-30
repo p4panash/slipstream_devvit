@@ -60,7 +60,14 @@ import type {
 } from './recording';
 import { occupies, playback, timeMs, trapId } from './recording';
 import type { Corner, Track } from './track';
-import { hazardOn, insideLane, segmentAt, segmentIndexAt } from './track';
+import {
+  CORNER_SPECS,
+  hazardOn,
+  insideLane,
+  lapPos,
+  segmentAt,
+  segmentIndexAt,
+} from './track';
 
 export type Car = {
   s: number;
@@ -80,6 +87,14 @@ export type Car = {
   skidT: number;
   /** How far the car ran wide this tick (lane-hundredths; 0 with grip). For drawing. */
   drift: number;
+  /**
+   * The line through the corner we're in: the race position where that corner starts (-1 before
+   * the first one), how far toward the inside we were at turn-in, and the furthest in we got
+   * before the apex (lane-hundredths toward the inside, 0 = the outer lane's middle).
+   */
+  lineAt: number;
+  lineFrom: number;
+  lineApex: number;
   /** Index of the field car holding us back this tick, or -1. */
   blockedBy: number;
   /** Index of the field car we are drafting, or -1. */
@@ -529,6 +544,9 @@ export const createRace = (
       slipT: 0,
       skidT: 0,
       drift: 0,
+      lineAt: -1,
+      lineFrom: 0,
+      lineApex: 0,
       blockedBy: -1,
       draftOf: -1,
       refusedT: -1,
@@ -665,23 +683,85 @@ const laneLenNow = (c: Corner, me: Car): number => {
 };
 
 /**
- * The grip limit at lateral x, at position s on corner c: each lane's safe speed, blended between
- * lanes, rising over the second half as the corner opens up (not on an S: its halves are short and
- * lead into each other).
+ * The grip limit at lateral x, at lap position p on corner c: each lane's safe speed, blended
+ * between lanes, rising over the second half as the corner opens up (not on an S: its halves are
+ * short and lead into each other).
  */
-export const gripAt = (c: Corner, x: number, s: number): number => {
+export const gripAt = (c: Corner, x: number, p: number): number => {
   const cx = Math.max(0, Math.min((LANES - 1) * 100, x));
   const l0 = Math.min(LANES - 2, Math.floor(cx / 100));
   const a = c.safe[l0] ?? VMAX;
   const b = c.safe[l0 + 1] ?? a;
   const base = a + Math.trunc(((b - a) * (cx - l0 * 100)) / 100);
   const half = Math.floor(c.len / 2);
-  const into = s - c.start - half;
+  const into = p - c.start - half;
   if (into <= 0 || c.type === 'esse') return base;
   const gain = Math.floor(
     (EXIT_GAIN * Math.min(into, half)) / Math.max(1, half)
   );
   return base + Math.floor((base * gain) / 1000);
+};
+
+/** How far toward the inside of corner c lateral x is (lane-hundredths): 0 on the outer lane's middle. */
+export const inward = (c: Corner, x: number): number =>
+  insideLane(c) === 0 ? (LANES - 1) * 100 - x : x;
+
+/**
+ * The racing line's credit (lane-hundredths, 0 to the road's width): crossing toward the inside
+ * before the apex opens the corner up, and so does unwinding back out after it. Before the apex
+ * it's how far in you've come since turn-in (`from`). After it you keep what you crossed in
+ * (`apex` − `from`) only as far as you've moved back out; staying on the inside, it fades away by
+ * the exit (the line tightens). u is how far in you are now, p the lap position.
+ */
+export const lineCredit = (
+  c: Corner,
+  from: number,
+  apex: number,
+  u: number,
+  p: number
+): number => {
+  const half = Math.max(1, Math.floor(c.len / 2));
+  const into = p - c.start;
+  if (into < half) return Math.max(0, u - from);
+  const swing = Math.max(0, apex - from);
+  const q = Math.min(1000, Math.floor(((into - half) * 1000) / half));
+  return Math.max(
+    0,
+    Math.min(
+      swing,
+      Math.max(0, apex - u) + Math.floor((swing * (1000 - q)) / 1000)
+    )
+  );
+};
+
+/** The grip limit on a line: the lane grip where you are, raised by the line's credit. */
+export const lineGrip = (
+  c: Corner,
+  x: number,
+  p: number,
+  credit: number
+): number => {
+  const g = gripAt(c, x, p);
+  const gain = Math.floor(
+    (CORNER_SPECS[c.type].line * credit) / ((LANES - 1) * 100)
+  );
+  return g + Math.floor((g * gain) / 1000);
+};
+
+/** Our grip limit this tick on corner c (and the line memory updated for it). */
+const gripNow = (r: Race, c: Corner): number => {
+  const me = r.me;
+  const p = lapPos(r.track, me.s);
+  const at = me.s - (p - c.start);
+  const x = lateral(me);
+  const u = inward(c, x);
+  if (me.lineAt !== at) {
+    me.lineAt = at;
+    me.lineFrom = u;
+    me.lineApex = u;
+  } else if (p - c.start < Math.floor(c.len / 2))
+    me.lineApex = Math.max(me.lineApex, u);
+  return lineGrip(c, x, p, lineCredit(c, me.lineFrom, me.lineApex, u, p));
 };
 
 /** Off the road on the snow: run wide past the outer lane. */
@@ -771,7 +851,7 @@ export const step = (r: Race, keys: readonly InputKey[] = []): void => {
   const boosting = me.boostT > 0;
   const top = VMAX + (drafting ? DRAFT_V : 0) + (boosting ? me.boostV : 0);
   // Grip: over the limit where you are across the road, the car runs wide and the tyres scrub.
-  const grip = corner ? gripAt(corner, lateral(me), me.s) : 0;
+  const grip = corner ? gripNow(r, corner) : 0;
   const over = corner !== null && me.v * 100 > grip * SLIDE_TOLERANCE;
   const excess = over
     ? Math.floor((me.v * 1000) / Math.max(1, grip)) - 1000
@@ -813,7 +893,13 @@ export const step = (r: Race, keys: readonly InputKey[] = []): void => {
     ? Math.floor((me.v * corner.len) / laneLenNow(corner, me))
     : me.v;
   me.s += ds;
-  if (me.lc >= 0) {
+  // Over the limit, the car can't steer tighter: a swipe toward the inside waits for the grip.
+  const stalled =
+    corner !== null &&
+    over &&
+    me.lc >= 0 &&
+    inward(corner, me.to * 100) > inward(corner, me.lane * 100);
+  if (me.lc >= 0 && !stalled) {
     me.lc++;
     if (me.lc >= LANE_CHANGE_TICKS) {
       me.lane = me.to;

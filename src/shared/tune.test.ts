@@ -9,7 +9,8 @@ import { constPlan, makeDriver, tierSkill } from './driver';
 import { LANES } from './physics';
 import type { Bot, Day } from './pool';
 import {
-  cachedExpertPlan,
+  expertLines,
+  expertSkill,
   chooseField,
   placeField,
   raceBot,
@@ -18,6 +19,7 @@ import {
 } from './pool';
 import type { Recording } from './recording';
 import { formatTime } from './recording';
+import { racingLines } from './line';
 import type { RaceOpts } from './sim';
 import { runRace } from './sim';
 import type { Track } from './track';
@@ -46,23 +48,35 @@ const mean = (xs: number[]): number =>
 const placeOf = (myMs: number, field: Recording[]): number =>
   1 + field.filter((f) => f.timeMs < myMs).length;
 
-/** The live car's time with a plan, against a field. */
+/** Per race corner: -1 drives the racing line, 0–3 holds that lane through the corner. */
+const withChoices = (track: Track, skill: Skill, plan: number[]): Skill => {
+  const lines = expertLines(track);
+  return {
+    ...skill,
+    plan: plan.map((c, i) => (c < 0 ? (lines[i]?.entry ?? 1) : c)),
+    lines: plan.map((c, i) => (c < 0 ? (lines[i] ?? null) : null)),
+  };
+};
+
+/** The live car's time with a plan of choices, against a field. */
 const planTime = (
   track: Track,
   field: Recording[],
   skill: Skill,
   plan: number[],
   opts?: RaceOpts
-): number =>
-  runRace(
+): number => {
+  const sk = withChoices(track, skill, plan);
+  return runRace(
     track,
     placeField(field),
-    makeDriver(track, { ...skill, plan }, 'probe'),
+    makeDriver(track, sk, 'probe'),
     opts,
-    plan[0] ?? 1
+    sk.plan[0] ?? 1
   ).me.timeMs;
+};
 
-/** Coordinate descent over the 9 corner lanes, starting from `start`. */
+/** Coordinate descent over the corners (the racing line or a lane each), starting from `start`. */
 const bestPlan = (
   track: Track,
   field: Recording[],
@@ -74,7 +88,7 @@ const bestPlan = (
   for (let pass = 0; pass < 2; pass++) {
     let improved = false;
     for (let i = 0; i < plan.length; i++) {
-      for (let l = 0; l < LANES; l++) {
+      for (let l = -1; l < LANES; l++) {
         if (l === plan[i]) continue;
         const cand = [...plan];
         cand[i] = l;
@@ -90,6 +104,10 @@ const bestPlan = (
   }
   return { plan, ms };
 };
+
+/** L = the racing line, a digit = held in that lane. */
+const choiceStr = (plan: number[]): string =>
+  plan.map((c) => (c < 0 ? 'L' : String(c))).join('');
 
 test.skipIf(!process.env.TUNE)(
   'tuning report',
@@ -109,7 +127,15 @@ test.skipIf(!process.env.TUNE)(
         )
         .join(', ');
       out(
-        `- ${seed}: lap ${(tr.lapLen / 60000).toFixed(0)} m; ${cs}; hazards ${tr.hazards.map((h) => `${h.kind} lane ${h.lane}`).join(', ')}; expert lap plan ${cachedExpertPlan(tr).slice(0, corners(tr).length).join('-')}`
+        `- ${seed}: lap ${(tr.lapLen / 60000).toFixed(0)} m; ${cs}; hazards ${tr.hazards.map((h) => `${h.kind} lane ${h.lane}`).join(', ')}; racing line ${racingLines(
+          tr
+        )
+          .lines.map((l) =>
+            l.entry === l.apex && l.apex === l.exit
+              ? `${l.entry}`
+              : `${l.entry}>${l.apex}>${l.exit}`
+          )
+          .join(' ')}`
       );
     }
 
@@ -130,13 +156,9 @@ test.skipIf(!process.env.TUNE)(
           const r = runRace(
             tr,
             [],
-            makeDriver(
-              tr,
-              tierSkill(tier, cachedExpertPlan(tr)),
-              `${tier}-${i}`
-            ),
+            makeDriver(tr, expertSkill(tr, tier), `${tier}-${i}`),
             undefined,
-            cachedExpertPlan(tr)[0]
+            expertSkill(tr, tier).plan[0]
           );
           ts.push(r.me.timeMs);
           inputs.push(r.inputCount);
@@ -220,8 +242,8 @@ test.skipIf(!process.env.TUNE)(
       const tr = makeTrack(seed);
       const day = days.get(seed);
       if (!day) continue;
-      const expert = tierSkill('expert', cachedExpertPlan(tr));
-      const midSame = { ...expert, plan: constPlan(tr, 1) };
+      const expert = expertSkill(tr, 'expert');
+      const midSame = { ...expert, plan: constPlan(tr, 1), lines: [] };
       const naive: Skill = {
         ...tierSkill('club', constPlan(tr, 1)),
         noise: 0,
@@ -250,7 +272,7 @@ test.skipIf(!process.env.TUNE)(
     // 5. Does the solid field change the best line?
     out();
     out(
-      '## 5. Does the solid field change the best line? (expert driver, coordinate descent over the 9 corner lanes)'
+      '## 5. Does the solid field change the best line? (expert driver, coordinate descent: the racing line or a held lane at each corner; L = the line)'
     );
     out(
       '| Pool | Circuits where the best line changes | Corners changed (mean of 9) | Solo-best line in the field loses | Field-best vs solo-best, in the field |'
@@ -264,8 +286,13 @@ test.skipIf(!process.env.TUNE)(
         const tr = makeTrack(seed);
         const day = days.get(seed);
         if (!day) continue;
-        const expert = tierSkill('expert', cachedExpertPlan(tr));
-        const solo = bestPlan(tr, [], expert, cachedExpertPlan(tr));
+        const expert = expertSkill(tr, 'expert');
+        const solo = bestPlan(
+          tr,
+          [],
+          expert,
+          constPlan(tr, 0).map(() => -1)
+        );
         const pool = day.pool.slice(0, Math.abs(n));
         // n = -3: only the 3 strangers' runs, no house drivers at all.
         const field = n < 0 ? pool : chooseField(pool, day.house, solo.ms);
@@ -276,7 +303,7 @@ test.skipIf(!process.env.TUNE)(
         cornersChanged.push(diff);
         loses.push(soloInField - fieldBest.ms);
         out(
-          `  - pool ${n < 0 ? `${-n} runs only` : n}, ${seed}: solo-best ${solo.plan.join('')} → field-best ${fieldBest.plan.join('')}; solo line in field ${formatTime(soloInField)}, best ${formatTime(fieldBest.ms)}`
+          `  - pool ${n < 0 ? `${-n} runs only` : n}, ${seed}: solo-best ${choiceStr(solo.plan)} → field-best ${choiceStr(fieldBest.plan)}; solo line in field ${formatTime(soloInField)}, best ${formatTime(fieldBest.ms)}`
         );
       }
       out(

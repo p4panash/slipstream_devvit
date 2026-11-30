@@ -67,15 +67,20 @@ export type Track = {
   crates: Crate[];
 };
 
-type CornerSpec = { radiusM: number; degrees: number };
+/**
+ * `line`: the racing line's grip bonus (‰) for crossing the whole road, outside to inside before
+ * the apex (and back out after it). A real line through a sharp short corner is much wider than
+ * any lane; through a long 180° bend, only a little.
+ */
+type CornerSpec = { radiusM: number; degrees: number; line: number };
 export const CORNER_SPECS: Record<CornerKind, CornerSpec> = {
-  gentle: { radiusM: 70, degrees: 45 },
-  medium: { radiusM: 38, degrees: 90 },
-  hairpin: { radiusM: 17, degrees: 180 },
+  gentle: { radiusM: 70, degrees: 45, line: 250 },
+  medium: { radiusM: 38, degrees: 90, line: 300 },
+  hairpin: { radiusM: 17, degrees: 180, line: 450 },
   /** One half of an S-bend: two of these in opposite directions, back to back. */
-  esse: { radiusM: 30, degrees: 60 },
+  esse: { radiusM: 30, degrees: 60, line: 250 },
   /** The far end of the circuit: a wider 180° bend (its radius is solved per circuit). */
-  carousel: { radiusM: 40, degrees: 180 },
+  carousel: { radiusM: 40, degrees: 180, line: 200 },
 };
 /**
  * Safe speed = GRIP × r^(5/8) (m/s, r in m), built from square roots only (r^½ · r^⅛),
