@@ -1034,6 +1034,9 @@ export const createGlView = (
     tail: THREE.MeshBasicMaterial;
     /** Every material of the car, faded together when it's see-through. */
     fade: THREE.Material[];
+    /** Its coloured parts, and their depth-only twins (shown while it's see-through). */
+    parts: THREE.Mesh[];
+    depth: THREE.Mesh[];
     shadow: THREE.Mesh;
     colourKey: string;
     model: CarModelId;
@@ -1090,6 +1093,19 @@ export const createGlView = (
   const headMat = keep(
     new THREE.MeshBasicMaterial({ color: colour(pal.headlight) })
   );
+  /**
+   * See-through without seeing inside: a faded car or a ghost is first drawn into the depth buffer
+   * only, then tinted where its nearest surface is, so its wheels and far side never show through.
+   */
+  const depthOnly = keep(
+    new THREE.MeshBasicMaterial({
+      colorWrite: false,
+      depthWrite: true,
+      transparent: true,
+    })
+  );
+  const FADE_DEPTH = 5;
+  const FADE_COLOUR = 6;
   const makeCar = (model: CarModelId): CarObj => {
     const geos = geosOf(model);
     const g = new THREE.Group();
@@ -1133,17 +1149,38 @@ export const createGlView = (
       new THREE.Mesh(geos.rims, rim)
     );
     if (geos.trim) g.add(new THREE.Mesh(geos.trim, tyre));
+    const parts = g.children.filter(
+      (c): c is THREE.Mesh => c instanceof THREE.Mesh
+    );
+    const depth = parts.map((m) => {
+      const d = new THREE.Mesh(m.geometry, depthOnly);
+      d.renderOrder = FADE_DEPTH;
+      d.visible = false;
+      g.add(d);
+      return d;
+    });
     const shadow = new THREE.Mesh(shadowGeo, shadowMat);
     shadow.position.y = 0.04;
     g.add(shadow);
     scene.add(g);
     const fade = [body, cabin, tail, glass, head, tyre, rim];
-    return { g, body, cabin, tail, fade, shadow, colourKey: '', model };
+    return {
+      g,
+      body,
+      cabin,
+      tail,
+      fade,
+      parts,
+      depth,
+      shadow,
+      colourKey: '',
+      model,
+    };
   };
   const cars = new Map<string, CarObj>();
   // Ghosts: see-through shells with a dashed outline.
   type GhostObj = { g: THREE.Group; model: CarModelId; rank: number };
-  /** The top 3 in gold, silver and bronze: a see-through tint and a dashed outline each. */
+  /** The top 3 in gold, silver and bronze: a lit, see-through tint of their shape. */
   const medals = [pal.ghostGold, pal.ghostSilver, pal.ghostBronze].map((c) => ({
     shell: keep(
       new THREE.MeshLambertMaterial({
@@ -1154,38 +1191,22 @@ export const createGlView = (
         depthWrite: false,
       })
     ),
-    line: keep(
-      new THREE.LineDashedMaterial({
-        color: colour(c),
-        dashSize: 0.3,
-        gapSize: 0.2,
-        transparent: true,
-        opacity: 1,
-      })
-    ),
   }));
   const medalOf = (rank: number) =>
     medals[Math.max(0, Math.min(medals.length - 1, rank - 1))] ?? medals[0];
-  /** Each model's ghost outline (its sharper edges), built once. */
-  const ghostEdges = new Map<CarModelId, THREE.EdgesGeometry>();
-  const ghostEdgesOf = (id: CarModelId): THREE.EdgesGeometry => {
-    const known = ghostEdges.get(id);
-    if (known) return known;
-    const e = keep(new THREE.EdgesGeometry(geosOf(id).shell, 28));
-    ghostEdges.set(id, e);
-    return e;
-  };
   const ghosts = new Map<string, GhostObj>();
   const makeGhost = (model: CarModelId, rank: number): GhostObj => {
     const g = new THREE.Group();
     const geos = geosOf(model);
     const m = medalOf(rank);
     if (!m) return { g, model, rank };
-    const shell = new THREE.Mesh(geos.shell, m.shell);
-    const wheels = new THREE.Mesh(geos.tyres, m.shell);
-    const edges = new THREE.LineSegments(ghostEdgesOf(model), m.line);
-    edges.computeLineDistances();
-    g.add(shell, wheels, edges);
+    for (const geo of [geos.shell, geos.tyres]) {
+      const d = new THREE.Mesh(geo, depthOnly);
+      d.renderOrder = FADE_DEPTH + 2;
+      const c = new THREE.Mesh(geo, m.shell);
+      c.renderOrder = FADE_COLOUR + 2;
+      g.add(d, c);
+    }
     scene.add(g);
     return { g, model, rank };
   };
@@ -1465,12 +1486,20 @@ export const createGlView = (
         o.colourKey = col;
       }
       // Cars just behind you would hide your car: see-through.
-      const behind = !c.me && c.s < meS - 600 * 60;
+      // Only a car between the camera and yours, in your line, would hide it: that one alone fades.
+      const meX = f.cars.find((m) => m.me)?.x ?? c.x;
+      const behind =
+        !c.me &&
+        c.s < meS - CAR_LEN &&
+        c.s > meS - CAR_LEN - 9 * S_PER_M &&
+        Math.abs(c.x - meX) < 90;
       const op = c.phase || behind ? 0.45 : 1;
       for (const m of o.fade) {
         m.opacity = op;
         m.depthWrite = op === 1;
       }
+      for (const d of o.depth) d.visible = op < 1;
+      for (const m of o.parts) m.renderOrder = op < 1 ? FADE_COLOUR : 0;
       o.tail.color.copy(colour(c.braking ? pal.brake : pal.tail));
       o.g.visible = true;
       const p = poseOf(c, dt);
@@ -1487,7 +1516,6 @@ export const createGlView = (
       const rollT = -steer * 0.35 - turn * p.drift * 0.07;
       p.roll += (rollT - p.roll) * ease(0.25, dt);
       placeCar(o.g, c.s, p.lat, yawOff, p.roll, c.me ? ex.spin : 0);
-      o.g.renderOrder = op < 1 ? 2 : 0;
     }
     for (const [k, o] of cars) if (!seen.has(k)) o.g.visible = false;
     for (const k of poses.keys()) if (!seen.has(k)) poses.delete(k);
@@ -1503,7 +1531,6 @@ export const createGlView = (
       }
       o.g.visible = true;
       placeCar(o.g, g.s, latOf(g.x), 0, 0, 0);
-      o.g.renderOrder = 3;
     }
     for (const [k, o] of ghosts) if (!gSeen.has(k)) o.g.visible = false;
 
