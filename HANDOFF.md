@@ -117,6 +117,16 @@ The user asked for braking lines instead of the grip/hold numbers, then: "The ra
 - **Colours:** each sample of the guide records the pedal on the reference run (`Pedal`: gas, lift = no gain on the grip limit, brake); the paint is green for gas, yellow for lift (and the 10 m before the brakes), red for braking, blended. Tokens `--a-line` (green), `--a-line-warn` (yellow), `--a-line-brake` (red).
 - **TODO:** show the line only on easy rounds.
 
+## Roadside from packs (30 Nov)
+
+The user: "the rest should match the cars". First pass, from the packs in `poly assets/` (all CC0; see TODO for what each holds):
+
+- **Swapped in:** pines → Kenney Holiday Kit snowy pines in two variants (`pine`, new `pineB`), birch → Holiday's plain pine, snow banks → Holiday's snowy rocks, lamps → City Kit Roads' curved street light. **New:** Racing Kit covered grandstands along the start straight (`stand`: 70 m before the line to 30 m after, 11 m apart, both sides, seats toward the road; trees are kept out of that stretch). Where the paperclip's other leg runs close, the clear-of-road rule drops them (usually the inside).
+- **How:** `packs.ts` loads each GLB once (`loadProps`), bakes it into one geometry with vertex colours (palette texture or material colour), base on the ground, scaled to a height and turned so the side that faces the road is +x. `gl.ts` keeps its procedural shapes as the first paint and sets each instanced pool's geometry when the models arrive. The models are shared across views, not disposed by them.
+- **Unchanged:** chevron boards, the SLIPSTREAM gantry, chalets, hazard cones, crates and the far mountains (the two loose mountain GLBs have no confirmed licence).
+- **Size:** 228 KB in `public/env/` (cars 1.6 MB).
+- **Check:** `/garage.html?props=1` shows the props in a row with +x (road side) to the right.
+
 ## Cosmo cars (30 Nov)
 
 The user chose "Low Poly Cars" by Cosmo (CC0) over Quaternius and Kenney Car Kit; the roadside should match its look. The procedural lofted cars are gone (`cars.ts` rewritten; history has them).

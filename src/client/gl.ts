@@ -13,6 +13,7 @@ import { ROAD_HALF_M, buildGeo, latOf, pointAt } from './geometry';
 import { racingLines } from '../shared/line';
 import type { CarGeos, CarModelId } from './cars';
 import { carGeos } from './cars';
+import { loadProps } from './packs';
 import type { DrawCar, Frame, FrameExtras, Palette } from './frame';
 
 export type GlView = {
@@ -110,7 +111,15 @@ const makeTerrain = (track: Track): ((x: number, z: number) => number) => {
 
 type Prop = {
   m: number;
-  kind: 'pine' | 'birch' | 'lamp' | 'chevron' | 'chalet' | 'bank';
+  kind:
+    | 'pine'
+    | 'pineB'
+    | 'birch'
+    | 'lamp'
+    | 'chevron'
+    | 'chalet'
+    | 'bank'
+    | 'stand';
   matrix: THREE.Matrix4;
 };
 
@@ -529,13 +538,36 @@ export const createGlView = (
       size: number;
       dir: number;
     }[] = [];
+    // Grandstands line the start straight (both sides, 70 m before the line to 30 m after it).
+    const STANDS_FROM = -70;
+    const STANDS_TO = 30;
+    const nearLine = (m: number): boolean => {
+      const d = ((m % lapM) + lapM) % lapM;
+      return d > lapM + STANDS_FROM - 12 || d < STANDS_TO + 12;
+    };
+    for (let m = STANDS_FROM; m <= STANDS_TO; m += 11)
+      for (const side of [-1, 1])
+        tmpl.push({
+          m: (m + lapM) % lapM,
+          lat: side * (half + 9),
+          kind: 'stand',
+          size: 1,
+          dir: side,
+        });
     for (let m = 0; m < lapM; m += 4) {
       for (const side of [-1, 1]) {
         const roll = prng.int(100);
         if (roll < 38) continue;
         const lat = side * (half + 4 + prng.int(260) / 10);
+        if (nearLine(m) && Math.abs(lat) < half + 18) continue;
         const kind: Prop['kind'] =
-          roll < 82 ? 'pine' : roll < 94 ? 'birch' : 'bank';
+          roll < 60
+            ? 'pine'
+            : roll < 82
+              ? 'pineB'
+              : roll < 94
+                ? 'birch'
+                : 'bank';
         tmpl.push({
           m: m + prng.int(30) / 10,
           lat,
@@ -598,7 +630,12 @@ export const createGlView = (
         const m = t.m + lap * lapM;
         if (m < mStart + 2 || m > mEnd - 2) continue;
         const p = wp(m, t.lat);
-        const r = t.kind === 'chalet' ? 6 : t.kind === 'pine' ? 2 : 0.5;
+        const r =
+          t.kind === 'chalet' || t.kind === 'stand'
+            ? 6
+            : t.kind === 'pine' || t.kind === 'pineB'
+              ? 2
+              : 0.5;
         if (t.kind !== 'chevron' && !clear(p.x, p.z, r, m)) continue;
         const h = headingAt(m);
         const mat = new THREE.Matrix4();
@@ -615,8 +652,9 @@ export const createGlView = (
           boards.push({ m, kind: 'chevron', matrix: mat });
           continue;
         }
+        // Lamps and stands face the road (their +x toward it).
         const yaw =
-          t.kind === 'lamp'
+          t.kind === 'lamp' || t.kind === 'stand'
             ? -h + (t.dir > 0 ? Math.PI : 0)
             : t.kind === 'chalet'
               ? -h
@@ -645,13 +683,28 @@ export const createGlView = (
   };
   const propMat = lit();
   const pools: Record<Prop['kind'], THREE.InstancedMesh> = {
-    pine: instanced(pineGeo, propMat, 400),
+    pine: instanced(pineGeo, propMat, 300),
+    pineB: instanced(pineGeo.clone(), propMat, 200),
     birch: instanced(birchGeo, propMat, 120),
     lamp: instanced(lampGeo, propMat, 40),
     chalet: instanced(chaletGeo, propMat, 8),
     bank: instanced(bankGeo, propMat, 80),
     chevron: instanced(postGeo, propMat, 80),
+    stand: instanced(new THREE.BufferGeometry(), propMat, 40),
   };
+  // Models from the packs replace the drawn shapes as they arrive (shared by every view: not ours
+  // to dispose).
+  void loadProps().then((geos) => {
+    const swaps: [THREE.InstancedMesh, THREE.BufferGeometry | undefined][] = [
+      [pools.pine, geos.pine],
+      [pools.pineB, geos.pineB],
+      [pools.birch, geos.birch],
+      [pools.bank, geos.bank],
+      [pools.lamp, geos.lamp],
+      [pools.stand, geos.stand],
+    ];
+    for (const [im, g] of swaps) if (g) im.geometry = g;
+  });
   const boardPool = instanced(boardGeo, boardMat, 80);
   const boardOffset = new THREE.Matrix4().makeTranslation(0, 1.95, 0);
   const tmpM = new THREE.Matrix4();

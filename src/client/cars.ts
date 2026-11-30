@@ -1,4 +1,6 @@
 import * as THREE from 'three';
+import type { Tri } from './packs';
+import { boxOf, loadGlb, trianglesOf } from './packs';
 
 /**
  * The cars: "Low Poly Cars" by Cosmo (CC0, cosmo-art.itch.io), one GLB per model in
@@ -107,33 +109,6 @@ const toGeo = (b: Bucket, colours: boolean): THREE.BufferGeometry => {
   return g;
 };
 
-type Sampler = (u: number, v: number) => THREE.Color;
-
-/** Reads the palette texture's pixels once (sRGB in, linear out, as three's vertex colours want). */
-const samplerOf = (tex: THREE.Texture | null): Sampler | null => {
-  const img: unknown = tex?.image;
-  if (!(img instanceof ImageBitmap || img instanceof HTMLImageElement))
-    return null;
-  const c = document.createElement('canvas');
-  c.width = img.width;
-  c.height = img.height;
-  const ctx = c.getContext('2d', { willReadFrequently: true });
-  if (!ctx) return null;
-  ctx.drawImage(img, 0, 0);
-  const data = ctx.getImageData(0, 0, c.width, c.height).data;
-  return (u, v) => {
-    const x = Math.max(0, Math.min(c.width - 1, Math.floor(u * c.width)));
-    const y = Math.max(0, Math.min(c.height - 1, Math.floor(v * c.height)));
-    const i = (y * c.width + x) * 4;
-    return new THREE.Color().setRGB(
-      (data[i] ?? 0) / 255,
-      (data[i + 1] ?? 0) / 255,
-      (data[i + 2] ?? 0) / 255,
-      THREE.SRGBColorSpace
-    );
-  };
-};
-
 const cellOf = (u: number, v: number): Cell => [
   Math.floor((u * TEX_W) / CELL),
   Math.floor((v * TEX_H) / CELL),
@@ -143,78 +118,19 @@ type Kind = 'paint' | 'detail' | 'glass' | 'lamp';
 
 /** Builds a model's geometry from its loaded scene. */
 const build = (id: CarModelId, root: THREE.Object3D): CarGeos => {
-  root.updateMatrixWorld(true);
   const paint = PAINT[id];
   const isPaint = (c: Cell): boolean =>
     paint.some(([a, b]) => a === c[0] && b === c[1]);
-
-  // Triangles in model space: positions, normals, colour and what they are.
-  type Tri = { p: number[]; n: number[]; c: THREE.Color; kind: Kind };
-  const tris: Tri[] = [];
-  const samplers = new Map<THREE.Texture, Sampler | null>();
-  root.traverse((o) => {
-    if (!(o instanceof THREE.Mesh)) return;
-    const src: unknown = o.geometry;
-    if (!(src instanceof THREE.BufferGeometry)) return;
-    const mat: unknown = o.material;
-    const std = mat instanceof THREE.MeshStandardMaterial ? mat : null;
-    const name = std?.name ?? '';
-    // Wheels are never paint (they share the body's greys).
-    let wheel = false;
-    o.traverseAncestors((a) => {
-      if (a.name.startsWith('wheel')) wheel = true;
-    });
-    if (o.name.startsWith('wheel')) wheel = true;
-    let sampler: Sampler | null = null;
-    if (std?.map) {
-      if (!samplers.has(std.map)) samplers.set(std.map, samplerOf(std.map));
-      sampler = samplers.get(std.map) ?? null;
-    }
-    const g = (src.index ? src.toNonIndexed() : src.clone()).applyMatrix4(
-      o.matrixWorld
-    );
-    if (!g.getAttribute('normal')) g.computeVertexNormals();
-    const pos = g.getAttribute('position');
-    const nrm = g.getAttribute('normal');
-    const uv = g.getAttribute('uv');
-    for (let i = 0; i + 2 < pos.count; i += 3) {
-      const p: number[] = [];
-      const n: number[] = [];
-      for (let k = 0; k < 3; k++) {
-        p.push(pos.getX(i + k), pos.getY(i + k), pos.getZ(i + k));
-        n.push(nrm.getX(i + k), nrm.getY(i + k), nrm.getZ(i + k));
-      }
-      let u = 0;
-      let v = 0;
-      if (uv) {
-        for (let k = 0; k < 3; k++) {
-          u += uv.getX(i + k) / 3;
-          v += uv.getY(i + k) / 3;
-        }
-      }
-      const c =
-        sampler && uv
-          ? sampler(u, v)
-          : (std?.color.clone() ?? new THREE.Color(0x888888));
-      const kind: Kind =
-        name === 'glass'
-          ? 'glass'
-          : name === 'light'
-            ? 'lamp'
-            : uv && !wheel && isPaint(cellOf(u, v))
-              ? 'paint'
-              : 'detail';
-      tris.push({ p, n, c, kind });
-    }
-    g.dispose();
-  });
+  const tris = trianglesOf(root);
+  const kindOf = (t: Tri): Kind => {
+    if (t.mat === 'glass') return 'glass';
+    if (t.mat === 'light') return 'lamp';
+    if (t.uv && !t.wheel && isPaint(cellOf(t.uv[0], t.uv[1]))) return 'paint';
+    return 'detail';
+  };
 
   // Fit: the pack's cars face +z; turn them to −z, scale to the sim's length, wheels on the road.
-  const box = new THREE.Box3();
-  const v3 = new THREE.Vector3();
-  for (const t of tris)
-    for (let k = 0; k < 9; k += 3)
-      box.expandByPoint(v3.set(t.p[k] ?? 0, t.p[k + 1] ?? 0, t.p[k + 2] ?? 0));
+  const box = boxOf(tris);
   const size = box.getSize(new THREE.Vector3());
   const centre = box.getCenter(new THREE.Vector3());
   const sc = CAR_LEN_M / Math.max(0.1, size.z);
@@ -228,6 +144,7 @@ const build = (id: CarModelId, root: THREE.Object3D): CarGeos => {
     shell: bucket(),
   };
   for (const t of tris) {
+    const kind = kindOf(t);
     let zSum = 0;
     const p: number[] = [];
     const n: number[] = [];
@@ -240,11 +157,11 @@ const build = (id: CarModelId, root: THREE.Object3D): CarGeos => {
       zSum += z;
     }
     const target =
-      t.kind === 'lamp'
+      kind === 'lamp'
         ? zSum > 0
           ? buckets.tail
           : buckets.head
-        : buckets[t.kind];
+        : buckets[kind];
     target.pos.push(...p);
     target.nrm.push(...n);
     for (let k = 0; k < 3; k++) target.col.push(t.c.r, t.c.g, t.c.b);
@@ -271,11 +188,7 @@ export const loadCar = (id: CarModelId): Promise<CarGeos | null> => {
   if (known) return known;
   const p = (async (): Promise<CarGeos | null> => {
     try {
-      const { GLTFLoader } = await import(
-        'three/examples/jsm/loaders/GLTFLoader.js'
-      );
-      const gltf = await new GLTFLoader().loadAsync(`cars/${id}.glb`);
-      const geos = build(id, gltf.scene);
+      const geos = build(id, await loadGlb(`cars/${id}.glb`));
       loaded.set(id, geos);
       return geos;
     } catch (e) {

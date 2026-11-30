@@ -10,10 +10,13 @@
 - **Cars from a pack.** "Low Poly Cars" by Cosmo (CC0): ten of its cars in `public/cars/`,
   loaded with GLTFLoader, recoloured per run, brake lights, ghosts and see-through as before.
   See HANDOFF "Cosmo cars".
+- **Roadside from packs (first pass).** Kenney snowy pines, a plain pine, snowy rocks, a street
+  light and grandstands on the start straight. See HANDOFF "Roadside from packs".
 
 ## Next
 
-- **Environment from packs.** The user is collecting packs for the roadside and backdrop
+- **Environment from packs (more).** First pass done (above). Still open: the chalet, the
+  gantry, barriers or fences, flags or banner towers by the line, mountains. The user is collecting packs for the roadside and backdrop
   (trees, rocks, fences, barriers, signs, cabins, grandstands, gantry, mountains; road and kerb
   textures). The road surface stays procedural (daily circuits): skip modular track pieces and
   anything with logos (Devvit rules). Check each licence (CC0 or game use allowed), prefer GLB,

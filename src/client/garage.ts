@@ -3,6 +3,7 @@ import * as THREE from 'three';
 import type { CarGeos, CarModelId } from './cars';
 import { CAR_MODELS, loadCar } from './cars';
 import { readPalette } from './frame';
+import { loadProps } from './packs';
 
 const colours = [
   '#e8452c',
@@ -51,9 +52,7 @@ if (canvas instanceof HTMLCanvasElement) {
     const parts: [THREE.BufferGeometry, THREE.Material][] = [
       [
         geos.paint,
-        recolour
-          ? paint
-          : new THREE.MeshLambertMaterial({ color: '#ff00ff' }),
+        recolour ? paint : new THREE.MeshLambertMaterial({ color: '#ff00ff' }),
       ],
       [
         geos.detail,
@@ -88,12 +87,36 @@ if (canvas instanceof HTMLCanvasElement) {
   );
   camera.position.set(0, angle === 'all' ? 12 : 6, angle === 'all' ? 62 : 30);
   camera.lookAt(0, angle === 'all' ? 0.6 : 0.8, 0);
-  void Promise.all(CAR_MODELS.map((id) => loadCar(id))).then((all) => {
-    all.forEach((geos, i) => {
-      const id = CAR_MODELS[i];
-      if (geos && id) add(id, i, geos);
+  // `?props=1`: the roadside props from the packs instead, in a row, +x (toward the road) right.
+  if (q.get('props') === '1') {
+    camera.position.set(0, 9, 34);
+    camera.lookAt(0, 3, 0);
+    void loadProps().then((geos) => {
+      const mat = new THREE.MeshLambertMaterial({
+        vertexColors: true,
+        flatShading: true,
+      });
+      Object.values(geos).forEach((g, i, all) => {
+        const m = new THREE.Mesh(g, mat);
+        m.position.x = (i - (all.length - 1) / 2) * 7;
+        scene.add(m);
+      });
+      const axis = new THREE.ArrowHelper(
+        new THREE.Vector3(1, 0, 0),
+        new THREE.Vector3(-20, 0.1, 6),
+        4,
+        0xff0000
+      );
+      scene.add(axis);
+      renderer.render(scene, camera);
     });
-    renderer.render(scene, camera);
-    document.body.dataset.ready = '1';
-  });
+  } else
+    void Promise.all(CAR_MODELS.map((id) => loadCar(id))).then((all) => {
+      all.forEach((geos, i) => {
+        const id = CAR_MODELS[i];
+        if (geos && id) add(id, i, geos);
+      });
+      renderer.render(scene, camera);
+      document.body.dataset.ready = '1';
+    });
 }
