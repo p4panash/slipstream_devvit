@@ -32,7 +32,7 @@ URL parameters for quick looks:
 
 - `src/shared/`: the pure, deterministic engine. Integer state only, fixed 60 Hz step, seeded RNG (lint bans `Math.random`).
   - `line.ts`: the day's racing line, found by coordinate descent with the real engine (a solo expert on a clean copy of the circuit), and the stretch of road each corner's line is painted on.
-  - `track.ts`: the daily circuit from a seed: a closed loop (a paperclip with a hairpin at one end, a carousel at the other and an S-bend on the back straight), solved to close exactly and never come near itself; 4 lanes; 2 hazards and a crate row per lap.
+  - `track.ts`: the daily circuit from a seed: a closed loop on a 30° heading grid, from one of two layouts (a paperclip, or a rectangle with a fast sweeper), with a middle section that varies (S-bend, chicane, a chain of esses, a pair of kinks) and, on a paperclip, a hairpin or a double apex; two values solved so the loop closes exactly, never near itself, 380–650 m a lap; 4 lanes, with an extra lane and a closed lane on most days; 2 hazards and a crate row per lap.
   - `sim.ts`: the race step: lanes, braking, grip and understeer in corners, hazards, blocking, lane-change refusal, drafting, slingshot, recording at 10 Hz, replay from inputs.
   - `recording.ts`: the run format and playback; `pool.ts`: house drivers, the day's pool, field choice by pace, grid, your car's day; `driver.ts`: bot drivers; `story.ts`: the race story.
 - `src/client/`: React + three.js (WebGL; without it the page says so), plain CSS tokens, synthesised WebAudio.

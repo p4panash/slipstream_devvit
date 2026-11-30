@@ -117,6 +117,16 @@ The user asked for braking lines instead of the grip/hold numbers, then: "The ra
 - **Colours:** each sample of the guide records the pedal on the reference run (`Pedal`: gas, lift = no gain on the grip limit, brake); the paint is green for gas, yellow for lift (and the 10 m before the brakes), red for braking, blended. Tokens `--a-line` (green), `--a-line-warn` (yellow), `--a-line-brake` (red).
 - **TODO:** show the line only on easy rounds.
 
+## Corners after famous ones (30 Nov)
+
+A friend's idea: borrow corners from F1 circuits. The user agreed to generic pieces (no real names: trademarks), and said the inputs per race are fine as they are (21–40 for bots).
+
+- **New corner kinds (`CORNER_SPECS`):** `chicane` (two 60° flicks, r 12 m, opposite ways, 2–5 m apart: slow, a brake), `double` (a double apex: two 90° bends the same way, r 24 m, 8–14 m apart), `sweeper` (90°, r 55 m: the inside needs a lift, the outside is nearly flat), `kink` (30°, r 40 m, a pair on the back straight). An esses chain is four esse halves. `linked(kind)` (esse, chicane, kink): no exit gain on the first half (was esse only).
+- **Generator (`track.ts`):** a layout is a list of `Part`s (straights and corners), two of them free (a straight's length or a corner's radius). `solve` closes the loop: the lap's end point is linear in each length and radius, so three walks and a 2×2 solve give them (+ − × ÷ and the √3 table: the same on every machine); bounds, a 380–650 m lap and `selfClear` decide. `layoutOf` (its own stream `layout:<seed>`): the paperclip (60%: start straight, the tight end (hairpin 70%, double apex 30%), the back straight with its middle, the carousel, solved: start length and carousel radius) or the rectangle (40%: start straight, sweeper, side, 90°, back straight with its middle, 90°, the short side (solved, with the start length), 90°); the middle: S-bend 40%, chicane, esses chain, kinks 20% each. A layout that fails 30 tries falls back to the classic paperclip. Classic paperclip days draw from `track:<seed>` in the same order as before.
+- **Over 120 days:** every corner kind shows up; rectangles about 45%; no rectangle with an esses chain (too long). Expert solo times: paperclip with S-bend 57–68 s, chicane 58–62, kinks 52–57, esses chain 73; rectangle 64–70.
+- **Fixed on the way:** the forced merge (lane ends) now runs at the start of the tick, before anything moves, like a swipe: run after your move, it let a car 4 m behind look clear and you merged into it (seen on `dec-01`).
+- **Tests:** the circuits tests now check paired bends (opposite for esses, chicanes and kinks, the same way for a double apex, close together), every day closes within 5 cm at 380–650 m with a crate row, and every corner kind turns up in 60 days; the racing-line test brakes for the slowest corner (today's circuit is a rectangle).
+
 ## A lane more, a lane fewer; one swipe across lanes (30 Nov)
 
 The user: rivals on the racing line fill the road, so there's no room to pass. "Add some sections with an additional lane. Also, one with one less." And cut the inputs per race. The line losing places in traffic is intended (most racing games).

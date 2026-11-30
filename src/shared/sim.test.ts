@@ -60,7 +60,7 @@ import {
   syncField,
   toRecording,
 } from './sim';
-import type { LaneSpan, Straight, Track } from './track';
+import type { CornerKind, LaneSpan, Straight, Track } from './track';
 import {
   closesAhead,
   corners,
@@ -532,8 +532,9 @@ describe('the racing line', () => {
         expect(g.brakeFrom).toBeLessThan(c.start);
       }
     });
-    // The hairpin needs the brakes, and its line starts only just before them.
-    const hi = cs.findIndex((c) => c.type === 'hairpin');
+    // The slowest corner needs the brakes, and its line starts only just before them.
+    const slowest = Math.min(...cs.map((c) => Math.min(...c.safe)));
+    const hi = cs.findIndex((c) => Math.min(...c.safe) === slowest);
     const hg = a.guides[hi];
     expect(hg?.brakeFrom ?? -1).toBeGreaterThanOrEqual(0);
     const firstS = hg?.path[0]?.s ?? 0;
@@ -825,38 +826,45 @@ describe('choosing the field', () => {
 });
 
 describe('circuits', () => {
-  test('every lap has a hairpin and an S-bend: two bends in opposite directions back to back', () => {
+  test('every lap has a slow corner, and its paired bends lead straight into each other', () => {
     for (const seed of ['dec-01', 'dec-02', 'dec-03', 'dec-04', 'dec-05']) {
       const tr = makeTrack(seed);
-      const cs = tr.segments.filter((g) => g.kind === 'corner');
-      expect(cs.some((c) => c.kind === 'corner' && c.type === 'hairpin')).toBe(
-        true
-      );
-      const esses = cs.filter((c) => c.kind === 'corner' && c.type === 'esse');
-      expect(esses).toHaveLength(2);
-      const [e1, e2] = esses;
-      if (e1?.kind === 'corner' && e2?.kind === 'corner') {
-        expect(e1.dir).not.toBe(e2.dir);
-        expect(e2.start - (e1.start + e1.len)).toBeLessThanOrEqual(
-          25 * S_PER_M
-        );
+      const cs = corners(tr);
+      expect(
+        cs.some((c) =>
+          ['hairpin', 'chicane', 'double', 'medium'].includes(c.type)
+        )
+      ).toBe(true);
+      // Esses, chicanes and kinks come in opposite pairs, a double apex in a same-way pair, close.
+      const paired: CornerKind[] = ['esse', 'chicane', 'kink', 'double'];
+      for (const kind of paired) {
+        const pair = cs.filter((c) => c.type === kind);
+        expect(pair.length % 2).toBe(0);
+        for (let i = 0; i + 1 < pair.length; i += 2) {
+          const a = pair[i];
+          const b = pair[i + 1];
+          if (!a || !b) continue;
+          if (kind === 'double') expect(a.dir).toBe(b.dir);
+          else expect(a.dir).not.toBe(b.dir);
+          expect(b.start - (a.start + a.len)).toBeLessThanOrEqual(35 * S_PER_M);
+        }
       }
     }
   });
 
-  test('every day builds a closed circuit: a hairpin, a carousel, an S-bend, a crate row', () => {
+  test('every day builds a closed circuit of 380–650 m with a crate row; every layout shows up', () => {
+    const seen = new Set<string>();
     for (let d = 1; d <= 60; d++) {
       const seed = `2027-${String(1 + Math.floor((d - 1) / 30)).padStart(2, '0')}-${String(((d - 1) % 30) + 1).padStart(2, '0')}`;
       const tr = makeTrack(seed);
       const types = tr.segments.flatMap((g) =>
         g.kind === 'corner' ? [g.type] : []
       );
-      expect(types.filter((t) => t === 'hairpin')).toHaveLength(1);
-      expect(types.filter((t) => t === 'carousel')).toHaveLength(1);
-      expect(types.filter((t) => t === 'esse')).toHaveLength(2);
+      for (const t of types) seen.add(t);
+      expect(types.length).toBeGreaterThanOrEqual(4);
       expect(tr.crates).toHaveLength(1);
-      expect(tr.lapLen / S_PER_M).toBeGreaterThan(400);
-      expect(tr.lapLen / S_PER_M).toBeLessThan(620);
+      expect(tr.lapLen / S_PER_M).toBeGreaterThanOrEqual(380);
+      expect(tr.lapLen / S_PER_M).toBeLessThanOrEqual(650);
       // Closed: integrating the heading round the lap comes back to the start (within 5 cm).
       let x = 0;
       let y = 0;
@@ -878,6 +886,18 @@ describe('circuits', () => {
       expect(Math.hypot(x, y)).toBeLessThan(0.05);
       expect(Math.abs(Math.abs(h) - 2 * Math.PI)).toBeLessThan(1e-9);
     }
+    // Over two months, every kind of corner turns up.
+    for (const k of [
+      'hairpin',
+      'carousel',
+      'esse',
+      'chicane',
+      'double',
+      'sweeper',
+      'kink',
+      'medium',
+    ])
+      expect(seen.has(k)).toBe(true);
   });
 });
 

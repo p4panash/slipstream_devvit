@@ -11,7 +11,16 @@ import {
 } from './physics';
 import { makeRng } from './rng';
 
-export type CornerKind = 'gentle' | 'medium' | 'hairpin' | 'esse' | 'carousel';
+export type CornerKind =
+  | 'gentle'
+  | 'medium'
+  | 'hairpin'
+  | 'esse'
+  | 'carousel'
+  | 'chicane'
+  | 'double'
+  | 'sweeper'
+  | 'kink';
 export type Dir = 'L' | 'R';
 
 export type Straight = {
@@ -96,7 +105,19 @@ export const CORNER_SPECS: Record<CornerKind, CornerSpec> = {
   esse: { radiusM: 30, degrees: 60, line: 250 },
   /** The far end of the circuit: a wider 180° bend (its radius is solved per circuit). */
   carousel: { radiusM: 40, degrees: 180, line: 200 },
+  /** One flick of a chicane: two of these in opposite directions, almost touching. Slow. */
+  chicane: { radiusM: 12, degrees: 60, line: 350 },
+  /** One half of a double apex: two of these the same way with a short straight between. */
+  double: { radiusM: 24, degrees: 90, line: 300 },
+  /** A long fast bend: the inside needs a lift, the outside is nearly flat. */
+  sweeper: { radiusM: 55, degrees: 90, line: 150 },
+  /** A flick on a straight (one of a pair, opposite ways). */
+  kink: { radiusM: 40, degrees: 30, line: 200 },
 };
+
+/** Corners in pairs that lead straight into each other: no exit gain on the first half. */
+export const linked = (k: CornerKind): boolean =>
+  k === 'esse' || k === 'chicane' || k === 'kink';
 /**
  * Safe speed = GRIP × r^(5/8) (m/s, r in m), built from square roots only (r^½ · r^⅛),
  * which IEEE 754 rounds exactly, so it is the same on every machine.
@@ -241,128 +262,317 @@ const selfClear = (pts: Pt[]): boolean => {
 };
 
 const HAIRPIN_R = CORNER_SPECS.hairpin.radiusM;
-const ESSE_R = CORNER_SPECS.esse.radiusM;
+
+const LAP_MIN_M = 380;
+const LAP_MAX_M = 650;
+
+/** A piece of a layout: a straight or a corner; a free length or radius is solved to close the loop. */
+type Part =
+  | { k: 'line'; len: number | Free; name: string }
+  | { k: 'arc'; kind: CornerKind; dir: Dir; r: number | Free; name: string };
+type Free = { min: number; max: number };
+
+const isFree = (v: number | Free): v is Free => typeof v !== 'number';
+const steps = (kind: CornerKind): number =>
+  Math.round(CORNER_SPECS[kind].degrees / 30);
+
+/** The layout's pieces with its free values (in order) filled in. */
+const toPieces = (parts: Part[], vals: readonly number[]): Piece[] => {
+  let i = 0;
+  return parts.map((p): Piece => {
+    if (p.k === 'line') {
+      const len = isFree(p.len) ? (vals[i++] ?? 0) : p.len;
+      return { k: 'line', len };
+    }
+    const r = isFree(p.r) ? (vals[i++] ?? 0) : p.r;
+    return { k: 'arc', r, steps: steps(p.kind), sg: p.dir === 'R' ? 1 : -1 };
+  });
+};
 
 /**
- * A daily circuit from a seed: a closed loop, so every lap is the same road. It's a paperclip:
- * the start straight, a 180° bend at each end (the tight hairpin and a wider carousel), and an
- * S-bend on the back straight, whose sideways step makes up the difference between the two ends'
- * widths. The carousel's radius, the S-bend's middle straight and the back straights are solved so
- * the loop closes exactly (with √3 the only irrational, so every machine builds the same circuit).
- * Seeded: the way it turns, which end comes first, the lengths. The start/finish straight comes
- * first; the run to the line ends the lap.
+ * Close the loop: where a lap ends is linear in every straight's length and every corner's radius,
+ * so with exactly two of them free, three walks and a 2×2 solve close it (+ − × ÷ only, and the
+ * √3 of the 30° steps: the same on every machine). Returns the free values, or null if they fall
+ * outside their bounds.
+ */
+const solve = (parts: Part[]): number[] | null => {
+  const frees: Free[] = parts.flatMap((p) =>
+    p.k === 'line' ? (isFree(p.len) ? [p.len] : []) : isFree(p.r) ? [p.r] : []
+  );
+  if (frees.length !== 2) return null;
+  const end = (a: number, b: number): Pt => {
+    const pts = walk(toPieces(parts, [a, b]));
+    return pts[pts.length - 1] ?? { x: 0, y: 0, m: 0 };
+  };
+  const e0 = end(0, 0);
+  const e1 = end(1, 0);
+  const e2 = end(0, 1);
+  const ux = e1.x - e0.x;
+  const uy = e1.y - e0.y;
+  const wx = e2.x - e0.x;
+  const wy = e2.y - e0.y;
+  const det = ux * wy - uy * wx;
+  if (Math.abs(det) < 1e-9) return null;
+  const a = (-e0.x * wy + e0.y * wx) / det;
+  const b = (-ux * e0.y + uy * e0.x) / det;
+  const [fa, fb] = frees;
+  if (!fa || !fb || a < fa.min || a > fa.max || b < fb.min || b > fb.max)
+    return null;
+  return [a, b];
+};
+
+type Rng = ReturnType<typeof makeRng>;
+const flip = (d: Dir): Dir => (d === 'R' ? 'L' : 'R');
+
+/**
+ * The back straight's middle: pieces that end on the heading they started with, so they step the
+ * road sideways (first turning `d`). The S-bend; a chicane; a chain of four esses; a pair of kinks.
+ */
+type Middle = 'esses' | 'chicane' | 'chain' | 'kinks';
+const middle = (m: Middle, d: Dir, midM: number, name: string): Part[] => {
+  const arc = (kind: CornerKind, dir: Dir): Part => ({
+    k: 'arc',
+    kind,
+    dir,
+    r: CORNER_SPECS[kind].radiusM,
+    name,
+  });
+  const line = (len: number): Part => ({ k: 'line', len, name: `the ${name}` });
+  switch (m) {
+    case 'esses':
+      return [arc('esse', d), line(midM), arc('esse', flip(d))];
+    case 'chicane':
+      return [arc('chicane', d), line(2 + (midM % 4)), arc('chicane', flip(d))];
+    case 'chain':
+      return [
+        arc('esse', d),
+        line(4 + (midM % 5)),
+        arc('esse', flip(d)),
+        line(4 + ((midM + 2) % 5)),
+        arc('esse', d),
+        line(4 + ((midM + 4) % 5)),
+        arc('esse', flip(d)),
+      ];
+    case 'kinks':
+      return [arc('kink', d), line(10 + midM), arc('kink', flip(d))];
+  }
+};
+
+/** A 180° end: the hairpin, or a double apex (two 90° bends with a short straight between). */
+const hairpinEnd = (
+  double: boolean,
+  dir: Dir,
+  gapM: number,
+  name: string
+): Part[] =>
+  double
+    ? [
+        { k: 'arc', kind: 'double', dir, r: CORNER_SPECS.double.radiusM, name },
+        { k: 'line', len: gapM, name: `the ${name}` },
+        { k: 'arc', kind: 'double', dir, r: CORNER_SPECS.double.radiusM, name },
+      ]
+    : [{ k: 'arc', kind: 'hairpin', dir, r: HAIRPIN_R, name }];
+
+/**
+ * The day's layout, from its own random stream (so a classic paperclip day keeps its circuit):
+ * the paperclip (60%) or the rectangle (40%); the back straight's middle: the S-bend (40%), a
+ * chicane, a chain of esses or a pair of kinks (20% each); the paperclip's tight end: the hairpin
+ * (70%) or a double apex.
+ */
+type Layout = {
+  shape: 'paperclip' | 'rectangle';
+  mid: Middle;
+  double: boolean;
+};
+const layoutOf = (seed: string): Layout => {
+  const l = makeRng(`layout:${seed}`);
+  const shape = l.int(100) < 60 ? 'paperclip' : 'rectangle';
+  const m = l.int(100);
+  const mid: Middle =
+    m < 40 ? 'esses' : m < 60 ? 'chicane' : m < 80 ? 'chain' : 'kinks';
+  const double = l.int(100) < 30;
+  return { shape, mid, double };
+};
+
+/**
+ * A daily circuit from a seed: a closed loop, so every lap is the same road, on a grid of 30°
+ * headings. Two layouts:
+ * - the paperclip: the start straight, a 180° end at each side (the tight one, and a wider
+ *   carousel), and the back straight with its middle (see `middle`), whose sideways step makes up
+ *   the difference between the ends' widths;
+ * - the rectangle: the start straight into a fast sweeper, a short side, a 90° corner, the back
+ *   straight with its middle, then two 90° corners back onto the start straight.
+ * Two values (the start straight's length and the carousel's radius, or the short side's length) are
+ * solved so the loop closes exactly; it must never come near itself. The start/finish straight
+ * comes first; the run to the line ends the lap.
  */
 export const makeTrack = (seed: string): Track => {
   const rng = makeRng(`track:${seed}`);
-  for (let attempt = 0; attempt < 30; attempt++) {
-    const r = attempt === 0 ? rng : makeRng(`track:${seed}:${attempt}`);
-    const turn: Dir = r.int(2) === 0 ? 'L' : 'R';
-    const sg = turn === 'R' ? 1 : -1;
-    const hairpinFirst = r.int(2) === 0;
-    const midM = 10 + r.int(15);
-    // The S-bend steps sideways by 2·r·(1 − cos60) + mid·sin60, widening the loop toward the carousel.
-    const step = 2 * ESSE_R * 0.5 + midM * (R3 / 2);
-    // Widths: the hairpin's 2·r_h plus the S-bend's step equal the carousel's 2·r_c (or the step
-    // is subtracted when the carousel comes first and the S-bend narrows the loop toward the hairpin).
-    const rc = HAIRPIN_R + step / 2;
-    // The S-bend also runs forward: 2·r·sin60 + mid·cos60.
-    const essFw = 2 * ESSE_R * (R3 / 2) + midM * 0.5;
-    const back1 = 30 + r.int(30);
-    const back2 = 30 + r.int(30);
-    const run = 28 + r.int(14);
-    // Out along the start straight and the run, back along the back straights and the S-bend.
-    const startLen = back1 + back2 + essFw - run;
-    if (startLen < 70 || startLen > 190) continue;
-    // The S-bend's first half turns away from the inside of the loop when it must widen it.
-    const essFirst: Dir = hairpinFirst ? (turn === 'R' ? 'L' : 'R') : turn;
-    const ends: { kind: CornerKind; r: number }[] = hairpinFirst
-      ? [
-          { kind: 'hairpin', r: HAIRPIN_R },
-          { kind: 'carousel', r: rc },
-        ]
-      : [
-          { kind: 'carousel', r: rc },
-          { kind: 'hairpin', r: HAIRPIN_R },
-        ];
-    const esg = essFirst === 'R' ? 1 : -1;
-    const pieces: Piece[] = [
-      { k: 'line', len: startLen },
-      { k: 'arc', r: ends[0]?.r ?? HAIRPIN_R, steps: 6, sg },
-      { k: 'line', len: back1 },
-      { k: 'arc', r: ESSE_R, steps: 2, sg: esg },
-      { k: 'line', len: midM },
-      { k: 'arc', r: ESSE_R, steps: 2, sg: -esg },
-      { k: 'line', len: back2 },
-      { k: 'arc', r: ends[1]?.r ?? rc, steps: 6, sg },
-      { k: 'line', len: run },
-    ];
-    const pts = walk(pieces);
-    const end = pts[pts.length - 1];
-    // It must close (to well under a millimetre) and never come near itself.
-    if (!end || Math.hypot(end.x, end.y) > 1e-6 || !selfClear(pts)) continue;
+  const lay = layoutOf(seed);
+  // A layout that can't be built in 30 tries falls back to the classic paperclip.
+  const plans: Layout[] = [
+    lay,
+    { shape: 'paperclip', mid: 'esses', double: false },
+  ];
+  for (const plan of plans)
+    for (let attempt = 0; attempt < 30; attempt++) {
+      const r = attempt === 0 ? rng : makeRng(`track:${seed}:${attempt}`);
+      const parts =
+        plan.shape === 'paperclip' ? paperclip(r, plan) : rectangle(r, plan);
+      if (!parts) continue;
+      const vals = solve(parts);
+      if (!vals) continue;
+      const pts = walk(toPieces(parts, vals));
+      const end = pts[pts.length - 1];
+      if (!end || Math.hypot(end.x, end.y) > 1e-6) continue;
+      // A lap of 380–650 m keeps a race near a minute; and the road never comes near itself.
+      if (end.m < LAP_MIN_M || end.m > LAP_MAX_M || !selfClear(pts)) continue;
+      return build(seed, parts, vals, rng);
+    }
+  throw new Error(`no closed circuit for ${seed}`);
+};
 
-    const names = [...BEND_NAMES];
-    const segments: Segment[] = [];
-    let s = 0;
-    // Lengths in whole millimetres (S units are 1/60 mm), straights and arcs alike.
-    const straight = (lenM: number, name: string): void => {
+/** The paperclip's parts (names drawn from `r` in the same order as ever). */
+const paperclip = (r: Rng, lay: Layout): Part[] | null => {
+  const turn: Dir = r.int(2) === 0 ? 'L' : 'R';
+  const hairpinFirst = r.int(2) === 0;
+  const midM = 10 + r.int(15);
+  // A chicane is much shorter than an S-bend: a longer back straight keeps the start straight long.
+  const back1 = 30 + r.int(30) + (lay.mid === 'chicane' ? 25 : 0);
+  const back2 = 30 + r.int(30);
+  const run = 28 + r.int(14);
+  // The middle's first bend turns away from the inside of the loop when it must widen it.
+  const essFirst: Dir = hairpinFirst ? flip(turn) : turn;
+  const names = [...BEND_NAMES];
+  const bendName = (): string =>
+    names.splice(r.int(names.length), 1)[0] ?? 'Birch';
+  const tight = (): Part[] => {
+    const n = bendName();
+    return hairpinEnd(
+      lay.double,
+      turn,
+      8 + (midM % 7),
+      `${n} ${lay.double ? 'double apex' : 'hairpin'}`
+    );
+  };
+  const carousel = (): Part[] => [
+    {
+      k: 'arc',
+      kind: 'carousel',
+      dir: turn,
+      r: { min: 20, max: 75 },
+      name: `${bendName()} carousel`,
+    },
+  ];
+  const end0 = hairpinFirst ? tight() : carousel();
+  const straightName = (): string =>
+    STRAIGHT_NAMES[r.int(STRAIGHT_NAMES.length)] ?? 'the back straight';
+  const b1 = straightName();
+  const midName = `${bendName()} ${MIDDLE_NAMES[lay.mid]}`;
+  const b2 = straightName();
+  const end1 = hairpinFirst ? carousel() : tight();
+  return [
+    { k: 'line', len: { min: 70, max: 190 }, name: 'the start straight' },
+    ...end0,
+    { k: 'line', len: back1, name: b1 },
+    ...middle(lay.mid, essFirst, midM, midName),
+    { k: 'line', len: back2, name: b2 },
+    ...end1,
+    { k: 'line', len: run, name: 'the run to the line' },
+  ];
+};
+
+/**
+ * The rectangle's parts: the start straight into a fast sweeper, a short side, a 90° corner, the
+ * back straight with its middle, then two 90° corners with the other side between them (solved).
+ */
+const rectangle = (r: Rng, lay: Layout): Part[] | null => {
+  const turn: Dir = r.int(2) === 0 ? 'L' : 'R';
+  const midM = 10 + r.int(15);
+  const side = 30 + r.int(30);
+  const back1 = 30 + r.int(30);
+  const back2 = 30 + r.int(30);
+  const run = 28 + r.int(14);
+  const names = [...BEND_NAMES];
+  const bendName = (): string =>
+    names.splice(r.int(names.length), 1)[0] ?? 'Birch';
+  const ninety = (name: string): Part => ({
+    k: 'arc',
+    kind: 'medium',
+    dir: turn,
+    r: CORNER_SPECS.medium.radiusM,
+    name,
+  });
+  const sweep = `${bendName()} sweeper`;
+  const c1 = `${bendName()} corner`;
+  const midName = `${bendName()} ${MIDDLE_NAMES[lay.mid]}`;
+  const c2 = `${bendName()} corner`;
+  const c3 = `${bendName()} corner`;
+  return [
+    { k: 'line', len: { min: 60, max: 190 }, name: 'the start straight' },
+    {
+      k: 'arc',
+      kind: 'sweeper',
+      dir: turn,
+      r: CORNER_SPECS.sweeper.radiusM,
+      name: sweep,
+    },
+    { k: 'line', len: side, name: `the ${sweep}` },
+    ninety(c1),
+    { k: 'line', len: back1, name: 'the back straight' },
+    ...middle(lay.mid, r.int(2) === 0 ? turn : flip(turn), midM, midName),
+    { k: 'line', len: back2, name: 'the long drag' },
+    ninety(c2),
+    { k: 'line', len: { min: 15, max: 150 }, name: 'the short side' },
+    ninety(c3),
+    { k: 'line', len: run, name: 'the run to the line' },
+  ];
+};
+
+const MIDDLE_NAMES: Record<Middle, string> = {
+  esses: 'esses',
+  chicane: 'chicane',
+  chain: 'esses',
+  kinks: 'kink',
+};
+
+/** The lap's segments from the solved layout: lengths in whole millimetres. */
+const build = (
+  seed: string,
+  parts: Part[],
+  vals: number[],
+  rng: Rng
+): Track => {
+  const segments: Segment[] = [];
+  let s = 0;
+  let i = 0;
+  for (const p of parts) {
+    if (p.k === 'line') {
+      const lenM = isFree(p.len) ? (vals[i++] ?? 0) : p.len;
       const len = Math.round(lenM * 1000) * S_PER_MM;
-      segments.push({ kind: 'straight', start: s, len, name });
+      segments.push({ kind: 'straight', start: s, len, name: p.name });
       s += len;
-    };
-    const corner = (
-      kind: CornerKind,
-      dir: Dir,
-      name: string,
-      rM?: number
-    ): void => {
-      const c = makeCorner(kind, dir, s, name, rM);
+    } else {
+      const rM = isFree(p.r) ? (vals[i++] ?? 0) : p.r;
+      const c = makeCorner(
+        p.kind,
+        p.dir,
+        s,
+        p.name,
+        rM === CORNER_SPECS[p.kind].radiusM ? undefined : rM
+      );
       segments.push(c);
       s += c.len;
-    };
-    const bendName = (): string =>
-      names.splice(r.int(names.length), 1)[0] ?? 'Birch';
-    const endName = (kind: CornerKind): string =>
-      `${bendName()} ${kind === 'hairpin' ? 'hairpin' : 'carousel'}`;
-    straight(startLen, 'the start straight');
-    const e0 = ends[0];
-    const e1 = ends[1];
-    if (!e0 || !e1) continue;
-    corner(
-      e0.kind,
-      turn,
-      endName(e0.kind),
-      e0.kind === 'carousel' ? rc : undefined
-    );
-    straight(
-      back1,
-      STRAIGHT_NAMES[r.int(STRAIGHT_NAMES.length)] ?? 'the back straight'
-    );
-    const ess = `${bendName()} esses`;
-    corner('esse', essFirst, ess);
-    straight(midM, `the ${ess}`);
-    corner('esse', essFirst === 'R' ? 'L' : 'R', ess);
-    straight(
-      back2,
-      STRAIGHT_NAMES[r.int(STRAIGHT_NAMES.length)] ?? 'the back straight'
-    );
-    corner(
-      e1.kind,
-      turn,
-      endName(e1.kind),
-      e1.kind === 'carousel' ? rc : undefined
-    );
-    straight(run, 'the run to the line');
-    return finishTrack(seed, segments, s, rng);
+    }
   }
-  throw new Error(`no closed circuit for ${seed}`);
+  return finishTrack(seed, segments, s, rng);
 };
 
 const finishTrack = (
   seed: string,
   segments: Segment[],
   lapLen: number,
-  rng: ReturnType<typeof makeRng>
+  rng: Rng
 ): Track => {
   const spans = laneSpans(seed, segments);
   // Two hazards per lap, on straights with room: 15 m in (30 m after the line), 20 m before the

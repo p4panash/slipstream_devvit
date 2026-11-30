@@ -68,6 +68,7 @@ import {
   hazardOn,
   insideLane,
   laneOpen,
+  linked,
   lapPos,
   mergeLane,
   segmentAt,
@@ -725,7 +726,7 @@ export const gripAt = (c: Corner, x: number, p: number): number => {
   const base = a + Math.trunc(((b - a) * (cx - l0 * 100)) / 100);
   const half = Math.floor(c.len / 2);
   const into = p - c.start - half;
-  if (into <= 0 || c.type === 'esse') return base;
+  if (into <= 0 || linked(c.type)) return base;
   const gain = Math.floor(
     (EXIT_GAIN * Math.min(into, half)) / Math.max(1, half)
   );
@@ -884,13 +885,14 @@ const carryOn = (r: Race, dir: number): void => {
 };
 
 /**
- * Your lane has ended: you hit the cones where it closes, then merge (toward the middle of the
+ * Your lane has ended (checked at the start of a tick): you hit the cones where it closes, then merge (toward the middle of the
  * road) as soon as the lane beside you is free; until then you scrub speed behind the cones.
  */
-const mergeIfClosed = (r: Race, sOld: number): void => {
+const mergeIfClosed = (r: Race): void => {
   const me = r.me;
   if (me.lc >= 0 || laneOpen(r.track, me.s, me.lane)) return;
-  if (laneOpen(r.track, sOld, me.lane)) {
+  // Just reached the closing point (where we were a tick ago it was open; closures are on straights).
+  if (laneOpen(r.track, me.s - me.v, me.lane)) {
     me.v = Math.floor((me.v * CONE_KEEP) / 100);
     log(r, 'cone');
     fx(r, 'cone');
@@ -916,6 +918,8 @@ export const step = (r: Race, keys: readonly InputKey[] = []): void => {
     return;
   }
   for (const k of keys) applyInput(r, k);
+  // Checked before anything moves, like a swipe: who's alongside is where they are now.
+  mergeIfClosed(r);
   const track = r.track;
   const seg = segmentAt(track, me.s);
   const corner = seg.kind === 'corner' ? seg : null;
@@ -981,7 +985,6 @@ export const step = (r: Race, keys: readonly InputKey[] = []): void => {
       if (me.more > 0) carryOn(r, dir);
     }
   }
-  mergeIfClosed(r, sOld);
   const x = lateral(me);
   // A new lap (crossing the line off the grid, which starts lap 1, doesn't count).
   if (

@@ -18,6 +18,9 @@
   closed on another straight; cones where a lane ends, a forced merge. See HANDOFF.
 - **One swipe across lanes.** Slide on to cross more lanes in one input (Shift+arrow on keys).
 
+- **Corners after famous ones (generic names):** chicane, double apex, fast sweeper, esses chain,
+  kinks; a rectangle layout beside the paperclip. Inputs are fine as they are (the user, 30 Nov).
+
 ## Next
 
 - **Environment from packs (more).** First pass done (above). Still open: the chalet, the
@@ -48,9 +51,6 @@
 
 ## Open
 
-- **Inputs per race:** with one swipe across lanes, bots make 21–40 (was 26–56); about 12 are
-  brakes (one per corner, 4 corners × 3 laps). The 6–10 target needs fewer corners or laps
-  (2 laps: about 15–27) or the target revised. The user's call.
 - **The line in traffic** (an expert on the line often loses places in a field): intended, as in
   most racing games (the user, 30 Nov). Not a bug.
-- **Other circuit shapes and themes:** see HANDOFF "Other maps" (a proposal).
+- **More layouts and themes:** layouts and corner kinds are in (HANDOFF "Corners after famous ones"); more shapes (triangle, figure-8 with a bridge) and per-map themes are open. Race times now 52–75 s for an expert (was 57–68).
