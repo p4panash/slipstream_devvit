@@ -1,3 +1,4 @@
+import type { CarModelId } from './cars';
 // What the 3D view draws each frame, and its colours (the --a-* tokens). Visual only: the
 // simulation never sees any of this.
 import type { Track } from '../shared/track';
@@ -41,7 +42,9 @@ export type Palette = Record<
   | 'tail'
   | 'brake'
   | 'me'
-  | 'meStripe'
+  | 'roofContrast'
+  | 'rim'
+  | 'headlight'
   | 'oil'
   | 'cone'
   | 'trap'
@@ -98,7 +101,9 @@ const KEYS: (keyof Palette)[] = [
   'tail',
   'brake',
   'me',
-  'meStripe',
+  'roofContrast',
+  'rim',
+  'headlight',
   'oil',
   'cone',
   'trap',
@@ -162,7 +167,9 @@ export const readPalette = (el: HTMLElement): Palette => {
     tail: out.tail ?? '#f0f',
     brake: out.brake ?? '#f0f',
     me: out.me ?? '#f0f',
-    meStripe: out.meStripe ?? '#f0f',
+    roofContrast: out.roofContrast ?? '#f0f',
+    rim: out.rim ?? '#f0f',
+    headlight: out.headlight ?? '#f0f',
     oil: out.oil ?? '#f0f',
     cone: out.cone ?? '#f0f',
     trap: out.trap ?? '#f0f',
@@ -185,6 +192,7 @@ export const readPalette = (el: HTMLElement): Palette => {
 
 export type DrawCar = {
   key: string;
+  model: CarModelId;
   s: number; // S units
   x: number; // lane × 100
   /** Lateral speed (lane × 100 per tick), for the lean. */
@@ -213,6 +221,7 @@ export type DrawCar = {
 
 export type DrawGhost = {
   key: string;
+  model: CarModelId;
   s: number;
   x: number;
   rank: number;

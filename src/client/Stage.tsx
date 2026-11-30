@@ -36,7 +36,13 @@ import type {
 } from './frame';
 import { readPalette } from './frame';
 import { sfx, updateLoops } from './sound';
-import { colourFor, decelerating, recVisual } from './visuals';
+import {
+  colourFor,
+  decelerating,
+  myModel,
+  recModel,
+  recVisual,
+} from './visuals';
 
 export type StageMode =
   | {
@@ -405,6 +411,7 @@ export const Stage = ({
           const t = r.tick - p.delay;
           return {
             key: p.rec.id,
+            model: recModel(p.rec),
             s: lerp(prev.s, pos.s),
             x: lerp(prev.x, pos.x),
             dx: pos.x - prev.x,
@@ -426,6 +433,7 @@ export const Stage = ({
         });
         cars.push({
           key: 'me',
+          model: myModel(),
           s: meS,
           x,
           dx: (x - lastX) / Math.max(1, dt * TICK_HZ),
@@ -451,6 +459,7 @@ export const Stage = ({
               const q = placedPos(g, r.tick - 1);
               return {
                 key: g.rec.id,
+                model: recModel(g.rec),
                 s: lerp(q.s, p.s),
                 x: lerp(q.x, p.x),
                 rank: i + 1,
@@ -620,6 +629,7 @@ export const Stage = ({
           const vis = recVisual(p.rec);
           return {
             key: p.rec.id,
+            model: recModel(p.rec),
             s: pos.s,
             x: pos.x,
             dx: pos.x - prev.x,

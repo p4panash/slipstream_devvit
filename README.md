@@ -27,6 +27,7 @@ URL parameters for quick looks:
 | `moment`    | `draft` / `block` / `slide` / `trap` / `carry`: freeze the autopilot race at the first such moment (try `seed=nov-13&moment=trap`, `seed=nov-14&moment=draft`) |
 | `at`        | a tick (60 per second): freeze the autopilot race there                                                                                                        |
 | `drive=bot` | let the autopilot drive the live race                                                                                                                          |
+| `car`       | `coupe` / `muscle` / `dome` / `bug` / `hatch` / `wedge`: your car (until there's a picker)                                                                     |
 | `debug=1`   | exposes the live race as `window.__slip` (for `tools/play.mjs`)                                                                                                |
 
 - `src/shared/`: the pure, deterministic engine. Integer state only, fixed 60 Hz step, seeded RNG (lint bans `Math.random`).
@@ -36,5 +37,6 @@ URL parameters for quick looks:
   - `recording.ts`: the run format and playback; `pool.ts`: house drivers, the day's pool, field choice by pace, grid, your car's day; `driver.ts`: bot drivers; `story.ts`: the race story.
 - `src/client/`: React + three.js (WebGL; without it the page says so), plain CSS tokens, synthesised WebAudio.
   - `gl.ts`: the 3D view (three.js 0.170, WebGL). The road is a set of ribbons along the circuit's true centre line (`geometry.ts`), with cosmetic hills; only the stretch near the camera is drawn. Lane lines and kerbs are mipmapped, anisotropic textures, so they stay smooth at any distance. Low-poly instanced scenery is refilled each frame from what's near; cars are low-poly groups; ghosts are see-through shells with dashed edges; a chase camera sits behind your car along its smoothed heading. Name tags, tyre smoke and speed lines are drawn on the flat overlay canvas. Past the finish the view moves back whole laps (the circuit is closed), so the road never runs out.
+  - `cars.ts`: the six car models (low-poly shapes after iconic body styles: a three-box coupé, a fastback muscle car, a round sports coupé, a bug, a small hatch, a mid-engined wedge), built from side profiles with wheel arches, extruded across the car. `garage.html` (dev page, `/garage.html?angle=side|back|three|all`) shows them all.
   - `frame.ts`: what the view draws each frame, and its colours (the `--a-*` tokens).
 - `tools/shoot.mjs`, `tools/play.mjs`: headless screenshots and a scripted real-time player (need `playwright@1.57.0` outside the repo, `PW=<folder>`).

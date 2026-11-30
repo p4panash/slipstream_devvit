@@ -117,6 +117,14 @@ The user asked for braking lines instead of the grip/hold numbers, then: "The ra
 - **Colours:** each sample of the guide records the pedal on the reference run (`Pedal`: gas, lift = no gain on the grip limit, brake); the paint is green for gas, yellow for lift (and the 10 m before the brakes), red for braking, blended. Tokens `--a-line` (green), `--a-line-warn` (yellow), `--a-line-brake` (red).
 - **TODO:** show the line only on easy rounds.
 
+## Car models (30 Nov)
+
+The user found the cars too boxy and asked for shapes like a BMW E46 coupé, a Mustang, an Audi TT and a VW Beetle, plus other iconic shapes; later the player will choose a car, and runs and ghosts will carry it. The game uses generic names only (no brands): Coupé, Muscle, Dome, Bug, Hatch, Wedge (`src/client/cars.ts`).
+
+- Each model is a few side profiles (points with corner radii, rounded with short Bézier corners) extruded across the car with a small bevel: the lower body (with a wheel arch cut around each axle), the greenhouse in glass, a thin body-coloured roof cap over its top, body-coloured pillars, lamps (the tail lights are the brake lights), tyres with rims, and per-model extras: the muscle car's hood scoop and ducktail, the bug's separate fenders and running boards, the wedge's wing and side vents, the hatch's contrasting roof. Grilles and vents in tyre black.
+- `gl.ts` builds each model's geometry once (`geosOf`); `DrawCar.model` and `DrawGhost.model` pick it. Ghosts are the model's shell with dashed edges. Rivals get a model from their name (`recModel`), your runs and your car from `?car=` (`myModel`, default coupé). Tokens `--a-roof-contrast`, `--a-rim`, `--a-headlight` (`--a-me-stripe` is gone, with the old stripe and spoiler on your car).
+- `garage.html` (dev only): all six from the back, the side and three-quarters.
+
 ## Where things are
 
 - **Repo:** `~/Personal Projects/slipstream_devvit`, its own local git repo on `main`.

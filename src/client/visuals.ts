@@ -1,3 +1,5 @@
+import type { CarModelId } from './cars';
+import { CAR_MODELS, isCarModel } from './cars';
 // Per-recording drawing helpers: brake lights from the recorded inputs, skids from the fx.
 import { SKID_TICKS } from '../shared/physics';
 import type { Placed, Recording } from '../shared/recording';
@@ -20,6 +22,21 @@ export const colourFor = (name: string): string => {
   let h = 0;
   for (let i = 0; i < name.length; i++) h = (h * 31 + name.charCodeAt(i)) | 0;
   return CAR_COLOURS[Math.abs(h) % CAR_COLOURS.length] ?? '#3b6fd8';
+};
+
+/** Your car (`?car=` for now; later a choice stored with your runs). */
+export const myModel = (): CarModelId => {
+  const q = new URLSearchParams(window.location.search).get('car');
+  return isCarModel(q) ? q : 'coupe';
+};
+
+/** The car a run is drawn as: yours for your runs, otherwise picked from the driver's name. */
+export const recModel = (rec: Recording): CarModelId => {
+  if (rec.id.startsWith('me-')) return myModel();
+  let h = 7;
+  for (let i = 0; i < rec.name.length; i++)
+    h = (h * 17 + rec.name.charCodeAt(i)) | 0;
+  return CAR_MODELS[Math.abs(h) % CAR_MODELS.length] ?? 'coupe';
 };
 
 export type RecVisual = {

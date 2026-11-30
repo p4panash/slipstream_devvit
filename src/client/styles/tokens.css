@@ -51,7 +51,9 @@
   --a-tail: #a0202c;
   --a-brake: #ff2a2a;
   --a-me: #ff7a1a;
-  --a-me-stripe: #ffffff;
+  --a-roof-contrast: #f4f1ea;
+  --a-rim: #b9bfcc;
+  --a-headlight: #fff6d8;
   --a-oil: #141220;
   --a-cone: #ff7a1a;
   --a-trap: #ff2fa8;
@@ -121,7 +123,9 @@
   --a-tail: #b3242f;
   --a-brake: #ff1f1f;
   --a-me: #ff6a00;
-  --a-me-stripe: #ffffff;
+  --a-roof-contrast: #f4f1ea;
+  --a-rim: #b9bfcc;
+  --a-headlight: #fff6d8;
   --a-oil: #1b1d27;
   --a-cone: #ff6a00;
   --a-trap: #e8128c;
