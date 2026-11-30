@@ -22,9 +22,15 @@
     allows exported models in commercial games (no stand-alone redistribution, no NFTs, credit
     optional). The demo has only 3 vehicles; the full version is name-your-price. The demo zip
     sits untracked in the repo folder: keep it out of git (move it out).
-    Keep: the six ids or a new list, recolouring per run, gold/silver/bronze ghosts (depth pre-pass),
-    brake lights, the car picker plan below. Load GLBs only in the full-screen view (GLTFLoader).
-    Credit the pack in README and the Devpost text.
+    - **Low Poly Cars by Cosmo** (CC0 per its License.txt, 20/10/2024; cosmo-art.itch.io): 12 cars
+      as GLB (150–210 KB each) plus FBX/OBJ: armor, coupe, fenyr, ghini, italia, jeep, kamaro,
+      lamb, mobil, police, rally, van. In the repo folder as `Low Poly Cars.zip` (untracked: unzip
+      the GLBs you use into the app, don't commit the zip). Some are lookalikes of real cars
+      (kamaro, lamb, ghini, italia): check their textures for badges or logos before using them,
+      and give them generic names in the game.
+      Keep: the six ids or a new list, recolouring per run, gold/silver/bronze ghosts (depth pre-pass),
+      brake lights, the car picker plan below. Load GLBs only in the full-screen view (GLTFLoader).
+      Credit the pack in README and the Devpost text.
 - **Environment from packs.** The user is collecting packs for the roadside and backdrop
   (trees, rocks, fences, barriers, signs, cabins, grandstands, gantry, mountains; road and kerb
   textures). The road surface stays procedural (daily circuits): skip modular track pieces and
