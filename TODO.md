@@ -9,6 +9,28 @@
 
 ## Next
 
+- **Car models from a pack (decide, then wire in).** The procedural cars (`src/client/cars.ts`)
+  hit a ceiling; the user agreed to use free models. Candidates, all checked 30 Nov:
+  - **Quaternius Cars** (CC0, realistic low-poly proportions: sports coupé, muscle car, sedans,
+    hatch, SUV, taxi; skip the Patreon-exclusive ones). Page: quaternius.com/packs/cars.html;
+    files are in a Google Drive folder (OBJ/FBX/Blend) that was over its download quota on
+    30 Nov; Poly Pizza (poly.pizza, CC0) mirrors Quaternius models with direct GLB downloads.
+  - **Kenney Car Kit 3.1** (CC0, confirmed from its License.txt; chunky toy style, 26 vehicles,
+    GLB about 170–200 KB each). kenney.nl/assets/car-kit; the page's download button fetches a
+    signed link from `https://kenney.nl/download-link/6173736574732f6361722d6b6974`.
+  - **PolyGarage** by Harning (itch.io): a Windows-only app that exports GLB cars; its licence
+    allows exported models in commercial games (no stand-alone redistribution, no NFTs, credit
+    optional). The demo has only 3 vehicles; the full version is name-your-price. The demo zip
+    sits untracked in the repo folder: keep it out of git (move it out).
+    Keep: the six ids or a new list, recolouring per run, gold/silver/bronze ghosts (depth pre-pass),
+    brake lights, the car picker plan below. Load GLBs only in the full-screen view (GLTFLoader).
+    Credit the pack in README and the Devpost text.
+- **Environment from packs.** The user is collecting packs for the roadside and backdrop
+  (trees, rocks, fences, barriers, signs, cabins, grandstands, gantry, mountains; road and kerb
+  textures). The road surface stays procedural (daily circuits): skip modular track pieces and
+  anything with logos (Devvit rules). Check each licence (CC0 or game use allowed), prefer GLB,
+  low poly, one palette texture, one style matching the chosen cars, about 2–3 MB in total.
+
 - **Show the racing line only on easy rounds.** The painted line is a learner's aid: show it on
   easy rounds (an easy day or difficulty to be defined: e.g. early in the week, a practice
   run, or a first race on a circuit) and hide it on the others, where you read the corners

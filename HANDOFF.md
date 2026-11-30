@@ -125,6 +125,10 @@ The user found the cars too boxy and asked for shapes like a BMW E46 coupé, a M
 - `gl.ts` builds each model's geometry once (`geosOf`); `DrawCar.model` and `DrawGhost.model` pick it. Ghosts are the model's shell with dashed edges, tinted by rank: gold, silver, bronze (`--a-ghost-gold/-silver/-bronze`), 60% opaque and lit (the user couldn't tell what they were at 22–30%); their tags say "1st ghost · name" on the medal colour. Only a car between the camera and yours (1–10 m behind your tail, within 0.9 lane of you) goes see-through; cars beside you stay solid. See-through cars and ghosts are drawn into the depth buffer first (`depthOnly`, render order 5/7) and then tinted only where their nearest surface is (6/8), so you see the shape, never their wheels or far side. Ghosts have no outline any more. Rivals get a model from their name (`recModel`), your runs and your car from `?car=` (`myModel`, default coupé). Tokens `--a-roof-contrast`, `--a-rim`, `--a-headlight` (`--a-me-stripe` is gone, with the old stripe and spoiler on your car).
 - `garage.html` (dev only): all six from the back, the side and three-quarters.
 
+## Assets: licences and the contest (30 Nov)
+
+Contest rules (saved copy: `~/Personal Projects/culori_devvit/.claude/worktrees/rules-md/RULES.md`, read only): use only materials you own or have licences for; third-party SDKs/data must be used under their terms; the Devvit rules forbid external logos and trademarks; a public repo is optional. So CC0 or game-use-allowed packs are fine, credited in the write-up; models of real branded cars are not. Candidates and their status: `TODO.md` → Next.
+
 ## Where things are
 
 - **Repo:** `~/Personal Projects/slipstream_devvit`, its own local git repo on `main`.
