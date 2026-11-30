@@ -30,13 +30,13 @@ if (canvas instanceof HTMLCanvasElement) {
     const g = buildCarGeos(id);
     const body = new THREE.MeshLambertMaterial({
       color: colours[i] ?? '#888',
-      flatShading: true,
+      flatShading: false,
     });
     const roof = new THREE.MeshLambertMaterial({
       color: g.contrastRoof
         ? pal.roofContrast
         : new THREE.Color(colours[i] ?? '#888').multiplyScalar(0.82),
-      flatShading: true,
+      flatShading: false,
     });
     const parts: [THREE.BufferGeometry | null, THREE.Material][] = [
       [g.body, body],

@@ -463,7 +463,7 @@ export const Stage = ({
                 s: lerp(q.s, p.s),
                 x: lerp(q.x, p.x),
                 rank: i + 1,
-                label: `#${i + 1} ${displayName(g.rec.name, g.rec.house)}`,
+                label: `${['1st', '2nd', '3rd'][i] ?? `${i + 1}th`} ghost · ${displayName(g.rec.name, g.rec.house)}`,
               };
             })
           : [];

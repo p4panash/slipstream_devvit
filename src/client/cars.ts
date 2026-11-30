@@ -51,6 +51,12 @@ type Spec = {
   head: Lamp;
   /** Body-coloured pillars splitting the side windows: along the car, bottom, top. */
   pillars?: [number, number, number][];
+  /** Plan view: how round the nose and tail are (corner radius, m). */
+  planR: number;
+  /** Cross-section roundness: 2 is an ellipse, higher is squarer. */
+  section: number;
+  /** How much the sides lean in toward the top (share of the half-width). */
+  tumble: number;
   /** The roof in a contrasting colour. */
   contrastRoof?: boolean;
   /** Body-coloured extras (scoop, wing, fenders…). */
@@ -91,28 +97,150 @@ const rounded = (pts: Pt[]): THREE.Vector2[] => {
   return out;
 };
 
-/** A side profile extruded across the car, `width` wide, centred, at lateral offset `x`. */
-const extrude = (
-  outline: THREE.Vector2[],
-  width: number,
+/** Lowest and highest point of a closed outline at position u along the car, or null. */
+const spanAt = (o: THREE.Vector2[], u: number): [number, number] | null => {
+  let lo = Infinity;
+  let hi = -Infinity;
+  for (let i = 0; i < o.length; i++) {
+    const a = o[i];
+    const b = o[(i + 1) % o.length];
+    if (!a || !b || (a.x - u) * (b.x - u) > 0 || a.x === b.x) continue;
+    const v = a.y + ((b.y - a.y) * (u - a.x)) / (b.x - a.x);
+    lo = Math.min(lo, v);
+    hi = Math.max(hi, v);
+  }
+  return hi > lo ? [lo, hi] : null;
+};
+
+/** The furthest point of a closed outline at height v, toward the front (+1) or the back (−1). */
+const endAt = (o: THREE.Vector2[], v: number, dir: 1 | -1): number => {
+  let best = dir > 0 ? -Infinity : Infinity;
+  for (let i = 0; i < o.length; i++) {
+    const a = o[i];
+    const b = o[(i + 1) % o.length];
+    if (!a || !b || (a.y - v) * (b.y - v) > 0 || a.y === b.y) continue;
+    const u = a.x + ((b.x - a.x) * (v - a.y)) / (b.y - a.y);
+    best = dir > 0 ? Math.max(best, u) : Math.min(best, u);
+  }
+  return Number.isFinite(best) ? best : 0;
+};
+
+const RING = 18;
+const STATIONS = 64;
+
+/**
+ * A body lofted along the car: at each station the side outline gives the bottom and top, and
+ * the cross-section is a rounded shape (a superellipse of roundness `section`) `halfW(u)` wide whose
+ * sides lean in toward the top by `tumble`. Arches in the outline lift the bottom over the wheels.
+ * The ends are closed. Smooth normals.
+ */
+type LoftOpts = {
+  /** An outline whose bottom (wheel arches) flattens the underside. */
+  cut?: THREE.Vector2[];
+  /** The highest the surface may reach at u (lower points are pressed down to it). */
+  capAt?: (u: number) => number;
+  /** Grow outward by this much (a skin over another loft). */
+  grow?: number;
+};
+
+const loft = (
+  pts: Pt[],
+  halfW: (u: number, u0: number, u1: number) => number,
+  section: number,
+  tumble: number,
   x = 0,
-  bevel = 0.035
+  opts: LoftOpts = {}
 ): THREE.BufferGeometry => {
-  const depth = Math.max(0.01, width - 2 * bevel);
-  const g = new THREE.ExtrudeGeometry(new THREE.Shape(outline), {
-    depth,
-    bevelEnabled: bevel > 0,
-    bevelThickness: bevel,
-    bevelSize: bevel,
-    bevelSegments: 1,
-    curveSegments: 1,
-  });
-  g.translate(0, 0, -depth / 2);
-  // Along the car (+u) becomes −z (the front); across becomes x.
-  g.rotateY(Math.PI / 2);
-  g.translate(x, 0, 0);
+  const o = rounded(pts);
+  const grow = opts.grow ?? 0;
+  const u0 = Math.min(...o.map((p) => p.x));
+  const u1 = Math.max(...o.map((p) => p.x));
+  const pos: number[] = [];
+  const idx: number[] = [];
+  const e = 2 / section;
+  const rings: number[] = [];
+  for (let i = 0; i <= STATIONS; i++) {
+    // Denser toward the ends, where the shape turns fastest.
+    const t = (1 - Math.cos((Math.PI * i) / STATIONS)) / 2;
+    const u = u0 + 0.004 + (u1 - u0 - 0.008) * t;
+    const span = spanAt(o, u);
+    if (!span) continue;
+    const [y0, y1] = span;
+    const mid = (y0 + y1) / 2;
+    const hh = (y1 - y0) / 2 + grow;
+    const w = halfW(u, u0, u1) + grow;
+    // Over a wheel the body keeps at least a thin skin (a low nose over the front wheels).
+    const floor = opts.cut
+      ? Math.min(spanAt(opts.cut, u)?.[0] ?? y0, y1 - 0.12)
+      : -Infinity;
+    const cap = opts.capAt ? opts.capAt(u) : Infinity;
+    rings.push(pos.length / 3);
+    for (let k = 0; k < RING; k++) {
+      const th = -Math.PI / 2 + (2 * Math.PI * k) / RING;
+      const c = Math.cos(th);
+      const sn = Math.sin(th);
+      /** The section's half-width at height y (on this point's side). */
+      const widthAt = (y: number): number => {
+        const t = Math.min(1, Math.abs(y - mid) / Math.max(0.01, hh));
+        const ss = t ** (1 / e);
+        const cc = Math.sqrt(Math.max(0, 1 - ss * ss));
+        const up = y > mid ? t : 0;
+        const down = y < mid ? t : 0;
+        return w * cc ** e * (1 - tumble * up * up) * (1 - 0.05 * down);
+      };
+      const yy = mid + hh * Math.sign(sn) * Math.abs(sn) ** e;
+      // Pressed up over an arch or down under a cap, a point takes the width there.
+      const yc = Math.max(y0 - grow, Math.max(floor, Math.min(cap, yy)));
+      const xx = Math.sign(c) * widthAt(yc);
+      pos.push(x + xx, yc, -u);
+    }
+  }
+  for (let r = 0; r + 1 < rings.length; r++) {
+    const a = rings[r] ?? 0;
+    const b = rings[r + 1] ?? 0;
+    for (let k = 0; k < RING; k++) {
+      const k1 = (k + 1) % RING;
+      idx.push(a + k, b + k, a + k1, b + k, b + k1, a + k1);
+    }
+  }
+  // Close both ends with a fan around their middle.
+  const cap = (ring: number, flip: boolean): void => {
+    let cx = 0;
+    let cy = 0;
+    let cz = 0;
+    for (let k = 0; k < RING; k++) {
+      cx += pos[(ring + k) * 3] ?? 0;
+      cy += pos[(ring + k) * 3 + 1] ?? 0;
+      cz += pos[(ring + k) * 3 + 2] ?? 0;
+    }
+    const c = pos.length / 3;
+    pos.push(cx / RING, cy / RING, cz / RING);
+    for (let k = 0; k < RING; k++) {
+      const k1 = (k + 1) % RING;
+      if (flip) idx.push(c, ring + k, ring + k1);
+      else idx.push(c, ring + k1, ring + k);
+    }
+  };
+  const first = rings[0];
+  const last = rings[rings.length - 1];
+  if (first !== undefined) cap(first, true);
+  if (last !== undefined) cap(last, false);
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  g.setIndex(idx);
+  g.computeVertexNormals();
   return g;
 };
+
+/** Plan view: full width in the middle, rounded off over `r` at the nose and tail, to `end` of it. */
+const planned =
+  (half: number, r: number, end: number) =>
+  (u: number, u0: number, u1: number): number => {
+    const mid = (u0 + u1) / 2;
+    const d = Math.max(0, Math.abs(u - mid) - ((u1 - u0) / 2 - r));
+    const k = Math.min(1, d / Math.max(0.01, r));
+    return half * (end + (1 - end) * Math.sqrt(1 - k * k));
+  };
 
 const box = (
   w: number,
@@ -125,16 +253,6 @@ const box = (
   const g = new THREE.BoxGeometry(w, h, l);
   g.translate(x, y, -u);
   return g;
-};
-
-/** The roof: a thin cap over the top of the greenhouse. */
-const roofOf = (glass: THREE.Vector2[]): THREE.Vector2[] => {
-  const top = Math.max(...glass.map((p) => p.y));
-  const cap = glass.filter((p) => p.y >= top - 0.11);
-  return [
-    ...cap.map((p) => new THREE.Vector2(p.x, p.y + 0.02)),
-    ...[...cap].reverse().map((p) => new THREE.Vector2(p.x, p.y - 0.04)),
-  ];
 };
 
 /**
@@ -162,6 +280,9 @@ const SPECS: Record<CarModelId, Spec> = {
   // A three-box coupé: trunk, notch, a long low glasshouse.
   coupe: {
     width: 1.8,
+    planR: 0.55,
+    section: 3.2,
+    tumble: 0.14,
     body: [
       [-2.2, 0.24, 0.06],
       [-2.24, 0.5, 0.1],
@@ -189,6 +310,9 @@ const SPECS: Record<CarModelId, Spec> = {
   // A fastback muscle car: long hood with a scoop, short deck, ducktail.
   muscle: {
     width: 1.94,
+    planR: 0.35,
+    section: 4.0,
+    tumble: 0.1,
     body: [
       [-2.3, 0.28, 0.05],
       [-2.33, 0.86, 0.04],
@@ -217,6 +341,9 @@ const SPECS: Record<CarModelId, Spec> = {
   // A round sports coupé: arches front and back, a dome of a roof.
   dome: {
     width: 1.82,
+    planR: 0.95,
+    section: 2.4,
+    tumble: 0.2,
     body: [
       [-1.98, 0.28, 0.15],
       [-2.05, 0.62, 0.3],
@@ -242,6 +369,9 @@ const SPECS: Record<CarModelId, Spec> = {
   // A bug: domed cabin, rounded front and back, separate fenders, running boards.
   bug: {
     width: 1.5,
+    planR: 0.9,
+    section: 2.2,
+    tumble: 0.18,
     body: [
       [-1.92, 0.34, 0.25],
       [-2.0, 0.7, 0.45],
@@ -265,14 +395,15 @@ const SPECS: Record<CarModelId, Spec> = {
     head: { u: 1.78, v: 0.82, x: 0.74, w: 0.2, h: 0.2 },
     extras: (add) => {
       for (const uw of [-1.25, 1.25]) {
-        const arch = rounded([
+        const arch: Pt[] = [
           [uw - 0.64, 0.42, 0.1],
           [uw - 0.5, 0.8, 0.3],
           [uw, 0.94, 0.35],
           [uw + 0.5, 0.8, 0.3],
           [uw + 0.64, 0.42, 0.1],
-        ]);
-        for (const sx of [-1, 1]) add(extrude(arch, 0.32, sx * 0.76));
+        ];
+        for (const sx of [-1, 1])
+          add(loft(arch, () => 0.17, 2.2, 0.15, sx * 0.76));
       }
       for (const sx of [-1, 1]) add(box(0.2, 0.06, 1.2, sx * 0.82, 0.38, 0));
     },
@@ -280,6 +411,9 @@ const SPECS: Record<CarModelId, Spec> = {
   // A small hatch: wheels at the corners, upright glass, a contrasting roof.
   hatch: {
     width: 1.72,
+    planR: 0.4,
+    section: 3.6,
+    tumble: 0.1,
     body: [
       [-1.9, 0.28, 0.06],
       [-1.93, 0.92, 0.08],
@@ -310,12 +444,15 @@ const SPECS: Record<CarModelId, Spec> = {
   // A mid-engined wedge: knife-edge nose, low glass, a big wing.
   wedge: {
     width: 1.98,
+    planR: 0.5,
+    section: 3.6,
+    tumble: 0.16,
     body: [
       [-2.18, 0.28, 0.04],
       [-2.22, 0.78, 0.04],
       [-1.65, 0.88, 0.04],
       [0.35, 0.86, 0.04],
-      [2.22, 0.46, 0.06],
+      [2.22, 0.52, 0.06],
       [2.2, 0.26, 0.04],
     ],
     glass: [
@@ -325,8 +462,8 @@ const SPECS: Record<CarModelId, Spec> = {
       [0.62, 0.8],
     ],
     glassW: 0.8,
-    wheelR: 0.35,
-    axles: [-1.38, 1.32],
+    wheelR: 0.33,
+    axles: [-1.38, 1.24],
     tail: { u: -2.21, v: 0.64, x: 0.6, w: 0.52, h: 0.1 },
     head: { u: 2.12, v: 0.5, x: 0.62, w: 0.32, h: 0.06 },
     extras: (add) => {
@@ -363,42 +500,63 @@ const merge = (parts: THREE.BufferGeometry[]): THREE.BufferGeometry => {
   return mergeGeometries(flat) ?? new THREE.BufferGeometry();
 };
 
-const lamps = (l: Lamp, front: boolean): THREE.BufferGeometry =>
-  merge(
-    [-1, 1].map((sx) =>
-      box(l.w, l.h, 0.06, sx * l.x, l.v, l.u + (front ? 0.01 : -0.01))
-    )
-  );
+/** Lamps sit on the body's end face at their height, inside its width there. */
+const lamps = (
+  l: Lamp,
+  front: boolean,
+  body: THREE.Vector2[],
+  halfAt: (u: number) => number
+): THREE.BufferGeometry => {
+  const u = endAt(body, l.v, front ? 1 : -1) + (front ? -0.015 : 0.015);
+  const x = Math.min(l.x, halfAt(u) * 0.92 - l.w / 2);
+  return merge([-1, 1].map((sx) => box(l.w, l.h, 0.08, sx * x, l.v, u)));
+};
 
 export const buildCarGeos = (id: CarModelId): CarGeos => {
   const s = SPECS[id];
-  const bodyParts = [extrude(rounded(withArches(s)), s.width)];
+  const half = s.width / 2;
+  const bodyOutline = rounded(withArches(s));
+  const bu0 = Math.min(...bodyOutline.map((p) => p.x));
+  const bu1 = Math.max(...bodyOutline.map((p) => p.x));
+  const bodyHalf = planned(half, s.planR, 0.72);
+  const halfAt = (u: number): number => bodyHalf(u, bu0, bu1);
+  const bodyParts = [
+    loft(s.body, bodyHalf, s.section, s.tumble, 0, { cut: bodyOutline }),
+  ];
   s.extras?.((g) => bodyParts.push(g));
-  for (const [u, v0, v1] of s.pillars ?? [])
-    bodyParts.push(
-      box(s.width * s.glassW + 0.02, v1 - v0, 0.14, 0, (v0 + v1) / 2, u)
-    );
   const trimParts: THREE.BufferGeometry[] = [];
   s.trim?.((g) => trimParts.push(g));
-  const glassOutline = rounded(s.glass);
-  const gw = s.width * s.glassW;
-  const glass = extrude(glassOutline, gw, 0, 0.02);
-  const roof = extrude(roofOf(glassOutline), gw + 0.012, 0, 0.012);
+
+  // The greenhouse in the roof colour, narrower and leaning in more, with a glass skin over it:
+  // the skin stops short of the roof and is pinched away at the pillars.
+  const gHalf = half * s.glassW;
+  const glassHalf = planned(gHalf, 0.35, 0.86);
+  const glassTumble = Math.min(0.32, s.tumble + 0.14);
+  const roof = loft(s.glass, glassHalf, s.section, glassTumble);
+  const go = rounded(s.glass);
+  const top = Math.max(...go.map((p) => p.y));
+  const pillars = s.pillars ?? [];
+  const glass = loft(s.glass, glassHalf, s.section, glassTumble, 0, {
+    grow: 0.012,
+    capAt: (u) =>
+      pillars.some(([pu]) => Math.abs(u - pu) < 0.07) ? -Infinity : top - 0.075,
+  });
+
   // The bug's wheels sit under its fenders, outside its narrow body.
-  const wheelX = id === 'bug' ? 0.76 : s.width / 2 - 0.16;
+  const wheelX = id === 'bug' ? 0.76 : half - 0.17;
   const tyres: THREE.BufferGeometry[] = [];
   const rims: THREE.BufferGeometry[] = [];
   for (const u of s.axles)
     for (const sx of [-1, 1]) {
-      const t = new THREE.CylinderGeometry(s.wheelR, s.wheelR, 0.26, 12);
+      const t = new THREE.CylinderGeometry(s.wheelR, s.wheelR, 0.26, 16);
       t.rotateZ(Math.PI / 2);
       t.translate(sx * wheelX, s.wheelR, -u);
       tyres.push(t);
       const r = new THREE.CylinderGeometry(
-        s.wheelR * 0.58,
-        s.wheelR * 0.58,
+        s.wheelR * 0.6,
+        s.wheelR * 0.6,
         0.28,
-        8
+        10
       );
       r.rotateZ(Math.PI / 2);
       r.translate(sx * (wheelX + 0.005), s.wheelR, -u);
@@ -409,8 +567,8 @@ export const buildCarGeos = (id: CarModelId): CarGeos => {
     body,
     roof,
     glass,
-    tail: lamps(s.tail, false),
-    head: lamps(s.head, true),
+    tail: lamps(s.tail, false, bodyOutline, halfAt),
+    head: lamps(s.head, true, bodyOutline, halfAt),
     trim: trimParts.length > 0 ? merge(trimParts) : null,
     tyres: merge(tyres),
     rims: merge(rims),

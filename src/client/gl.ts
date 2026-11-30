@@ -1032,6 +1032,8 @@ export const createGlView = (
     body: THREE.MeshLambertMaterial;
     cabin: THREE.MeshLambertMaterial;
     tail: THREE.MeshBasicMaterial;
+    /** Every material of the car, faded together when it's see-through. */
+    fade: THREE.Material[];
     shadow: THREE.Mesh;
     colourKey: string;
     model: CarModelId;
@@ -1094,14 +1096,14 @@ export const createGlView = (
     const body = keep(
       new THREE.MeshLambertMaterial({
         color: 0xffffff,
-        flatShading: true,
+        flatShading: false,
         transparent: true,
       })
     );
     const cabin = keep(
       new THREE.MeshLambertMaterial({
         color: 0xffffff,
-        flatShading: true,
+        flatShading: false,
         transparent: true,
       })
     );
@@ -1111,21 +1113,32 @@ export const createGlView = (
         transparent: true,
       })
     );
+    // Its own copies of the shared parts' materials, so the whole car can fade together.
+    const own = <M extends THREE.Material>(m: M): M => {
+      const c = keep(m.clone());
+      c.transparent = true;
+      return c;
+    };
+    const glass = own(glassMat);
+    const head = own(headMat);
+    const tyre = own(tyreMat);
+    const rim = own(rimMat);
     g.add(
       new THREE.Mesh(geos.body, body),
       new THREE.Mesh(geos.roof, cabin),
-      new THREE.Mesh(geos.glass, glassMat),
+      new THREE.Mesh(geos.glass, glass),
       new THREE.Mesh(geos.tail, tail),
-      new THREE.Mesh(geos.head, headMat),
-      new THREE.Mesh(geos.tyres, tyreMat),
-      new THREE.Mesh(geos.rims, rimMat)
+      new THREE.Mesh(geos.head, head),
+      new THREE.Mesh(geos.tyres, tyre),
+      new THREE.Mesh(geos.rims, rim)
     );
-    if (geos.trim) g.add(new THREE.Mesh(geos.trim, tyreMat));
+    if (geos.trim) g.add(new THREE.Mesh(geos.trim, tyre));
     const shadow = new THREE.Mesh(shadowGeo, shadowMat);
     shadow.position.y = 0.04;
     g.add(shadow);
     scene.add(g);
-    return { g, body, cabin, tail, shadow, colourKey: '', model };
+    const fade = [body, cabin, tail, glass, head, tyre, rim];
+    return { g, body, cabin, tail, fade, shadow, colourKey: '', model };
   };
   const cars = new Map<string, CarObj>();
   // Ghosts: see-through shells with a dashed outline.
@@ -1133,10 +1146,11 @@ export const createGlView = (
   /** The top 3 in gold, silver and bronze: a see-through tint and a dashed outline each. */
   const medals = [pal.ghostGold, pal.ghostSilver, pal.ghostBronze].map((c) => ({
     shell: keep(
-      new THREE.MeshBasicMaterial({
+      new THREE.MeshLambertMaterial({
         color: colour(c),
+        emissive: colour(c).multiplyScalar(0.35),
         transparent: true,
-        opacity: 0.3,
+        opacity: 0.6,
         depthWrite: false,
       })
     ),
@@ -1146,7 +1160,7 @@ export const createGlView = (
         dashSize: 0.3,
         gapSize: 0.2,
         transparent: true,
-        opacity: 0.9,
+        opacity: 1,
       })
     ),
   }));
@@ -1453,11 +1467,10 @@ export const createGlView = (
       // Cars just behind you would hide your car: see-through.
       const behind = !c.me && c.s < meS - 600 * 60;
       const op = c.phase || behind ? 0.45 : 1;
-      o.body.opacity = op;
-      o.cabin.opacity = op;
-      o.tail.opacity = op;
-      o.body.depthWrite = op === 1;
-      o.cabin.depthWrite = op === 1;
+      for (const m of o.fade) {
+        m.opacity = op;
+        m.depthWrite = op === 1;
+      }
       o.tail.color.copy(colour(c.braking ? pal.brake : pal.tail));
       o.g.visible = true;
       const p = poseOf(c, dt);
@@ -1649,7 +1662,8 @@ export const createGlView = (
       ghost: boolean,
       bot: boolean,
       alert: boolean,
-      hot: boolean
+      hot: boolean,
+      fill = ''
     ): void => {
       if (y < 64 || y > h - 70 || x < 0 || x > w) return;
       ctx.font = `${ghost ? 600 : 700} ${ghost ? 10 : 11}px system-ui, sans-serif`;
@@ -1665,12 +1679,17 @@ export const createGlView = (
         return;
       boxes.push(box);
       shown.add(key);
-      ctx.globalAlpha = ghost ? 0.75 : 1;
-      ctx.fillStyle = alert ? pal.tagAlert : hot ? pal.draft : pal.tagBg;
+      ctx.globalAlpha = ghost && !fill ? 0.75 : 1;
+      ctx.fillStyle =
+        fill || (alert ? pal.tagAlert : hot ? pal.draft : pal.tagBg);
       ctx.beginPath();
       ctx.roundRect(box.x0, box.y0, tw, 18, 9);
       ctx.fill();
-      ctx.fillStyle = alert || hot ? '#ffffff' : pal.tagText;
+      ctx.fillStyle = fill
+        ? pal.ghostText
+        : alert || hot
+          ? '#ffffff'
+          : pal.tagText;
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
       ctx.fillText(label, x, y + 0.5);
@@ -1697,7 +1716,11 @@ export const createGlView = (
     for (const g of f.ghosts) {
       if (g.s < meS + 4 * S_PER_M || g.s > meS + 150 * S_PER_M) continue;
       const p = toScreen(g.s / S_PER_M - carL / 2, latOf(g.x), 1.9);
-      if (p.ok) tag(g.key, p.x, p.y - 12, g.label, true, false, false, false);
+      const medal = [pal.ghostGold, pal.ghostSilver, pal.ghostBronze][
+        g.rank - 1
+      ];
+      if (p.ok)
+        tag(g.key, p.x, p.y - 12, g.label, true, false, false, false, medal);
     }
     lastTags = shown;
   };
