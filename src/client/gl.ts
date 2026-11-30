@@ -851,7 +851,8 @@ export const createGlView = (
       m: number;
       level: number;
     }): [number, number, number, number] => {
-      const fade = Math.min(1, (p.m - first.m) / 12, (last.m - p.m) / 12);
+      const ramp = Math.max(2, Math.min(8, (last.m - first.m) / 4));
+      const fade = Math.min(1, (p.m - first.m) / ramp, (last.m - p.m) / ramp);
       const a = Math.max(0, fade) * lineA;
       const c =
         p.level <= 1

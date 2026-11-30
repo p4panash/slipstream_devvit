@@ -421,7 +421,9 @@ describe('the racing line', () => {
     a.guides.forEach((g, k) => {
       const c = cs[k];
       if (!c) return;
-      expect(g.path.length).toBeGreaterThan(10);
+      // Shown only where it asks for something (a corner taken flat in one lane shows nothing).
+      if (g.path.length === 0) return;
+      expect(g.path.length).toBeGreaterThan(3);
       for (const p of g.path) {
         expect(p.x).toBeGreaterThanOrEqual(-VERGE_AT);
         expect(p.x).toBeLessThanOrEqual(W + VERGE_AT);
@@ -431,9 +433,12 @@ describe('the racing line', () => {
         expect(g.brakeFrom).toBeLessThan(c.start);
       }
     });
-    // The hairpin needs the brakes.
+    // The hairpin needs the brakes, and its line starts only just before them.
     const hi = cs.findIndex((c) => c.type === 'hairpin');
-    expect(a.guides[hi]?.brakeFrom ?? -1).toBeGreaterThanOrEqual(0);
+    const hg = a.guides[hi];
+    expect(hg?.brakeFrom ?? -1).toBeGreaterThanOrEqual(0);
+    const firstS = hg?.path[0]?.s ?? 0;
+    expect((hg?.brakeFrom ?? 0) - firstS).toBeLessThanOrEqual(55 * S_PER_M);
   });
 });
 

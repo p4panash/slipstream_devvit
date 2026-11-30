@@ -205,10 +205,12 @@ export const findLines = (track: Track): RacingLines => {
   return { lines, guides: guidesOf(tr, lines) };
 };
 
-/** Lead-in before a corner's braking (or its turn-in, when it's flat) where the line shows. */
-const LEAD_IN = 35 * S_PER_M;
-/** How far past a corner's exit the line shows. */
-const LEAD_OUT = 25 * S_PER_M;
+/** The line shows only where it's needed: this far before the first lane change, lift or brake… */
+const LEAD_IN = 10 * S_PER_M;
+/** …and this far after the last one. */
+const LEAD_OUT = 8 * S_PER_M;
+/** Lane changes for a corner count from this far before its braking (or turn-in). */
+const LOOK_BACK = 40 * S_PER_M;
 
 /** Lap 2 of a solo run on the lines, cut into a short stretch of road around each corner. */
 const guidesOf = (track: Track, lines: CornerLine[]): LineGuide[] => {
@@ -241,14 +243,28 @@ const guidesOf = (track: Track, lines: CornerLine[]): LineGuide[] => {
       if (brakeFrom < 0) brakeFrom = p.s;
       brakeTill = p.s;
     }
-    const from = Math.max(
+    // Where the line asks for something: a lane change, a lift or the brakes, from a little
+    // before the braking (or turn-in) to the corner's exit. Plain gas in one lane needs no paint.
+    const lo = Math.max(
       prevEnd,
-      (brakeFrom >= 0 ? Math.min(brakeFrom, c.start) : c.start) - LEAD_IN
+      (brakeFrom >= 0 ? Math.min(brakeFrom, c.start) : c.start) - LOOK_BACK
     );
-    const to = Math.min(next ? next.start : exit + LEAD_OUT, exit + LEAD_OUT);
-    const path = trace.filter(
-      (p, i) => i % 3 === 0 && p.s >= from && p.s <= to
-    );
+    let first = -1;
+    let last = -1;
+    trace.forEach((p, i) => {
+      if (p.s < lo || p.s > exit) return;
+      const moving = p.x !== (trace[i - 1]?.x ?? p.x);
+      if (moving || p.pedal !== 'gas') {
+        if (first < 0) first = p.s;
+        last = p.s;
+      }
+    });
+    const from = Math.max(prevEnd, first - LEAD_IN);
+    const to = Math.min(next ? next.start : last + LEAD_OUT, last + LEAD_OUT);
+    const path =
+      first < 0
+        ? []
+        : trace.filter((p, i) => i % 3 === 0 && p.s >= from && p.s <= to);
     return { corner: k, path, brakeFrom, brakeTill };
   });
 };

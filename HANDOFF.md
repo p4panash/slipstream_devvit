@@ -113,7 +113,7 @@ The user asked for braking lines instead of the grip/hold numbers, then: "The ra
 ### Follow-up (30 Nov): looser bots, line only near corners, pedal colours
 
 - **Bots don't follow the line religiously any more:** `Skill.lineFaith` (% of corners they drive the line at all; otherwise they hold its entry lane) and `Skill.lineSlop` (± ‰ jitter on when they swipe, and a lineSlop/3 % chance per step of stopping a lane short of the apex or the exit). Rookie 45/150, club 65/110, quick 80/70, expert 90/40; decided once per corner from the bot's seed. The line search drives with 100/0. Tune after: rookie 66.4, club 63.4, quick 61.8, expert 59.7 s (before, all tiers sat within 2 s); inputs 41–55.
-- **Only near corners:** each guide starts 35 m before the braking zone (or the turn-in, when flat) and ends 25 m past the exit, fading in and out over 12 m.
+- **Only where it's needed** (second pass, after the user saw long green stretches on the straights): each guide covers only where the line asks for something, a lane change, a lift or the brakes, counted from 40 m before the braking (or turn-in) to the exit, plus 10 m before the first and 8 m after the last. Plain gas in one lane has no paint, so a corner taken flat in its lane shows nothing. In practice the line starts 15–50 m before a corner and ends about 7 m past the exit.
 - **Colours:** each sample of the guide records the pedal on the reference run (`Pedal`: gas, lift = no gain on the grip limit, brake); the paint is green for gas, yellow for lift (and the 10 m before the brakes), red for braking, blended. Tokens `--a-line` (green), `--a-line-warn` (yellow), `--a-line-brake` (red).
 - **TODO:** show the line only on easy rounds.
 
