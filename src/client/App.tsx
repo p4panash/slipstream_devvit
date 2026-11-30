@@ -380,12 +380,14 @@ export const App = () => {
             ghosts are today's top 3, starting with you.
           </p>
           <p className="how">
-            <span>Swipe ← → to change lane</span>
+            <span>Swipe ← → to change lane, slide on for more</span>
             <span>Hold to brake to your lane's number</span>
             <span>
               Drive through a gold crate for a trap, swipe ↓ to drop it
             </span>
-            <span>Keys: ← → lane · Space brake · Enter trap</span>
+            <span>
+              Keys: ← → lane (Shift: across) · Space brake · Enter trap
+            </span>
           </p>
           <div className="row center">
             <button type="button" className="go" onClick={begin}>

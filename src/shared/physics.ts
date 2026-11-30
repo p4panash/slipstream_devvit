@@ -3,7 +3,8 @@
  * - speed `v` is in mm/s;
  * - track position `s` is in "S units" of 1/60 mm, so one tick (1/60 s)
  *   at speed v advances s by exactly v on a straight;
- * - lateral position `x` is lane * 100 (0, 100, 200, 300), in between while changing lane.
+ * - lateral position `x` is lane * 100 (0, 100, 200, 300; 400 on an extra lane), in between while
+ *   changing lane.
  * No floats enter the per-tick state, so a replay is bit-identical on any machine.
  */
 export const TICK_HZ = 60;
@@ -11,7 +12,12 @@ export const TICK_HZ = 60;
 export const S_PER_MM = TICK_HZ;
 export const S_PER_M = 1000 * S_PER_MM;
 
+/** The road's lanes (corners, the grid, the racing line). */
 export const LANES = 4;
+/** Lane 4: an extra lane beside lane 3, open only on some straights (`Track.spans`). */
+export const EXTRA_LANE = LANES;
+/** Every lane a car can be in. */
+export const MAX_LANES = LANES + 1;
 export const LANE_WIDTH_M = 4;
 /** Lane index × 100 of the road's centre line (between the two middle lanes). */
 export const CENTRE_X = ((LANES - 1) * 100) / 2;

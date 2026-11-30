@@ -14,6 +14,10 @@
   light. Grandstands (Racing Kit) are built but off on this map (`SCENERY.stands` in `gl.ts`),
   kept for a track-themed map. See HANDOFF "Roadside from packs".
 
+- **A lane more, a lane fewer.** Most days have an extra lane on the start straight and one lane
+  closed on another straight; cones where a lane ends, a forced merge. See HANDOFF.
+- **One swipe across lanes.** Slide on to cross more lanes in one input (Shift+arrow on keys).
+
 ## Next
 
 - **Environment from packs (more).** First pass done (above). Still open: the chalet, the
@@ -44,14 +48,9 @@
 
 ## Open
 
-- **More lanes, or a way to pass.** Rivals now follow the racing line too, and with more cars
-  than lanes there's no room left to overtake: the field fills the road through the corners.
-  Options: a fifth (or sixth) lane, a passing move (e.g. a slingshot that slips you past a car
-  ahead in the same lane when there's room beside it), wider straights before corners, or rivals
-  that leave the line more often when someone is close behind.
-
-- **Inputs per race doubled** for bots on the line (41–55 now that bots drive it loosely; 3–4 swipes a corner when they follow it); target 6–10.
-  Options: lane changes that take you across more than one lane, fewer corners per lap, 2 laps.
-- **The line is fragile in traffic:** an expert on the line loses 3–5 s in a field (often last),
-  since rivals hold the lanes it needs. Maybe that's the contest; maybe the line bonus is too big
-  (about 7 s a race over a middle-lane driver). Tune `line` in `CORNER_SPECS` after a phone test.
+- **Inputs per race:** with one swipe across lanes, bots make 21–40 (was 26–56); about 12 are
+  brakes (one per corner, 4 corners × 3 laps). The 6–10 target needs fewer corners or laps
+  (2 laps: about 15–27) or the target revised. The user's call.
+- **The line in traffic** (an expert on the line often loses places in a field): intended, as in
+  most racing games (the user, 30 Nov). Not a bug.
+- **Other circuit shapes and themes:** see HANDOFF "Other maps" (a proposal).

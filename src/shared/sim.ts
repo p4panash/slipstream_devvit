@@ -14,11 +14,13 @@ import {
   EXIT_GAIN,
   LANE_CHANGE_TICKS,
   LANES,
+  MAX_LANES,
   METER_CHARGE,
   METER_DECAY,
   METER_MAX,
   OIL_KEEP,
   OIL_SLIP_TICKS,
+  S_PER_M,
   S_PER_MM,
   RIVAL_CUT_TICKS,
   RIVAL_GAP,
@@ -62,9 +64,12 @@ import { occupies, playback, timeMs, trapId } from './recording';
 import type { Corner, Track } from './track';
 import {
   CORNER_SPECS,
+  closesAhead,
   hazardOn,
   insideLane,
+  laneOpen,
   lapPos,
+  mergeLane,
   segmentAt,
   segmentIndexAt,
 } from './track';
@@ -77,6 +82,8 @@ export type Car = {
   to: number;
   /** Ticks into the current lane change, or -1. */
   lc: number;
+  /** Lanes still to cross in the same direction after this change (one swipe carried on). */
+  more: number;
   /** Lateral offset from the lane's middle (lane-hundredths) after running wide; fades in a lane change. */
   wide: number;
   brake: boolean;
@@ -214,12 +221,14 @@ export const lateral = (c: {
   );
 };
 
-const LANE_LIST = Array.from({ length: LANES }, (_, i) => i);
+const LANE_LIST = Array.from({ length: MAX_LANES }, (_, i) => i);
+/** A lane about to close this close ahead isn't one to move into. */
+const CLOSING_LOOK = 30 * S_PER_M;
 
 const racing = (r: Race, p: Pos): boolean => !p.done && p.s < r.track.raceLen;
 
 const laneOfX = (x: number): number =>
-  Math.max(0, Math.min(LANES - 1, Math.floor((x + 50) / 100)));
+  Math.max(0, Math.min(MAX_LANES - 1, Math.floor((x + 50) / 100)));
 
 /** Where a placed recording is at `tick`: its race position and the lane it drove. */
 const recordedAt = (f: Placed, tick: number): { s: number; lane: number } => {
@@ -282,9 +291,8 @@ const laneClear = (
   lane: number,
   meOn: boolean
 ): boolean => {
-  if (lane < 0 || lane >= LANES) return false;
   const v = r.rv[i];
-  if (!v) return false;
+  if (!v || closesAhead(r.track, v.s, lane, CLOSING_LOOK) >= 0) return false;
   const room = (s: number, ds: number): boolean => {
     const d = s - v.s;
     if (d >= RIVAL_GAP) return true;
@@ -342,6 +350,10 @@ const steerRival = (r: Race, i: number, want: number, meOn: boolean): void => {
   }
   // Everyone keeps their grid lane until they have crossed the start line.
   if (v.s < 0) return;
+  // A lane that's closed or about to close: merge out of it (toward the middle of the road).
+  if (closesAhead(r.track, v.s, want, CLOSING_LOOK) >= 0)
+    want =
+      want === v.lane ? mergeLane(r.track, v.s + CLOSING_LOOK, v.lane) : v.lane;
   if (want !== v.lane) {
     const next = v.lane + Math.sign(want - v.lane);
     if (laneClear(r, i, next, meOn)) {
@@ -419,6 +431,14 @@ const moveField = (r: Race, me: { sOld: number; x: number } | null): Pos[] => {
           s = Math.max(sPrev, o.s - CAR_LEN);
           held = true;
         }
+      }
+    }
+    // Its lane ends here: it waits at the cones until it can merge.
+    if (v.lc < 0 && sPrev < len) {
+      const end = closesAhead(r.track, sPrev, v.lane, s - sPrev + 1);
+      if (end >= 0 && s >= end) {
+        s = Math.max(sPrev, end - 1);
+        held = true;
       }
     }
     v.s = s;
@@ -550,6 +570,7 @@ export const createRace = (
       blockedBy: -1,
       draftOf: -1,
       refusedT: -1,
+      more: 0,
       trap: false,
       finishTick: -1,
       timeMs: 0,
@@ -621,10 +642,12 @@ const startLaneChange = (r: Race, dir: -1 | 1): boolean => {
       me.wide -= sign * 100;
     }
   }
+
   // Drifted the other way: this swipe brings you back to the middle of your lane.
   const target =
     me.wide * dir < 0 && Math.abs(me.wide) >= 20 ? me.lane : me.lane + dir;
-  if (target < 0 || target >= LANES) return false;
+  if (target !== me.lane && !laneOpen(r.track, me.s + CAR_LEN, target))
+    return false;
   const blocker = target === me.lane ? -1 : alongside(r, target);
   if (blocker >= 0) {
     me.refusedT = r.tick;
@@ -651,7 +674,14 @@ export const applyInput = (r: Race, k: InputKey): void => {
     if (!r.me.brake) r.inputCount++;
     r.me.brake = true;
   } else if (k === 'b') r.me.brake = false;
-  else if (k === 'T') {
+  else if (k === 'l' || k === 'r') {
+    // The swipe carries on: one more lane the same way, part of the same input.
+    const me = r.me;
+    const dir = k === 'l' ? -1 : 1;
+    if (me.lc >= 0 && Math.sign(me.to - me.lane) === dir)
+      me.more = Math.min(MAX_LANES - 1, me.more + 1);
+    else if (me.lc < 0) startLaneChange(r, dir);
+  } else if (k === 'T') {
     r.inputCount++;
     dropTrap(r);
   } else {
@@ -667,7 +697,7 @@ const dropTrap = (r: Race): void => {
   r.dropped.push({
     t: r.tick,
     s: me.s - TRAP_BACK,
-    lane: Math.max(0, Math.min(LANES - 1, Math.round(lateral(me) / 100))),
+    lane: Math.max(0, Math.min(MAX_LANES - 1, Math.round(lateral(me) / 100))),
   });
   log(r, 'drop');
   fx(r, 'drop');
@@ -832,6 +862,48 @@ const settle = (r: Race): void => {
   me.wide -= sign * Math.min(SETTLE, Math.abs(me.wide));
 };
 
+/** A swipe carried on: straight into the next lane, if it's open and nobody is alongside there. */
+const carryOn = (r: Race, dir: number): void => {
+  const me = r.me;
+  me.more--;
+  const target = me.lane + dir;
+  if (dir === 0 || !laneOpen(r.track, me.s + CAR_LEN, target)) {
+    me.more = 0;
+    return;
+  }
+  const blocker = alongside(r, target);
+  if (blocker >= 0) {
+    me.more = 0;
+    me.refusedT = r.tick;
+    log(r, 'refused', blocker);
+    fx(r, 'refused');
+    return;
+  }
+  me.to = target;
+  me.lc = 0;
+};
+
+/**
+ * Your lane has ended: you hit the cones where it closes, then merge (toward the middle of the
+ * road) as soon as the lane beside you is free; until then you scrub speed behind the cones.
+ */
+const mergeIfClosed = (r: Race, sOld: number): void => {
+  const me = r.me;
+  if (me.lc >= 0 || laneOpen(r.track, me.s, me.lane)) return;
+  if (laneOpen(r.track, sOld, me.lane)) {
+    me.v = Math.floor((me.v * CONE_KEEP) / 100);
+    log(r, 'cone');
+    fx(r, 'cone');
+  }
+  me.more = 0;
+  const to = mergeLane(r.track, me.s, me.lane);
+  if (alongside(r, to) < 0) {
+    me.to = to;
+    me.lc = 0;
+    me.wide = 0;
+  } else me.v = Math.max(V_MIN, me.v - BRAKE);
+};
+
 /** Advance the race one tick (1/60 s), applying `keys` first. Integer arithmetic only. */
 export const step = (r: Race, keys: readonly InputKey[] = []): void => {
   const me = r.me;
@@ -902,11 +974,14 @@ export const step = (r: Race, keys: readonly InputKey[] = []): void => {
   if (me.lc >= 0 && !stalled) {
     me.lc++;
     if (me.lc >= LANE_CHANGE_TICKS) {
+      const dir = Math.sign(me.to - me.lane);
       me.lane = me.to;
       me.lc = -1;
       me.wide = 0;
+      if (me.more > 0) carryOn(r, dir);
     }
   }
+  mergeIfClosed(r, sOld);
   const x = lateral(me);
   // A new lap (crossing the line off the grid, which starts lap 1, doesn't count).
   if (

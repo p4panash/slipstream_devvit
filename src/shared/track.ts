@@ -1,7 +1,9 @@
 import {
+  EXTRA_LANE,
   HAZARD_FROM_LINE,
   LANE_WIDTH_M,
   LANES,
+  MAX_LANES,
   LAPS,
   S_PER_M,
   S_PER_MM,
@@ -55,6 +57,18 @@ export type Hazard = {
   len: number;
 };
 
+/**
+ * A stretch of straight with one lane more or one fewer, from `from` to `to` (lap positions):
+ * 'extra' opens lane 4 beside lane 3 (a passing lane); 'narrow' closes `lane` (0 or 3). Where a
+ * lane ends, a car still in it hits the cones and merges as soon as there's room.
+ */
+export type LaneSpan = {
+  kind: 'extra' | 'narrow';
+  lane: number;
+  from: number;
+  to: number;
+};
+
 /** A row of trap crates across some lanes, at lap position `at`. Drive through one to carry a trap. */
 export type Crate = { at: number; lanes: number[] };
 
@@ -65,6 +79,7 @@ export type Track = {
   raceLen: number;
   hazards: Hazard[];
   crates: Crate[];
+  spans: LaneSpan[];
 };
 
 /**
@@ -349,6 +364,7 @@ const finishTrack = (
   lapLen: number,
   rng: ReturnType<typeof makeRng>
 ): Track => {
+  const spans = laneSpans(seed, segments);
   // Two hazards per lap, on straights with room: 15 m in (30 m after the line), 20 m before the
   // braking zone. A hazard in the first HAZARD_FROM_LINE after the line appears from lap 2 (see
   // `hazardOn`), once the field has spread out.
@@ -367,6 +383,16 @@ const finishTrack = (
     const kind: HazardKind = rng.int(2) === 0 ? 'oil' : 'cone';
     const lane = rng.int(LANES);
     if (hazards.some((h) => Math.abs(h.at - at) < 25 * S_PER_M)) continue;
+    // Not in a lane that's closed there (pointless), nor right where a lane ends.
+    if (
+      spans.some(
+        (sp) =>
+          at > sp.from - 25 * S_PER_M &&
+          at < sp.to + 15 * S_PER_M &&
+          (sp.kind === 'extra' || sp.lane === lane)
+      )
+    )
+      continue;
     hazards.push({ kind, lane, at, len: (kind === 'oil' ? 6 : 1) * S_PER_M });
   }
   hazards.sort((a, b) => a.at - b.at);
@@ -383,10 +409,19 @@ const finishTrack = (
   for (const st of longest) {
     const room = st.len - 35 * S_PER_M;
     let at = -1;
-    for (let tries = 0; tries < 8 && at < 0; tries++) {
+    for (let tries = 0; tries < 16 && at < 0; tries++) {
       const c =
         st.start + 15 * S_PER_M + Math.floor((room / 1000) * crng.int(1000));
-      if (!hazards.some((h) => Math.abs(h.at - c) < 20 * S_PER_M)) at = c;
+      if (
+        !hazards.some((h) => Math.abs(h.at - c) < 20 * S_PER_M) &&
+        // Not by a closed lane, nor where the extra lane ends (beside it is fine).
+        !spans.some((sp) =>
+          sp.kind === 'narrow'
+            ? c > sp.from - 20 * S_PER_M && c < sp.to + 10 * S_PER_M
+            : Math.abs(c - sp.to) < 20 * S_PER_M
+        )
+      )
+        at = c;
     }
     if (at < 0) continue;
     const a = crng.int(LANES);
@@ -394,7 +429,140 @@ const finishTrack = (
     crates.push({ at, lanes: [a, b].sort((x, y) => x - y) });
     break;
   }
-  return { seed, segments, lapLen, raceLen: lapLen * LAPS, hazards, crates };
+  return {
+    seed,
+    segments,
+    lapLen,
+    raceLen: lapLen * LAPS,
+    hazards,
+    crates,
+    spans,
+  };
+};
+
+/**
+ * Where the road has a lane more or a lane fewer (its own random stream, so the circuit, hazards
+ * and crates stay as they were). Only on straights, clear of the braking zones:
+ * - a closed lane (0 or 3), 12–35 m long, on a straight other than the longest: from 10 m in to
+ *   25 m before its end;
+ * - an extra lane on the longest straight (the start straight, where the field spreads out), from
+ *   30 m in (35 m on another) to 45 m before its end, 20–45 m long; with no room for the closed
+ *   lane elsewhere, the closed lane follows it on the same straight, 20 m later, ending 30 m
+ *   before the corner.
+ */
+const laneSpans = (seed: string, segments: Segment[]): LaneSpan[] => {
+  const rng = makeRng(`lanes:${seed}`);
+  const M = S_PER_M;
+  const spans: LaneSpan[] = [];
+  const straights = segments
+    .filter((g): g is Straight => g.kind === 'straight')
+    .sort((a, b) => b.len - a.len || a.start - b.start);
+  const lane = rng.int(2) === 0 ? 0 : LANES - 1;
+  const narrowLen = (15 + rng.int(21)) * M;
+  const extraLen = (25 + rng.int(21)) * M;
+  const longest = straights[0];
+  let narrowDone = false;
+  for (const g of straights.slice(1)) {
+    const from = g.start + 10 * M;
+    const end = g.start + g.len - 25 * M;
+    if (end - from < 12 * M) continue;
+    spans.push({
+      kind: 'narrow',
+      lane,
+      from,
+      to: from + Math.min(end - from, narrowLen),
+    });
+    narrowDone = true;
+    break;
+  }
+  if (longest) {
+    const from = longest.start + (longest.start === 0 ? 30 : 35) * M;
+    const end = longest.start + longest.len - 45 * M;
+    if (narrowDone) {
+      if (end - from >= 20 * M)
+        spans.push({
+          kind: 'extra',
+          lane: EXTRA_LANE,
+          from,
+          to: from + Math.min(end - from, extraLen),
+        });
+    } else {
+      // Both on the longest straight: the extra lane, a gap, then the closed lane.
+      const room = longest.start + longest.len - 30 * M - from;
+      const eLen = Math.min(extraLen, room - 20 * M - 12 * M);
+      if (eLen >= 20 * M) {
+        const nFrom = from + eLen + 20 * M;
+        const nEnd = longest.start + longest.len - 30 * M;
+        spans.push({ kind: 'extra', lane: EXTRA_LANE, from, to: from + eLen });
+        spans.push({
+          kind: 'narrow',
+          lane,
+          from: nFrom,
+          to: nFrom + Math.min(nEnd - nFrom, narrowLen),
+        });
+      } else if (end - from >= 20 * M)
+        spans.push({
+          kind: 'extra',
+          lane: EXTRA_LANE,
+          from,
+          to: from + Math.min(end - from, extraLen),
+        });
+    }
+  }
+  return spans.sort((a, b) => a.from - b.from);
+};
+
+/** Can a car be in `lane` at race position s? */
+export const laneOpen = (track: Track, s: number, lane: number): boolean => {
+  if (lane < 0 || lane >= MAX_LANES) return false;
+  const p = lapPos(track, s);
+  if (lane === EXTRA_LANE)
+    return track.spans.some(
+      (sp) => sp.kind === 'extra' && p >= sp.from && p < sp.to
+    );
+  return !track.spans.some(
+    (sp) =>
+      sp.kind === 'narrow' && sp.lane === lane && p >= sp.from && p < sp.to
+  );
+};
+
+/**
+ * Where `lane` closes next, within `look` after race position s (s itself if it's closed now), or
+ * -1 if it stays open that far.
+ */
+export const closesAhead = (
+  track: Track,
+  s: number,
+  lane: number,
+  look: number
+): number => {
+  if (!laneOpen(track, s, lane)) return s;
+  const lapStart = s - lapPos(track, s);
+  let best = -1;
+  for (const sp of track.spans) {
+    const edge =
+      sp.kind === 'extra'
+        ? lane === EXTRA_LANE
+          ? sp.to
+          : -1
+        : sp.lane === lane
+          ? sp.from
+          : -1;
+    if (edge < 0) continue;
+    for (let lap = 0; lap < 2; lap++) {
+      const at = lapStart + lap * track.lapLen + edge;
+      if (at > s && at <= s + look && (best < 0 || at < best)) best = at;
+    }
+  }
+  return best;
+};
+
+/** The lane a car in a closing lane merges into: toward the middle of the road, if it's open. */
+export const mergeLane = (track: Track, s: number, lane: number): number => {
+  const toward = lane * 2 < LANES - 1 ? lane + 1 : lane - 1;
+  if (laneOpen(track, s, toward)) return toward;
+  const other = lane * 2 < LANES - 1 ? lane - 1 : lane + 1;
+  return laneOpen(track, s, other) ? other : toward;
 };
 
 /** Lap coordinate of a race position. */

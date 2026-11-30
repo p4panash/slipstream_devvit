@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import {
+  LANES,
   BRAKE,
   LAPS,
   METER_MAX,
@@ -102,8 +103,9 @@ export const Stage = ({
     preStart.current = onPreStart;
   });
 
-  // Input: swipe = lane change (fires as soon as the finger has moved 22 px sideways),
-  // hold = brake (after 80 ms without a swipe). Arrow keys / A, D and Space / Down too.
+  // Input: swipe = lane change (fires as soon as the finger has moved 22 px sideways; sliding on
+  // another 70 px carries the same swipe one lane further), hold = brake (after 80 ms without a
+  // swipe). Arrow keys / A, D (Shift: across the road) and Space / Down too.
   useEffect(() => {
     const el = wrap.current;
     if (!el) return;
@@ -121,12 +123,15 @@ export const Stage = ({
     };
     let start: { x: number; y: number; id: number } | null = null;
     let swiped = false;
+    /** After a sideways swipe: its direction and where it last moved a lane (for carrying on). */
+    let lateralAt: { dir: -1 | 1; x: number } | null = null;
     let braking = false;
     let timer = 0;
     const down = (e: PointerEvent): void => {
       if (e.target instanceof Element && e.target.closest('button')) return;
       start = { x: e.clientX, y: e.clientY, id: e.pointerId };
       swiped = false;
+      lateralAt = null;
       window.clearTimeout(timer);
       timer = window.setTimeout(() => {
         if (start && !swiped) {
@@ -136,7 +141,15 @@ export const Stage = ({
       }, 80);
     };
     const move = (e: PointerEvent): void => {
-      if (!start || e.pointerId !== start.id || swiped) return;
+      if (!start || e.pointerId !== start.id) return;
+      if (swiped) {
+        // Still sliding the same way: one lane further for every 70 px.
+        if (lateralAt && (e.clientX - lateralAt.x) * lateralAt.dir > 70) {
+          lateralAt.x += 70 * lateralAt.dir;
+          push(lateralAt.dir < 0 ? 'l' : 'r');
+        }
+        return;
+      }
       const dx = e.clientX - start.x;
       const dy = e.clientY - start.y;
       if (dy > 26 && dy > Math.abs(dx) * 1.2) {
@@ -158,6 +171,7 @@ export const Stage = ({
           push('b');
         }
         push(dx < 0 ? 'L' : 'R');
+        lateralAt = { dir: dx < 0 ? -1 : 1, x: e.clientX };
       }
     };
     const up = (e: PointerEvent): void => {
@@ -178,9 +192,16 @@ export const Stage = ({
         if (e.key === ' ') e.preventDefault();
         return;
       }
-      if (e.key === 'ArrowLeft' || e.key === 'a') push('L');
-      else if (e.key === 'ArrowRight' || e.key === 'd') push('R');
-      else if (e.key === 'Enter' || e.key === 'ArrowDown' || e.key === 'x') {
+      const across = (k: 'l' | 'r'): void => {
+        for (let i = 1; i < LANES; i++) push(k);
+      };
+      if (e.key === 'ArrowLeft' || e.key === 'a' || e.key === 'A') {
+        push('L');
+        if (e.shiftKey) across('l');
+      } else if (e.key === 'ArrowRight' || e.key === 'd' || e.key === 'D') {
+        push('R');
+        if (e.shiftKey) across('r');
+      } else if (e.key === 'Enter' || e.key === 'ArrowDown' || e.key === 'x') {
         e.preventDefault();
         push('T');
       } else if (e.key === ' ' || e.key === 's') {

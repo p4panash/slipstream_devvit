@@ -3,6 +3,7 @@ import {
   CAR_LEN,
   LANES,
   LAPS,
+  MAX_LANES,
   S_PER_M,
   SLIDE_TOLERANCE,
   VMAX,
@@ -14,7 +15,7 @@ import { makeRng } from './rng';
 import type { Driver, Race } from './sim';
 import { alongside } from './sim';
 import type { Track } from './track';
-import { corners, hazardOn, nextCorner } from './track';
+import { closesAhead, corners, hazardOn, nextCorner } from './track';
 
 /**
  * A racing line through one corner: in from lane `entry`, swiping toward `apex` from `inAt` and
@@ -150,6 +151,10 @@ export const makeDriver = (
     const me = r.me;
     if (toward === me.lane) return;
     const dir = toward < me.lane ? -1 : 1;
+    if (closesAhead(track, me.s + CAR_LEN, me.lane + dir, 40 * S_PER_M) >= 0) {
+      cooldown = r.tick + 10;
+      return;
+    }
     if (
       alongside(r, me.lane + dir) >= 0 ||
       hazardAhead(r, me.lane + dir) >= 0
@@ -158,11 +163,18 @@ export const makeDriver = (
       return;
     }
     keys.push(dir < 0 ? 'L' : 'R');
+    // Further than one lane: the same swipe carries on (one input).
+    for (let k = 1; k < Math.abs(toward - me.lane); k++)
+      keys.push(dir < 0 ? 'l' : 'r');
     cooldown = r.tick + 20;
   };
 
-  /** Index of a hazard or landed trap within 40 m ahead in `lane` that this bot notices, or -1. */
+  /**
+   * Index of a hazard or landed trap within 40 m ahead in `lane` that this bot notices, or -1; a
+   * lane that ends within 60 m counts too (everyone sees the cones).
+   */
   const hazardAhead = (r: Race, lane: number): number => {
+    if (closesAhead(track, r.me.s, lane, 60 * S_PER_M) >= 0) return 999;
     for (let ti = 0; ti < r.traps.length; ti++) {
       const t = r.traps[ti];
       if (!t || t.hit || t.lane !== lane || r.tick < t.from) continue;
@@ -182,7 +194,11 @@ export const makeDriver = (
   const freeLane = (r: Race, prefer: number): number => {
     const me = r.me;
     const opts = [me.lane - 1, me.lane + 1].filter(
-      (l) => l >= 0 && l < LANES && alongside(r, l) < 0
+      (l) =>
+        l >= 0 &&
+        l < MAX_LANES &&
+        alongside(r, l) < 0 &&
+        closesAhead(track, me.s + CAR_LEN, l, 40 * S_PER_M) < 0
     );
     opts.sort(
       (a, b) =>

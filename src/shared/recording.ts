@@ -1,7 +1,10 @@
 import { CAR_LEN, MERGE_TICKS, OCCUPY, SAMPLE_EVERY, TICK_HZ } from './physics';
 
-/** A player input. L/R = swipe, B = brake pressed, b = brake released, T = drop the trap you carry. */
-export type InputKey = 'L' | 'R' | 'B' | 'b' | 'T';
+/**
+ * A player input. L/R = swipe, l/r = the same swipe carried on one lane further (not a new input),
+ * B = brake pressed, b = brake released, T = drop the trap you carry.
+ */
+export type InputKey = 'L' | 'R' | 'l' | 'r' | 'B' | 'b' | 'T';
 export type Input = { t: number; k: InputKey };
 
 /** Cosmetic engine events kept with a run so a replay can draw them without re-simulating. */

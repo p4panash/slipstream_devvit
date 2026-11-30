@@ -244,14 +244,39 @@ export const createGlView = (
 
   const camera = new THREE.PerspectiveCamera(70, 1, 0.3, 1400);
 
+  // ---- Lanes added and closed along the road (Track.spans). ----
+  const TAPER_M = 20;
+  const extraSpans = track.spans
+    .filter((sp) => sp.kind === 'extra')
+    .map((sp): [number, number] => [sp.from / S_PER_M, sp.to / S_PER_M]);
+  /** Width of the extra lane at m: 0 away from it, opening and closing over TAPER_M. */
+  const extraAt = (m: number): number => {
+    const p = ((m % lapM) + lapM) % lapM;
+    let w = 0;
+    for (const [a, b] of extraSpans)
+      for (const q of [p, p - lapM, p + lapM])
+        w = Math.max(
+          w,
+          Math.min(
+            1,
+            Math.max(0, (q - (a - TAPER_M)) / TAPER_M),
+            Math.max(0, (b + TAPER_M - q) / TAPER_M)
+          )
+        );
+    return w * LANE_WIDTH_M;
+  };
+
   // ---- The road: ribbons along the true centre line, drawn only near the camera. ----
   const nSeg = Math.ceil((mEnd - mStart) / STEP);
   const segOf = (m: number): number =>
     Math.max(0, Math.min(nSeg, Math.floor((m - mStart) / STEP)));
   /** A ribbon between lateral l0 and l1 (heights y0 and y1 above the road), v = m / vLen. */
+  type Edge = number | ((m: number) => number);
+  const edgeAt = (e: Edge, m: number): number =>
+    typeof e === 'number' ? e : e(m);
   const ribbon = (
-    l0: number,
-    l1: number,
+    l0: Edge,
+    l1: Edge,
     y0: number,
     y1: number,
     vLen: number
@@ -261,8 +286,8 @@ export const createGlView = (
     const idx: number[] = [];
     for (let k = 0; k <= nSeg; k++) {
       const m = mStart + k * STEP;
-      const a = wp(m, l0, y0);
-      const b = wp(m, l1, y1);
+      const a = wp(m, edgeAt(l0, m), y0);
+      const b = wp(m, edgeAt(l1, m), y1);
       pos.set([a.x, a.y, a.z, b.x, b.y, b.z], k * 6);
       uv.set([0, m / vLen, 1, m / vLen], k * 4);
       if (k < nSeg) {
@@ -332,22 +357,85 @@ export const createGlView = (
   );
   const half = ROAD_HALF_M;
   const roadMesh = new THREE.Mesh(ribbon(-half, half, 0, 0, 6), roadMat);
+  // The extra lane (lane 4, beside lane 3) where the road has one: it opens over TAPER_M before
+  // it starts and closes over TAPER_M after it ends; the right-hand kerb and verges move out with it.
+  const extraLane = keep(
+    new THREE.MeshBasicMaterial({
+      map: tex(
+        canvasTexture(128, 256, (c) => {
+          c.fillStyle = pal.roadA;
+          c.fillRect(0, 0, 128, 256);
+          c.fillStyle = pal.lane;
+          c.fillRect(7, 0, 4, 256 / 3);
+          c.fillStyle = pal.edge;
+          c.fillRect(128 - 8, 0, 5, 256);
+        })
+      ),
+      side: THREE.DoubleSide,
+      polygonOffset: true,
+      polygonOffsetFactor: -2,
+      polygonOffsetUnits: -2,
+    })
+  );
+  const extraMesh = new THREE.Mesh(
+    ribbon(
+      (m) => half - (0.3 * extraAt(m)) / LANE_WIDTH_M,
+      (m) => half + extraAt(m),
+      0,
+      0,
+      6
+    ),
+    extraLane
+  );
   const kerbL = new THREE.Mesh(ribbon(-half - KERB_M, -half, 0, 0, 8), kerbMat);
-  const kerbR = new THREE.Mesh(ribbon(half, half + KERB_M, 0, 0, 8), kerbMat);
+  const kerbR = new THREE.Mesh(
+    ribbon(
+      (m) => half + extraAt(m),
+      (m) => half + KERB_M + extraAt(m),
+      0,
+      0,
+      8
+    ),
+    kerbMat
+  );
   // The verges fall away from the road, so where a hairpin's legs come close the road stays on top.
   // The snow banks fall 1.6 m in the first 8 m, then to 3 m down 26 m out.
   const e = half + KERB_M;
   const vergeL = new THREE.Mesh(ribbon(-e - 8, -e, -1.6, -0.02, 50), snowMat);
-  const vergeR = new THREE.Mesh(ribbon(e, e + 8, -0.02, -1.6, 50), snowMat);
+  const vergeR = new THREE.Mesh(
+    ribbon(
+      (m) => e + extraAt(m),
+      (m) => e + 8 + extraAt(m),
+      -0.02,
+      -1.6,
+      50
+    ),
+    snowMat
+  );
   const farL = new THREE.Mesh(
     ribbon(-e - VERGE_M, -e - 8, -3, -1.6, 50),
     snowMat
   );
   const farR = new THREE.Mesh(
-    ribbon(e + 8, e + VERGE_M, -1.6, -3, 50),
+    ribbon(
+      (m) => e + 8 + extraAt(m),
+      (m) => e + VERGE_M + extraAt(m),
+      -1.6,
+      -3,
+      50
+    ),
     snowMat
   );
-  const ribbons = [roadMesh, kerbL, kerbR, vergeL, vergeR, farL, farR];
+  const ribbons = [
+    roadMesh,
+    extraMesh,
+    kerbL,
+    kerbR,
+    vergeL,
+    vergeR,
+    farL,
+    farR,
+  ];
   for (const r of ribbons) {
     r.frustumCulled = false;
     scene.add(r);
@@ -635,7 +723,8 @@ export const createGlView = (
       for (const t of tmpl) {
         const m = t.m + lap * lapM;
         if (m < mStart + 2 || m > mEnd - 2) continue;
-        const p = wp(m, t.lat);
+        // Props on the right stand back from the extra lane where there is one.
+        const p = wp(m, t.lat > 0 ? t.lat + extraAt(m) : t.lat);
         const r =
           t.kind === 'chalet' || t.kind === 'stand'
             ? 6
@@ -741,7 +830,8 @@ export const createGlView = (
   };
 
   // ---- Road markings and fixtures near the line and corners. ----
-  type Fixed = { m: number; obj: THREE.Object3D };
+  /** Drawn while any of m (to `to`, if it runs along the road) is in view. */
+  type Fixed = { m: number; to?: number; obj: THREE.Object3D };
   const fixed: Fixed[] = [];
   /** A flat quad on the road from m0 to m1 between lateral l0 and l1 (bent to the road). */
   const decal = (
@@ -1010,6 +1100,49 @@ export const createGlView = (
         scene.add(g);
         fixed.push({ m, obj: g });
       }
+    }
+  // Where a lane ends (a closed lane, or the end of the extra lane): a line of cones angling in
+  // from the closing point across the lane, and hatching over a closed lane.
+  const hatch = decalMat(
+    canvasTexture(64, 64, (c) => {
+      c.strokeStyle = pal.lane;
+      c.lineWidth = 7;
+      for (let k = -64; k < 128; k += 22) {
+        c.beginPath();
+        c.moveTo(k, 64);
+        c.lineTo(k + 64, 0);
+        c.stroke();
+      }
+    })
+  );
+  for (let lap = -1; lap <= 3; lap++)
+    for (const sp of track.spans) {
+      const at = lap * lapM + (sp.kind === 'extra' ? sp.to : sp.from) / S_PER_M;
+      const lat = latOf(sp.lane * 100);
+      // From the lane's outer edge at the closing point to its inner edge 10 m on.
+      const out = lat > 0 ? lat + 1.7 : lat - 1.7;
+      const inn = lat > 0 ? lat - 1.7 : lat + 1.7;
+      const g = new THREE.Group();
+      let end = at + 10;
+      for (let k = 0; k <= 5; k++) {
+        const cone = new THREE.Mesh(coneGeo, propMat);
+        cone.position.copy(wp(at + k * 2, out + ((inn - out) * k) / 5, 0.37));
+        g.add(cone);
+      }
+      if (sp.kind === 'narrow') {
+        const to = lap * lapM + sp.to / S_PER_M;
+        end = to;
+        for (let m = at + 14; m < to; m += 5) {
+          const cone = new THREE.Mesh(coneGeo, propMat);
+          cone.position.copy(wp(m, inn, 0.37));
+          g.add(cone);
+        }
+        const d = decal(at, to, lat - 1.8, lat + 1.8, hatch, 0.035, 6);
+        scene.add(d);
+        fixed.push({ m: at, to, obj: d });
+      }
+      scene.add(g);
+      fixed.push({ m: at, to: end, obj: g });
     }
   // Crates: a gold box with the trap's star, bobbing and turning.
   const starShape = (r: number): THREE.Shape => {
@@ -1457,7 +1590,7 @@ export const createGlView = (
     for (const r of ribbons)
       r.geometry.setDrawRange(s0 * 6, Math.max(0, s1 - s0) * 6);
     fillProps(m0, m1);
-    for (const x of fixed) x.obj.visible = x.m >= m0 && x.m < m1;
+    for (const x of fixed) x.obj.visible = x.m < m1 && (x.to ?? x.m) >= m0;
     for (const c of crates) {
       if (!c.mesh.visible) continue;
       c.mesh.position.y = c.base.y + Math.sin(f.time * 4 + c.m) * 0.15;

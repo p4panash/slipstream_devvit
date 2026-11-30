@@ -5,6 +5,7 @@ import { findLines } from './line';
 import {
   BRAKE,
   HAZARD_FROM_LINE,
+  EXTRA_LANE,
   LANES,
   CAR_LEN,
   DRAFT_RANGE,
@@ -59,9 +60,12 @@ import {
   syncField,
   toRecording,
 } from './sim';
-import type { Straight, Track } from './track';
+import type { LaneSpan, Straight, Track } from './track';
 import {
+  closesAhead,
   corners,
+  laneOpen,
+  mergeLane,
   hazardOn,
   insideLane,
   makeCorner,
@@ -92,6 +96,7 @@ const testTrack = (): Track => {
     raceLen: lapLen * 3,
     hazards: [],
     crates: [],
+    spans: [],
   };
 };
 
@@ -199,6 +204,100 @@ describe('lane changes', () => {
     step(r, ['L']);
     expect(r.me.lc).toBe(-1);
     expect(r.me.lane).toBe(0);
+  });
+});
+
+describe('one swipe across lanes', () => {
+  test('sliding on carries the same swipe into the next lane, as one input', () => {
+    const r = createRace(testTrack(), [], undefined, 3);
+    runTicks(r, 30);
+    step(r, ['L', 'l']);
+    expect(r.inputCount).toBe(1);
+    runTicks(r, 2 * LANE_CHANGE_TICKS + 2);
+    expect(r.me.lane).toBe(1);
+    expect(r.me.lc).toBe(-1);
+  });
+
+  test('a car alongside in the next lane stops the carried-on swipe there', () => {
+    const side = steadyRun('side', 1, 4_000, 20 * S_PER_M, 1200);
+    const r = createRace(testTrack(), [at(side)], undefined, 3);
+    while (Math.abs((r.pos[0]?.s ?? 0) - r.me.s) >= CAR_LEN * 2) step(r);
+    step(r, ['L', 'l']);
+    runTicks(r, 2 * LANE_CHANGE_TICKS + 2);
+    expect(r.me.lane).toBe(2);
+  });
+});
+
+describe('a lane more, a lane fewer', () => {
+  const M = S_PER_M;
+  const spanTrack = (spans: LaneSpan[]): Track => ({ ...testTrack(), spans });
+  const extra: LaneSpan = {
+    kind: 'extra',
+    lane: EXTRA_LANE,
+    from: 50 * M,
+    to: 100 * M,
+  };
+  const narrow: LaneSpan = {
+    kind: 'narrow',
+    lane: 0,
+    from: 150 * M,
+    to: 180 * M,
+  };
+
+  test('where lanes are open, where they close, and where you merge to', () => {
+    const t = spanTrack([extra, narrow]);
+    expect(laneOpen(t, 40 * M, EXTRA_LANE)).toBe(false);
+    expect(laneOpen(t, 60 * M, EXTRA_LANE)).toBe(true);
+    expect(laneOpen(t, 100 * M, EXTRA_LANE)).toBe(false);
+    expect(laneOpen(t, 160 * M, 0)).toBe(false);
+    expect(laneOpen(t, 160 * M, 1)).toBe(true);
+    expect(laneOpen(t, t.lapLen + 160 * M, 0)).toBe(false);
+    expect(closesAhead(t, 60 * M, EXTRA_LANE, 50 * M)).toBe(100 * M);
+    expect(closesAhead(t, 60 * M, EXTRA_LANE, 30 * M)).toBe(-1);
+    expect(closesAhead(t, 120 * M, 0, 40 * M)).toBe(150 * M);
+    expect(mergeLane(t, 160 * M, 0)).toBe(1);
+    expect(mergeLane(t, 90 * M, EXTRA_LANE)).toBe(3);
+  });
+
+  test('you can swipe into the extra lane only where it is open', () => {
+    const r = createRace(spanTrack([extra]), [], undefined, 3);
+    while (r.me.s < 20 * M) step(r);
+    step(r, ['R']);
+    expect(r.me.lc).toBe(-1);
+    while (r.me.s < 60 * M) step(r);
+    step(r, ['R']);
+    expect(r.me.to).toBe(EXTRA_LANE);
+  });
+
+  test('a lane that ends: you hit the cones once and merge toward the middle', () => {
+    const r = createRace(spanTrack([narrow]), [], undefined, 0);
+    while (r.me.s < 140 * M) step(r);
+    const v = r.me.v;
+    while (r.me.s < 170 * M) step(r);
+    expect(r.log.filter((e) => e.k === 'cone')).toHaveLength(1);
+    expect(r.me.v).toBeLessThan(v);
+    expect(r.me.lane).toBe(1);
+  });
+
+  test("every day's lanes: on straights, clear of the corners; no hazard or crate where a lane is closed", () => {
+    let extras = 0;
+    let narrows = 0;
+    for (let d = 0; d < 60; d++) {
+      const t = makeTrack(`span-${d}`);
+      for (const sp of t.spans) {
+        if (sp.kind === 'extra') extras++;
+        else narrows++;
+        const g = segmentAt(t, sp.from);
+        expect(g.kind).toBe('straight');
+        expect(sp.to).toBeLessThanOrEqual(g.start + g.len - 25 * M);
+        expect(sp.to).toBeGreaterThan(sp.from);
+        for (const h of t.hazards) expect(laneOpen(t, h.at, h.lane)).toBe(true);
+        for (const c of t.crates)
+          for (const l of c.lanes) expect(laneOpen(t, c.at, l)).toBe(true);
+      }
+    }
+    expect(extras).toBeGreaterThan(45);
+    expect(narrows).toBeGreaterThan(35);
   });
 });
 
