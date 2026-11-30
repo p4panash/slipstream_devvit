@@ -13,7 +13,8 @@ for (const [name, q, w, h, wait, steps = ''] of shots) {
   const errs = [];
   page.on('pageerror', (e) => errs.push(String(e)));
   page.on('console', (m) => { if (m.type() === 'error') errs.push(m.text()); });
-  await page.goto(`http://localhost:5320/?${q}`);
+  // A query starting with '/' is a path (e.g. '/garage.html?angle=side'), else the game's query.
+  await page.goto(`http://localhost:5320${q.startsWith('/') ? q : `/?${q}`}`);
   await page.waitForTimeout(wait);
   for (const s of steps.split(';').filter(Boolean)) {
     const [k, v] = [s.slice(0, s.indexOf(':')), s.slice(s.indexOf(':') + 1)];

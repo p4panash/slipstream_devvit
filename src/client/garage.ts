@@ -1,7 +1,21 @@
-// Dev page: every car model from a few angles (`/garage.html`, `?angle=back|side|front|three`).
+// Dev page: every car model from a few angles (`/garage.html`, `?angle=back|side|front|three|all`).
 import * as THREE from 'three';
-import { CAR_MODELS, buildCarGeos } from './cars';
+import type { CarGeos, CarModelId } from './cars';
+import { CAR_MODELS, loadCar } from './cars';
 import { readPalette } from './frame';
+
+const colours = [
+  '#e8452c',
+  '#2c6fd8',
+  '#f2c230',
+  '#3a9a5b',
+  '#8e44c9',
+  '#20a7b8',
+  '#d6b23a',
+  '#b4508f',
+  '#6b7a8f',
+  '#5d8f3a',
+];
 
 const canvas = document.getElementById('c');
 if (canvas instanceof HTMLCanvasElement) {
@@ -15,71 +29,71 @@ if (canvas instanceof HTMLCanvasElement) {
   const sun = new THREE.DirectionalLight(0xffffff, 1.6);
   sun.position.set(-4, 8, 6);
   scene.add(sun);
-  const colours = [
-    '#e8452c',
-    '#2c6fd8',
-    '#f2c230',
-    '#3a9a5b',
-    '#8e44c9',
-    '#20a7b8',
-  ];
-  const angle =
-    new URLSearchParams(window.location.search).get('angle') ?? 'three';
-  const rows = ['back', 'side', 'three'];
-  CAR_MODELS.forEach((id, i) => {
-    const g = buildCarGeos(id);
-    const body = new THREE.MeshLambertMaterial({
-      color: colours[i] ?? '#888',
-      flatShading: false,
+  const q = new URLSearchParams(window.location.search);
+  const angle = q.get('angle') ?? 'three';
+  // `?paint=0` shows the pack's own colours, to check which swatches are the paint.
+  const recolour = q.get('paint') !== '0';
+  const turns: Record<string, number> = {
+    back: 0,
+    side: Math.PI / 2,
+    front: Math.PI,
+    three: Math.PI * 0.8,
+  };
+  const rows = angle === 'all' ? ['back', 'side', 'three'] : [angle];
+  const cols = angle === 'all' ? CAR_MODELS.length : 5;
+
+  const add = (id: CarModelId, i: number, geos: CarGeos): void => {
+    const paint = new THREE.MeshPhongMaterial({
+      color: recolour ? (colours[i] ?? '#888') : '#ffffff',
+      specular: 0x3a3a3a,
+      shininess: 48,
     });
-    const roof = new THREE.MeshLambertMaterial({
-      color: g.contrastRoof
-        ? pal.roofContrast
-        : new THREE.Color(colours[i] ?? '#888').multiplyScalar(0.82),
-      flatShading: false,
-    });
-    const parts: [THREE.BufferGeometry | null, THREE.Material][] = [
-      [g.body, body],
-      [g.roof, roof],
-      [g.glass, new THREE.MeshBasicMaterial({ color: pal.glass })],
-      [g.tail, new THREE.MeshBasicMaterial({ color: pal.tail })],
-      [g.head, new THREE.MeshBasicMaterial({ color: pal.headlight })],
-      [g.tyres, new THREE.MeshLambertMaterial({ color: pal.tyre })],
+    const parts: [THREE.BufferGeometry, THREE.Material][] = [
       [
-        g.rims,
-        new THREE.MeshLambertMaterial({ color: pal.rim, flatShading: true }),
+        geos.paint,
+        recolour
+          ? paint
+          : new THREE.MeshLambertMaterial({ color: '#ff00ff' }),
       ],
-      [g.trim, new THREE.MeshLambertMaterial({ color: pal.tyre })],
+      [
+        geos.detail,
+        new THREE.MeshLambertMaterial({ color: 0xffffff, vertexColors: true }),
+      ],
+      [geos.glass, new THREE.MeshBasicMaterial({ color: pal.glass })],
+      [geos.tail, new THREE.MeshBasicMaterial({ color: pal.brake })],
+      [geos.head, new THREE.MeshBasicMaterial({ color: pal.headlight })],
     ];
     rows.forEach((row, r) => {
-      if (
-        angle !== 'all' &&
-        row !== angle &&
-        !(angle === 'three' && row === 'three')
-      )
-        return;
       const car = new THREE.Group();
-      for (const [geo, mat] of parts)
-        if (geo) car.add(new THREE.Mesh(geo, mat));
-      car.rotation.y =
-        row === 'back' ? 0 : row === 'side' ? Math.PI / 2 : Math.PI * 0.8;
+      for (const [geo, mat] of parts) car.add(new THREE.Mesh(geo, mat));
+      car.rotation.y = turns[row] ?? 0;
       if (angle === 'all')
+        car.position.set((i - (cols - 1) / 2) * 5.2, (1 - r) * 3, 0);
+      else
         car.position.set(
-          (i - (CAR_MODELS.length - 1) / 2) * 5.2,
-          (1 - r) * 3,
+          ((i % cols) - (cols - 1) / 2) * 5.4,
+          i < cols ? 2.2 : -1.2,
           0
         );
-      else car.position.set(((i % 3) - 1) * 5.4, i < 3 ? 2.6 : -0.6, 0);
+      car.name = id;
       scene.add(car);
     });
-  });
+  };
+
   const camera = new THREE.PerspectiveCamera(
     32,
     window.innerWidth / window.innerHeight,
     0.1,
-    200
+    300
   );
-  camera.position.set(0, angle === 'all' ? 9 : 4.5, angle === 'all' ? 34 : 17);
-  camera.lookAt(0, angle === 'all' ? 0.6 : 1.2, 0);
-  renderer.render(scene, camera);
+  camera.position.set(0, angle === 'all' ? 12 : 6, angle === 'all' ? 62 : 30);
+  camera.lookAt(0, angle === 'all' ? 0.6 : 0.8, 0);
+  void Promise.all(CAR_MODELS.map((id) => loadCar(id))).then((all) => {
+    all.forEach((geos, i) => {
+      const id = CAR_MODELS[i];
+      if (geos && id) add(id, i, geos);
+    });
+    renderer.render(scene, camera);
+    document.body.dataset.ready = '1';
+  });
 }

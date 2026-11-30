@@ -37,13 +37,10 @@ export type Palette = Record<
   | 'chaletRoof'
   | 'window'
   | 'shadow'
-  | 'tyre'
   | 'glass'
   | 'tail'
   | 'brake'
   | 'me'
-  | 'roofContrast'
-  | 'rim'
   | 'headlight'
   | 'oil'
   | 'cone'
@@ -99,13 +96,10 @@ const KEYS: (keyof Palette)[] = [
   'chaletRoof',
   'window',
   'shadow',
-  'tyre',
   'glass',
   'tail',
   'brake',
   'me',
-  'roofContrast',
-  'rim',
   'headlight',
   'oil',
   'cone',
@@ -168,13 +162,10 @@ export const readPalette = (el: HTMLElement): Palette => {
     chaletRoof: out.chaletRoof ?? '#f0f',
     window: out.window ?? '#f0f',
     shadow: out.shadow ?? '#f0f',
-    tyre: out.tyre ?? '#f0f',
     glass: out.glass ?? '#f0f',
     tail: out.tail ?? '#f0f',
     brake: out.brake ?? '#f0f',
     me: out.me ?? '#f0f',
-    roofContrast: out.roofContrast ?? '#f0f',
-    rim: out.rim ?? '#f0f',
     headlight: out.headlight ?? '#f0f',
     oil: out.oil ?? '#f0f',
     cone: out.cone ?? '#f0f',

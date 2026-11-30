@@ -117,6 +117,18 @@ The user asked for braking lines instead of the grip/hold numbers, then: "The ra
 - **Colours:** each sample of the guide records the pedal on the reference run (`Pedal`: gas, lift = no gain on the grip limit, brake); the paint is green for gas, yellow for lift (and the 10 m before the brakes), red for braking, blended. Tokens `--a-line` (green), `--a-line-warn` (yellow), `--a-line-brake` (red).
 - **TODO:** show the line only on easy rounds.
 
+## Cosmo cars (30 Nov)
+
+The user chose "Low Poly Cars" by Cosmo (CC0) over Quaternius and Kenney Car Kit; the roadside should match its look. The procedural lofted cars are gone (`cars.ts` rewritten; history has them).
+
+- **Files:** ten GLBs in `src/client/public/cars/` (1.6 MB), renamed to generic ids: saloon (coupe), hyper (fenyr), wing (ghini), gt (italia), wedge (lamb), muscle (kamaro), cruiser (mobil), hatch (rally), suv (armor), van. Left out: jeep (its seven-slot grille is a trademark) and police. The pack's only texture is a plain colour-swatch palette (1000×720, identical in all 12): no badges or text anywhere.
+- **Loading:** `loadCar(id)` / `carGeos(id)` in `cars.ts` import three's GLTFLoader on demand (its own 13 KB gzip chunk) and build each model once, shared by every view. `gl.ts` skips a car or ghost until its model has loaded (a moment on first sight). The main bundle is about the same size as before (241 KB gzip).
+- **Split for drawing:** each triangle is classed by its material and palette swatch: `glass`; `light` → tail (back half, drawn in `--a-tail`/`--a-brake`, so brake lights work as before) or head (front half, `--a-headlight`); the model's paint swatches (`PAINT` in `cars.ts`, never on wheel nodes) → paint, a glossy Phong material recoloured per run; everything else keeps the pack's colours as vertex colours (Lambert). The shell (all triangles) is the ghost and see-through shape, so the depth pre-pass and gold/silver/bronze ghosts are unchanged.
+- **Fit:** the pack's cars face +z; they're turned to −z, centred, wheels on the road, and scaled so every car is 4.5 m long (the sim's `CAR_LEN`), so gaps on screen match the race.
+- **Garage:** `/garage.html?angle=back|side|front|three|all`; `&paint=0` shows the pack's colours with the paint in magenta, to check `PAINT`.
+- **Known:** the wedge's tail lights are two small dots in the pack, so its brake lights are faint. The cabin/roof contrast and the `--a-tyre`, `--a-rim`, `--a-roof-contrast` tokens are gone. Wheels don't spin (they're merged into the detail mesh; they could be kept apart later).
+- **Tools:** `tools/shoot.mjs` takes a path when the query starts with `/` (e.g. `/garage.html?angle=side`).
+
 ## Car models (30 Nov)
 
 The user found the cars too boxy and asked for shapes like a BMW E46 coupé, a Mustang, an Audi TT and a VW Beetle, plus other iconic shapes; later the player will choose a car, and runs and ghosts will carry it. The game uses generic names only (no brands): Coupé, Muscle, Dome, Bug, Hatch, Wedge (`src/client/cars.ts`).

@@ -7,42 +7,33 @@
   red where it brakes. The brake animation stays (the red BRAKE band in your lane, the lane tint,
   the brake lights).
 
+- **Cars from a pack.** "Low Poly Cars" by Cosmo (CC0): ten of its cars in `public/cars/`,
+  loaded with GLTFLoader, recoloured per run, brake lights, ghosts and see-through as before.
+  See HANDOFF "Cosmo cars".
+
 ## Next
 
-- **Car models from a pack (decide, then wire in).** The procedural cars (`src/client/cars.ts`)
-  hit a ceiling; the user agreed to use free models. Candidates, all checked 30 Nov:
-  - **Quaternius Cars** (CC0, realistic low-poly proportions: sports coupé, muscle car, sedans,
-    hatch, SUV, taxi; skip the Patreon-exclusive ones). Page: quaternius.com/packs/cars.html;
-    files are in a Google Drive folder (OBJ/FBX/Blend) that was over its download quota on
-    30 Nov; Poly Pizza (poly.pizza, CC0) mirrors Quaternius models with direct GLB downloads.
-  - **Kenney Car Kit 3.1** (CC0, confirmed from its License.txt; chunky toy style, 26 vehicles,
-    GLB about 170–200 KB each). kenney.nl/assets/car-kit; the page's download button fetches a
-    signed link from `https://kenney.nl/download-link/6173736574732f6361722d6b6974`.
-  - **PolyGarage** by Harning (itch.io): a Windows-only app that exports GLB cars; its licence
-    allows exported models in commercial games (no stand-alone redistribution, no NFTs, credit
-    optional). The demo has only 3 vehicles; the full version is name-your-price. The demo zip
-    sits untracked in the repo folder: keep it out of git (move it out).
-    - **Low Poly Cars by Cosmo** (CC0 per its License.txt, 20/10/2024; cosmo-art.itch.io): 12 cars
-      as GLB (150–210 KB each) plus FBX/OBJ: armor, coupe, fenyr, ghini, italia, jeep, kamaro,
-      lamb, mobil, police, rally, van. In the repo folder as `Low Poly Cars.zip` (untracked: unzip
-      the GLBs you use into the app, don't commit the zip). Some are lookalikes of real cars
-      (kamaro, lamb, ghini, italia): check their textures for badges or logos before using them,
-      and give them generic names in the game.
-      Keep: the six ids or a new list, recolouring per run, gold/silver/bronze ghosts (depth pre-pass),
-      brake lights, the car picker plan below. Load GLBs only in the full-screen view (GLTFLoader).
-      Credit the pack in README and the Devpost text.
 - **Environment from packs.** The user is collecting packs for the roadside and backdrop
   (trees, rocks, fences, barriers, signs, cabins, grandstands, gantry, mountains; road and kerb
   textures). The road surface stays procedural (daily circuits): skip modular track pieces and
   anything with logos (Devvit rules). Check each licence (CC0 or game use allowed), prefer GLB,
   low poly, one palette texture, one style matching the chosen cars, about 2–3 MB in total.
+  In `poly assets/` (untracked, checked 30 Nov, all CC0 except the two loose mountain GLBs):
+  Kenney Racing Kit (barriers, start gantry with lights, grandstands, banner towers, tents,
+  cones; flat colours, 3–25 KB each; skip `flagTankco` and the `pitsGarage` banner texture),
+  Kenney Holiday Kit (snowy pines, snow piles, snowy rocks, snowmen, lamp posts, cabins; one
+  shared `colormap.png`), Kenney City Kit Roads (highway sign gantries, street lights, cones),
+  Kenney Nature Kit (filler trees, rocks). Not useful: Isometric Roads Pack (2D sprites),
+  Prototype Textures. The mountains by Quaternius and by Servin Nissen came without a licence
+  file: check their Poly Pizza pages before using them (Quaternius is usually CC0; the other may
+  be CC-BY, which needs a credit).
 
 - **Show the racing line only on easy rounds.** The painted line is a learner's aid: show it on
   easy rounds (an easy day or difficulty to be defined: e.g. early in the week, a practice
   run, or a first race on a circuit) and hide it on the others, where you read the corners
   yourself. The BRAKE band in your lane and the callout stay everywhere.
 
-- **Pick your car.** Ask the player to choose a car (the six in `src/client/cars.ts`) and a
+- **Pick your car.** Ask the player to choose a car (the ten in `src/client/cars.ts`) and a
   styling (colour, maybe a stripe or roof colour), store both with each run, and draw recordings
   and ghosts in their driver's car and styling. Today rivals get a model from their name and
   yours comes from `?car=`.

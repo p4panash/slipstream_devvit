@@ -12,7 +12,7 @@ import type { Geo } from './geometry';
 import { ROAD_HALF_M, buildGeo, latOf, pointAt } from './geometry';
 import { racingLines } from '../shared/line';
 import type { CarGeos, CarModelId } from './cars';
-import { buildCarGeos } from './cars';
+import { carGeos } from './cars';
 import type { DrawCar, Frame, FrameExtras, Palette } from './frame';
 
 export type GlView = {
@@ -1029,8 +1029,7 @@ export const createGlView = (
   // ---- Cars: low-poly, front toward −z, origin at the middle of the car on the road. ----
   type CarObj = {
     g: THREE.Group;
-    body: THREE.MeshLambertMaterial;
-    cabin: THREE.MeshLambertMaterial;
+    body: THREE.MeshPhongMaterial;
     tail: THREE.MeshBasicMaterial;
     /** Every material of the car, faded together when it's see-through. */
     fade: THREE.Material[];
@@ -1042,27 +1041,8 @@ export const createGlView = (
     model: CarModelId;
   };
   const carL = CAR_LEN / S_PER_M;
-  /** Each model's geometry, built once. */
-  const modelGeos = new Map<CarModelId, CarGeos>();
-  const geosOf = (id: CarModelId): CarGeos => {
-    const known = modelGeos.get(id);
-    if (known) return known;
-    const g = buildCarGeos(id);
-    for (const x of [
-      g.body,
-      g.roof,
-      g.glass,
-      g.tail,
-      g.head,
-      g.tyres,
-      g.rims,
-      g.shell,
-    ])
-      keep(x);
-    if (g.trim) keep(g.trim);
-    modelGeos.set(id, g);
-    return g;
-  };
+  /** Each model's geometry, shared by every view; null until its file has loaded. */
+  const geosOf = (id: CarModelId): CarGeos | null => carGeos(id);
   const shadowTex = canvasTexture(64, 64, (c) => {
     const g = c.createRadialGradient(32, 32, 4, 32, 32, 32);
     g.addColorStop(0, 'rgba(0,0,0,0.55)');
@@ -1081,14 +1061,11 @@ export const createGlView = (
   );
   const shadowGeo = keep(new THREE.PlaneGeometry(CAR_W * 1.5, carL * 1.15));
   shadowGeo.rotateX(-Math.PI / 2);
-  const tyreMat = keep(
-    new THREE.MeshLambertMaterial({ color: colour(pal.tyre) })
+  const detailMat = keep(
+    new THREE.MeshLambertMaterial({ color: 0xffffff, vertexColors: true })
   );
   const glassMat = keep(
     new THREE.MeshBasicMaterial({ color: colour(pal.glass) })
-  );
-  const rimMat = keep(
-    new THREE.MeshLambertMaterial({ color: colour(pal.rim), flatShading: true })
   );
   const headMat = keep(
     new THREE.MeshBasicMaterial({ color: colour(pal.headlight) })
@@ -1106,20 +1083,14 @@ export const createGlView = (
   );
   const FADE_DEPTH = 5;
   const FADE_COLOUR = 6;
-  const makeCar = (model: CarModelId): CarObj => {
-    const geos = geosOf(model);
+  const makeCar = (model: CarModelId, geos: CarGeos): CarObj => {
     const g = new THREE.Group();
+    // Paint with a little gloss, so the body reads as a car's and not as plastic.
     const body = keep(
-      new THREE.MeshLambertMaterial({
+      new THREE.MeshPhongMaterial({
         color: 0xffffff,
-        flatShading: false,
-        transparent: true,
-      })
-    );
-    const cabin = keep(
-      new THREE.MeshLambertMaterial({
-        color: 0xffffff,
-        flatShading: false,
+        specular: 0x3a3a3a,
+        shininess: 48,
         transparent: true,
       })
     );
@@ -1137,18 +1108,14 @@ export const createGlView = (
     };
     const glass = own(glassMat);
     const head = own(headMat);
-    const tyre = own(tyreMat);
-    const rim = own(rimMat);
+    const detail = own(detailMat);
     g.add(
-      new THREE.Mesh(geos.body, body),
-      new THREE.Mesh(geos.roof, cabin),
+      new THREE.Mesh(geos.paint, body),
+      new THREE.Mesh(geos.detail, detail),
       new THREE.Mesh(geos.glass, glass),
       new THREE.Mesh(geos.tail, tail),
-      new THREE.Mesh(geos.head, head),
-      new THREE.Mesh(geos.tyres, tyre),
-      new THREE.Mesh(geos.rims, rim)
+      new THREE.Mesh(geos.head, head)
     );
-    if (geos.trim) g.add(new THREE.Mesh(geos.trim, tyre));
     const parts = g.children.filter(
       (c): c is THREE.Mesh => c instanceof THREE.Mesh
     );
@@ -1163,11 +1130,10 @@ export const createGlView = (
     shadow.position.y = 0.04;
     g.add(shadow);
     scene.add(g);
-    const fade = [body, cabin, tail, glass, head, tyre, rim];
+    const fade = [body, detail, tail, glass, head];
     return {
       g,
       body,
-      cabin,
       tail,
       fade,
       parts,
@@ -1195,18 +1161,19 @@ export const createGlView = (
   const medalOf = (rank: number) =>
     medals[Math.max(0, Math.min(medals.length - 1, rank - 1))] ?? medals[0];
   const ghosts = new Map<string, GhostObj>();
-  const makeGhost = (model: CarModelId, rank: number): GhostObj => {
+  const makeGhost = (
+    model: CarModelId,
+    rank: number,
+    geos: CarGeos
+  ): GhostObj => {
     const g = new THREE.Group();
-    const geos = geosOf(model);
     const m = medalOf(rank);
     if (!m) return { g, model, rank };
-    for (const geo of [geos.shell, geos.tyres]) {
-      const d = new THREE.Mesh(geo, depthOnly);
-      d.renderOrder = FADE_DEPTH + 2;
-      const c = new THREE.Mesh(geo, m.shell);
-      c.renderOrder = FADE_COLOUR + 2;
-      g.add(d, c);
-    }
+    const d = new THREE.Mesh(geos.shell, depthOnly);
+    d.renderOrder = FADE_DEPTH + 2;
+    const c = new THREE.Mesh(geos.shell, m.shell);
+    c.renderOrder = FADE_COLOUR + 2;
+    g.add(d, c);
     scene.add(g);
     return { g, model, rank };
   };
@@ -1467,22 +1434,19 @@ export const createGlView = (
     const seen = new Set<string>();
     for (const c of f.cars) {
       if (c.done && !c.me) continue;
+      // Not drawn until its model has loaded (a moment, the first time).
+      const geos = geosOf(c.model);
+      if (!geos) continue;
       seen.add(c.key);
       let o = cars.get(c.key);
       if (!o || o.model !== c.model) {
         if (o) scene.remove(o.g);
-        o = makeCar(c.model);
+        o = makeCar(c.model, geos);
         cars.set(c.key, o);
       }
       const col = c.me ? pal.me : c.colour;
       if (o.colourKey !== col) {
-        const base = colour(col);
-        o.body.color.copy(base);
-        o.cabin.color.copy(
-          geosOf(c.model).contrastRoof
-            ? colour(pal.roofContrast)
-            : base.clone().multiplyScalar(0.82)
-        );
+        o.body.color.copy(colour(col));
         o.colourKey = col;
       }
       // Cars just behind you would hide your car: see-through.
@@ -1522,11 +1486,13 @@ export const createGlView = (
     const gSeen = new Set<string>();
     for (const g of f.ghosts) {
       if (g.s < meS - 2 * S_PER_M) continue;
+      const geos = geosOf(g.model);
+      if (!geos) continue;
       gSeen.add(g.key);
       let o = ghosts.get(g.key);
       if (!o || o.model !== g.model || o.rank !== g.rank) {
         if (o) scene.remove(o.g);
-        o = makeGhost(g.model, g.rank);
+        o = makeGhost(g.model, g.rank, geos);
         ghosts.set(g.key, o);
       }
       o.g.visible = true;

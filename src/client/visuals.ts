@@ -27,7 +27,7 @@ export const colourFor = (name: string): string => {
 /** Your car (`?car=` for now; later a choice stored with your runs). */
 export const myModel = (): CarModelId => {
   const q = new URLSearchParams(window.location.search).get('car');
-  return isCarModel(q) ? q : 'coupe';
+  return isCarModel(q) ? q : 'saloon';
 };
 
 /** The car a run is drawn as: yours for your runs, otherwise picked from the driver's name. */
@@ -36,7 +36,7 @@ export const recModel = (rec: Recording): CarModelId => {
   let h = 7;
   for (let i = 0; i < rec.name.length; i++)
     h = (h * 17 + rec.name.charCodeAt(i)) | 0;
-  return CAR_MODELS[Math.abs(h) % CAR_MODELS.length] ?? 'coupe';
+  return CAR_MODELS[Math.abs(h) % CAR_MODELS.length] ?? 'saloon';
 };
 
 export type RecVisual = {
