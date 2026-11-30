@@ -385,7 +385,11 @@ describe('the racing line', () => {
   const through = (skill: Parameters<typeof makeDriver>[1]): number => {
     const tr = testTrack();
     const r = createRace(tr, [], undefined, skill.plan[0] ?? 1);
-    const d = makeDriver(tr, skill, 'through');
+    const d = makeDriver(
+      tr,
+      { ...skill, lineFaith: 100, lineSlop: 0 },
+      'through'
+    );
     while (r.me.s < hp.start + hp.len + 100 * S_PER_M) step(r, d(r));
     return r.tick;
   };

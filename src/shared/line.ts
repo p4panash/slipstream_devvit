@@ -18,12 +18,17 @@ import { corners, insideLane } from './track';
 /** What the road shows for one corner: the line's path and where it brakes (lap S units). */
 export type LineGuide = {
   corner: number;
-  /** Samples of the line, about every 3 ticks: lap position and lateral (lane × 100). */
-  path: { s: number; x: number }[];
+  /**
+   * Samples of the line, about every 3 ticks: lap position, lateral (lane × 100), and the pedal:
+   * gas (accelerating), lift (no gain: on the grip limit or scrubbing) or brake.
+   */
+  path: { s: number; x: number; pedal: Pedal }[];
   /** The braking zone (lap S units), or brakeFrom = brakeTill = -1 when the corner is flat. */
   brakeFrom: number;
   brakeTill: number;
 };
+
+export type Pedal = 'gas' | 'lift' | 'brake';
 
 export type RacingLines = { lines: CornerLine[]; guides: LineGuide[] };
 
@@ -83,11 +88,15 @@ const clean = (track: Track): Track => ({ ...track, hazards: [], crates: [] });
 const driverFor = (track: Track, lines: CornerLine[]) =>
   makeDriver(
     track,
-    tierSkill(
-      'expert',
-      lapPlan(lines.map((l) => l.entry)),
-      perRace<CornerLine | null>(lines, null)
-    ),
+    {
+      ...tierSkill(
+        'expert',
+        lapPlan(lines.map((l) => l.entry)),
+        perRace<CornerLine | null>(lines, null)
+      ),
+      lineFaith: 100,
+      lineSlop: 0,
+    },
     'line'
   );
 
@@ -196,38 +205,50 @@ export const findLines = (track: Track): RacingLines => {
   return { lines, guides: guidesOf(tr, lines) };
 };
 
-/** Lap 2 of a solo run on the lines, cut into one stretch of road per corner. */
+/** Lead-in before a corner's braking (or its turn-in, when it's flat) where the line shows. */
+const LEAD_IN = 35 * S_PER_M;
+/** How far past a corner's exit the line shows. */
+const LEAD_OUT = 25 * S_PER_M;
+
+/** Lap 2 of a solo run on the lines, cut into a short stretch of road around each corner. */
 const guidesOf = (track: Track, lines: CornerLine[]): LineGuide[] => {
   const cs = corners(track);
   const lap = track.lapLen;
   const r = createRace(track, [], undefined, lines[0]?.entry ?? 1);
   const d = driverFor(track, lines);
-  const trace: { s: number; x: number; brake: boolean }[] = [];
+  const trace: { s: number; x: number; pedal: Pedal }[] = [];
+  let vPrev = 0;
   while (r.me.s < 2 * lap + 200 * S_PER_M && r.me.finishTick < 0) {
     step(r, d(r));
+    const pedal: Pedal = r.me.brake
+      ? 'brake'
+      : r.me.v <= vPrev && r.me.v < VMAX
+        ? 'lift'
+        : 'gas';
+    vPrev = r.me.v;
     if (r.me.s >= lap - 300 * S_PER_M)
-      trace.push({ s: r.me.s - lap, x: lateral(r.me), brake: r.me.brake });
+      trace.push({ s: r.me.s - lap, x: lateral(r.me), pedal });
   }
   return cs.map((c, k) => {
     const prev = cs[(k + cs.length - 1) % cs.length];
     const prevEnd = prev ? prev.start + prev.len - (k === 0 ? lap : 0) : 0;
-    const from = Math.max(prevEnd, c.start - 160 * S_PER_M);
     const next = cs[k + 1];
-    const to = Math.min(
-      next ? next.start : c.start + c.len + 60 * S_PER_M,
-      c.start + c.len + 40 * S_PER_M
-    );
-    const path: { s: number; x: number }[] = [];
+    const exit = c.start + c.len;
     let brakeFrom = -1;
     let brakeTill = -1;
-    trace.forEach((p, i) => {
-      if (p.s < from || p.s > to) return;
-      if (i % 3 === 0) path.push({ s: p.s, x: p.x });
-      if (p.brake && p.s < c.start + c.len) {
-        if (brakeFrom < 0) brakeFrom = p.s;
-        brakeTill = p.s;
-      }
-    });
+    for (const p of trace) {
+      if (p.s <= prevEnd || p.s >= exit || p.pedal !== 'brake') continue;
+      if (brakeFrom < 0) brakeFrom = p.s;
+      brakeTill = p.s;
+    }
+    const from = Math.max(
+      prevEnd,
+      (brakeFrom >= 0 ? Math.min(brakeFrom, c.start) : c.start) - LEAD_IN
+    );
+    const to = Math.min(next ? next.start : exit + LEAD_OUT, exit + LEAD_OUT);
+    const path = trace.filter(
+      (p, i) => i % 3 === 0 && p.s >= from && p.s <= to
+    );
     return { corner: k, path, brakeFrom, brakeTill };
   });
 };

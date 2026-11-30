@@ -56,6 +56,10 @@ export type Skill = {
    * drivers behind line up in the bot's lane; 'soon' drops it about a second after the pickup.
    */
   dropAt: 'corner' | 'soon';
+  /** % of corners where it drives its racing line at all (otherwise it holds its planned lane). */
+  lineFaith: number;
+  /** How loosely it drives the line: ± ‰ of the corner on its swipe timing, and the % chance it stops a lane short of the apex or the exit. */
+  lineSlop: number;
 };
 
 /** The same lane at every corner of the race. */
@@ -89,6 +93,39 @@ export const makeDriver = (
   let pickedAt = -1;
   const brakeNoise = new Map<number, number>();
   const hazardSeen = new Map<number, boolean>();
+  /** This driver's own take on each corner's line (decided once per corner, from its seed). */
+  const ownLines = new Map<number, CornerLine | null>();
+  const ownLine = (ci: number): CornerLine | null => {
+    const known = ownLines.get(ci);
+    if (known !== undefined) return known;
+    const base = skill.lines[ci] ?? null;
+    let mine: CornerLine | null = base;
+    if (base && (skill.lineFaith < 100 || skill.lineSlop > 0)) {
+      const rng = makeRng(`${seed}:line:${ci}`);
+      if (rng.int(100) >= skill.lineFaith) mine = null;
+      else {
+        const jit = (): number =>
+          skill.lineSlop === 0
+            ? 0
+            : rng.int(2 * skill.lineSlop + 1) - skill.lineSlop;
+        /** A lane short of `to`, coming from `from`, now and then. */
+        const short = (from: number, to: number): number =>
+          to !== from && rng.int(100) < skill.lineSlop / 3
+            ? to - Math.sign(to - from)
+            : to;
+        const apex = short(base.entry, base.apex);
+        mine = {
+          ...base,
+          apex,
+          exit: short(apex, base.exit),
+          inAt: base.inAt + jit(),
+          outAt: base.outAt + jit(),
+        };
+      }
+    }
+    ownLines.set(ci, mine);
+    return mine;
+  };
   const noiseFor = (ci: number): number => {
     const known = brakeNoise.get(ci);
     if (known !== undefined) return known;
@@ -162,7 +199,7 @@ export const makeDriver = (
     held = me.blockedBy >= 0 ? held + 1 : 0;
     const nc = nextCorner(track, me.s);
     const inCorner = me.s >= nc.at;
-    const line = skill.lines[nc.index] ?? null;
+    const line = ownLine(nc.index);
     const planned = line ? line.entry : (skill.plan[nc.index] ?? 1);
     const dist = nc.at - me.s;
     const near = !inCorner && dist < skill.decideM * S_PER_M;
@@ -288,6 +325,8 @@ export const tierSkill = (
         plan,
         lines,
         hazardSeeing: 25,
+        lineFaith: 45,
+        lineSlop: 150,
         patience: 0,
         slingAt: 0,
         decideM: 50,
@@ -301,6 +340,8 @@ export const tierSkill = (
         plan,
         lines,
         hazardSeeing: 55,
+        lineFaith: 65,
+        lineSlop: 110,
         patience: 90,
         slingAt: 0,
         decideM: 60,
@@ -314,6 +355,8 @@ export const tierSkill = (
         plan,
         lines,
         hazardSeeing: 80,
+        lineFaith: 80,
+        lineSlop: 70,
         patience: 40,
         slingAt: 800,
         decideM: 70,
@@ -327,6 +370,8 @@ export const tierSkill = (
         plan,
         lines,
         hazardSeeing: 100,
+        lineFaith: 90,
+        lineSlop: 40,
         patience: 15,
         slingAt: 600,
         decideM: 80,

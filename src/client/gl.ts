@@ -792,10 +792,12 @@ export const createGlView = (
       polygonOffsetUnits: -4,
     })
   );
+  // Green for gas, yellow for lifting (on the grip limit, or just before the brakes), red for braking.
   const lineCol = colour(pal.line);
   const lineA = alphaOf(pal.line);
   const brakeCol = colour(pal.lineBrake);
   const warnCol = colour(pal.lineWarn);
+  const LIFT_BEFORE_M = 10;
   const LINE_W = 0.5;
   const PIECE_M = 8;
   for (const g of racingLines(track).guides) {
@@ -815,26 +817,47 @@ export const createGlView = (
         }
         return sum / n;
       });
+    const bFrom = g.brakeFrom / S_PER_M;
+    // 0 gas, 1 lift, 2 brake: blurred a little so the colours blend instead of flickering.
+    let levels = g.path.map((p) => {
+      const m = p.s / S_PER_M;
+      const lvl = p.pedal === 'brake' ? 2 : p.pedal === 'lift' ? 1 : 0;
+      return g.brakeFrom >= 0 && m < bFrom && m > bFrom - LIFT_BEFORE_M
+        ? Math.max(lvl, 1)
+        : lvl;
+    });
+    levels = levels.map((_, i) => {
+      let sum = 0;
+      let n = 0;
+      for (
+        let k = Math.max(0, i - 2);
+        k <= Math.min(levels.length - 1, i + 2);
+        k++
+      ) {
+        sum += levels[k] ?? 0;
+        n++;
+      }
+      return sum / n;
+    });
     const pts = g.path.map((p, i) => ({
       m: p.s / S_PER_M,
       lat: lats[i] ?? latOf(p.x),
+      level: levels[i] ?? 0,
     }));
     const first = pts[0];
     const last = pts[pts.length - 1];
     if (!first || !last) continue;
-    const bFrom = g.brakeFrom / S_PER_M;
-    const bTill = g.brakeTill / S_PER_M;
-    const rgbaAt = (m: number): [number, number, number, number] => {
-      const fade = Math.min(1, (m - first.m) / 15, (last.m - m) / 15);
+    const rgbaAt = (p: {
+      m: number;
+      level: number;
+    }): [number, number, number, number] => {
+      const fade = Math.min(1, (p.m - first.m) / 12, (last.m - p.m) / 12);
       const a = Math.max(0, fade) * lineA;
-      if (g.brakeFrom >= 0 && m >= bFrom && m <= bTill)
-        return [brakeCol.r, brakeCol.g, brakeCol.b, Math.max(a, 0.9)];
-      if (g.brakeFrom >= 0 && m < bFrom && m > bFrom - 14) {
-        const k = Math.min(1, (m - (bFrom - 14)) / 6);
-        const c = lineCol.clone().lerp(warnCol, k);
-        return [c.r, c.g, c.b, Math.max(a, 0.85)];
-      }
-      return [lineCol.r, lineCol.g, lineCol.b, a];
+      const c =
+        p.level <= 1
+          ? lineCol.clone().lerp(warnCol, p.level)
+          : warnCol.clone().lerp(brakeCol, p.level - 1);
+      return [c.r, c.g, c.b, p.level > 0.5 ? Math.max(a, 0.85 * fade) : a];
     };
     for (let lap = -1; lap <= 3; lap++) {
       const base = lap * lapM;
@@ -853,7 +876,7 @@ export const createGlView = (
           const a = wp(base + p.m, p.lat - LINE_W / 2, 0.036);
           const b = wp(base + p.m, p.lat + LINE_W / 2, 0.036);
           pos.set([a.x, a.y, a.z, b.x, b.y, b.z], k * 6);
-          const c = rgbaAt(p.m);
+          const c = rgbaAt(p);
           col.set([...c, ...c], k * 8);
           if (k < n - 1)
             idx.push(
