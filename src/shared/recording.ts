@@ -2,7 +2,7 @@ import { CAR_LEN, MERGE_TICKS, OCCUPY, SAMPLE_EVERY, TICK_HZ } from './physics';
 
 /**
  * A player input. L/R = swipe, l/r = the same swipe carried on one lane further (not a new input),
- * B = brake pressed, b = brake released, T = drop the trap you carry.
+ * B = brake pressed, b = brake released, T = use the item you carry (a box's Ghost, trap or oil).
  */
 export type InputKey = 'L' | 'R' | 'l' | 'r' | 'B' | 'b' | 'T';
 export type Input = { t: number; k: InputKey };
@@ -18,6 +18,7 @@ export type FxKind =
   | 'refused'
   | 'crate'
   | 'drop'
+  | 'ghost'
   | 'trap';
 export type Fx = { t: number; k: FxKind };
 
@@ -28,6 +29,8 @@ export type Recording = {
   house: boolean;
   /** The day's seed the run was driven on. */
   seed: string;
+  /** The race's luck (what boxes gave, when rivals used items): with the inputs, it replays. */
+  luck: string;
   inputs: Input[];
   fx: Fx[];
   /** Track position (S units) every SAMPLE_EVERY ticks from tick 0; the last sample is the finish. */
@@ -40,19 +43,7 @@ export type Recording = {
   timeMs: number;
   /** Ids of the recorded runs that were in this run's field (needed to replay it). */
   field: string[];
-  /** Traps this run dropped, in its own coordinates (the race places them with its grid shift). */
-  traps: DroppedTrap[];
-  /** Ids of the field's traps this run hit (each is then spent for every later driver). */
-  hits: string[];
-  /** Ids of the field's traps that were already spent when this run started (needed to replay it). */
-  spent: string[];
 };
-
-/** A trap on the road: dropped at tick `t`, at position `s` (S units), in `lane`. */
-export type DroppedTrap = { t: number; s: number; lane: number };
-
-/** A trap's id: the run that dropped it and its number in that run. */
-export const trapId = (recId: string, n: number): string => `${recId}#${n}`;
 
 export type Pos = {
   s: number;

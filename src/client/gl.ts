@@ -1443,6 +1443,10 @@ export const createGlView = (
   );
   type TrapObj = { group: THREE.Group; lights: THREE.Mesh };
   const traps: TrapObj[] = [];
+  // Dropped oil: a slick on the road (the track's oil, smaller).
+  const oilDropGeo = keep(new THREE.PlaneGeometry(2.6, 3.6));
+  oilDropGeo.rotateX(-Math.PI / 2);
+  const oilDrops: THREE.Mesh[] = [];
 
   // ---- Cars: low-poly, front toward −z, origin at the middle of the car on the road. ----
   type WheelObj = { pivot: THREE.Group; radius: number };
@@ -1918,9 +1922,24 @@ export const createGlView = (
     trapLightMat.color.copy(trapGlow).multiplyScalar(pulse);
     trapMineMat.color.copy(trapMineGlow).multiplyScalar(pulse);
     let ti = 0;
+    let oi = 0;
     for (const t of ex.traps) {
       const m = t.s / S_PER_M;
       if (m < m0 || m > m1) continue;
+      if (t.kind === 'oil') {
+        let slick = oilDrops[oi];
+        if (!slick) {
+          slick = new THREE.Mesh(oilDropGeo, oilMat);
+          slick.renderOrder = 1;
+          scene.add(slick);
+          oilDrops.push(slick);
+        }
+        slick.visible = true;
+        slick.position.copy(wp(m, latOf(t.lane * 100), 0.03));
+        slick.rotation.y = -headingAt(m);
+        oi++;
+        continue;
+      }
       let trap = traps[ti];
       if (!trap) {
         const group = new THREE.Group();
@@ -1942,6 +1961,9 @@ export const createGlView = (
     }
     for (let i = ti; i < traps.length; i++) {
       traps[i]!.group.visible = false;
+    }
+    for (let i = oi; i < oilDrops.length; i++) {
+      oilDrops[i]!.visible = false;
     }
 
     // Cars.
@@ -2011,7 +2033,7 @@ export const createGlView = (
       // Body roll away from the turn (and away from the corner while sliding).
       const rollT = -steer * 0.35 - turn * p.drift * 0.07;
       p.roll += (rollT - p.roll) * ease(0.25, dt);
-      placeCar(o.g, c.s, p.lat, yawOff, p.roll, c.me ? ex.spin : 0);
+      placeCar(o.g, c.s, p.lat, yawOff, p.roll, c.me ? ex.spin : c.spin);
       // Use unwrapped race distance so the camera's lap reset keeps the wheels in phase.
       rollWheels(o.wheels, c.s + back);
     }

@@ -1,6 +1,7 @@
 // The ranked race rule on the server, against an in-memory Redis: one ranked race a day (the first
 // that finishes and checks out); races after it are practice and are refused.
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
+import { rankedLuck } from '../../shared/api';
 import { lineup } from '../../shared/lineup';
 import { expertSkill, houseDrivers, placeField } from '../../shared/pool';
 import { makeDriver } from '../../shared/driver';
@@ -121,7 +122,8 @@ const honestRun = (id: string, lane: number): Recording => {
     makeDriver(track, expertSkill(track, 'quick'), id),
     DEFAULT_OPTS,
     lane,
-    []
+    // The server replays a ranked race with its own luck, from your id prefix.
+    rankedLuck(SEED, id.slice(0, id.lastIndexOf('.') + 1))
   );
   return JSON.parse(JSON.stringify(toRecording(race, id, 'me', false)));
 };

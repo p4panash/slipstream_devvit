@@ -40,6 +40,29 @@ with a race they can win. Then they see the leaders' lines and chase them.
 Code: `src/shared/lineup.ts` (`lineup`) and `src/shared/pool.ts` (`rivalSlots`, `pickRivals`,
 `newcomerPace`, `chooseField`). Tested in `src/shared/sim.test.ts` and `src/shared/devvit.test.ts`.
 
+## Boxes: Ghost, Trap, Oil
+
+One row of gold boxes per lap. Drive through one for a random item:
+
+- **Ghost:** for 2 seconds you drive through cars, see-through like the ghost racers.
+- **Trap:** drop it behind you; whoever hits it spins.
+- **Oil:** drop it behind you; whoever hits it slides a lane over.
+
+**Fair luck.** What a box gives depends on the traffic around you: stuck behind a car, a Ghost is
+likely; with a car on your tail, a trap or oil. Your ranked race's luck is fixed by the day and
+you, and the server replays it exactly, so nobody can reroll it.
+
+**The other cars play too.** Bots and redditors' cars pick up and use items in your race, and
+anything dropped hits whoever drives over it, them included. A rival pushed off its recorded line
+into cones or oil pays for it. So no two races play out the same, even against the same grid.
+
+**Why.** On a long corner, a wall of cars side by side could hold you up for good; more players
+would only make it worse. A Ghost always gets you through, without changing anyone's recorded run.
+
+Code: `pickItem`, `rivalRoad`, `ghostTick` in `src/shared/sim.ts`; `ITEM_ODDS` in
+`src/shared/physics.ts`; `rankedLuck` in `src/shared/api.ts`. Tested in `src/shared/sim.test.ts`
+("items") and `src/shared/devvit.test.ts`.
+
 ## Your car
 
 After your first race (and logged in), **Customize car** lets you pick one of 10 models, one of 12

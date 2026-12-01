@@ -655,9 +655,25 @@ button:disabled {
 .trap-slot[data-on='1'] {
   display: flex;
 }
-.trap-slot span {
-  font-size: 24px;
-  font-weight: 900;
+.trap-slot[data-item='ghost'] {
+  background: var(--a-item-ghost);
+}
+.trap-slot[data-item='oil'] {
+  background: var(--a-item-oil);
+}
+.trap-slot .item-icon {
+  width: 24px;
+  height: 24px;
+  margin: 2px 0;
+  fill: currentColor;
+}
+.trap-slot .item-icon path {
+  display: none;
+}
+.trap-slot[data-item='ghost'] .ii-ghost,
+.trap-slot[data-item='trap'] .ii-trap,
+.trap-slot[data-item='oil'] .ii-oil {
+  display: inline;
 }
 .trap-slot small {
   font: 600 11px/1 var(--font-race);

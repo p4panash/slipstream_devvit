@@ -90,16 +90,52 @@ export const RAMMED_PUSH_V = 1_500;
 /** The lurch toward the car you swiped into (lane-hundredths); it settles back. */
 export const CONTACT_LURCH = 20;
 
-// Hazards.
-export const OIL_KEEP = 82; // % of speed kept
-export const OIL_SLIP_TICKS = 30; // no acceleration while slipping
+// Hazards. Cones cost speed; oil costs your line (you slide a lane toward the middle of the road).
+export const OIL_KEEP = 90; // % of speed kept
+export const OIL_SLIP_TICKS = 18; // no acceleration while slipping
+/** Sliding on oil: no steering until you're through (about half a second). */
+export const OIL_LOCK_TICKS = 30;
 export const CONE_KEEP = 68;
 
-// Traps: picked up from a crate row (one per lap), dropped behind you, waiting for later drivers.
+// Items: a box (one row per lap) gives a Ghost, a Trap or Oil. Traps and oil are dropped behind
+// you and last this race only; they hit whoever drives over them, you or a rival.
 export const TRAP_KEEP = 58; // % of speed kept when you hit one
 export const TRAP_SLIP_TICKS = 48; // spinning: no acceleration for 0.8 s
-/** A trap lands this far behind the car that drops it. */
+/** A dropped item lands this far behind the car that drops it. */
 export const TRAP_BACK = CAR_LEN;
+/** A Ghost drives through cars for 2 s... */
+export const GHOST_TICKS = 120;
+/** ...and never ends inside a car: it lasts until clear, up to 4 s in all. */
+export const GHOST_MAX_TICKS = 240;
+/** Traffic this close (ahead or behind) changes the odds of what a box gives. */
+export const ITEM_NEAR = 3 * CAR_LEN;
+/** Odds out of 100 for Ghost, Trap, Oil: a car close ahead (or beside), close behind, both, open road. */
+export const ITEM_ODDS: Record<
+  'ahead' | 'behind' | 'both' | 'open',
+  readonly [number, number, number]
+> = {
+  ahead: [60, 20, 20],
+  behind: [10, 45, 45],
+  both: [40, 30, 30],
+  open: [34, 33, 33],
+};
+/** A rival drops its trap or oil this long after picking it up: at least... */
+export const RIVAL_DROP_MIN = 30;
+/** ...plus up to this many ticks more (at once, with a car close behind it). */
+export const RIVAL_DROP_SPAN = 150;
+/** A rival drops at once with a car this close behind it in its lane. */
+export const RIVAL_DROP_BEHIND = 2 * CAR_LEN;
+/** A rival that isn't held up uses its Ghost anyway after this long. */
+export const RIVAL_GHOST_WAIT = 600;
+/**
+ * What a hazard or item costs a rival that hits it off its recorded line (S units it drops back,
+ * at up to a third of its speed: about 2.5 s for a trap). A little under what the same hit costs
+ * you on a clear straight (14 m, 3 m and 33 m, measured in sim.test.ts), since braking for the
+ * next corner takes some of yours back.
+ */
+export const RIVAL_CONE_LAG = 10 * S_PER_M;
+export const RIVAL_OIL_LAG = 2_500 * S_PER_MM;
+export const RIVAL_TRAP_LAG = 24 * S_PER_M;
 
 /** A ghost eases from your spot into its own line over this. */
 export const MERGE_TICKS = 90;

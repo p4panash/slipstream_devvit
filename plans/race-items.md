@@ -7,6 +7,16 @@ Agreed with the user on 1 Dec 2026. It answers four things at once:
 - oil plays exactly like cones;
 - a run's line should change from race to race.
 
+**Done 2 Dec** (see HANDOFF "Race items"). Changes from this plan, found while building it:
+
+- A rival's hit is paid off at up to a third of its speed (`Rival.slow`), not like a knock (an
+  eighth), so a trap takes about 2.5 s, not 7. Measured costs set the numbers: cone 10 m, oil
+  2.5 m, trap 24 m (you lose 14, 3 and 33 m on a clear straight).
+- A Ghost still inside a car when its 4 s are up keeps going and drops back behind that car (or,
+  in front, edges clear ahead); you ease off. Two rivals at the same pace could otherwise end up
+  overlapping for good.
+- Practice luck is this session's random value plus the race count (React render purity).
+
 ## Decisions
 
 1. **Every box gives a random item:** Ghost, Trap or Oil.

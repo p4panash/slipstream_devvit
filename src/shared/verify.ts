@@ -6,7 +6,13 @@ import { LANES } from './physics';
 import { placeField } from './pool';
 import type { Recording } from './recording';
 import type { Race } from './sim';
-import { DEFAULT_OPTS, replayInputs, rivalTimeMs, toRecording } from './sim';
+import {
+  DEFAULT_OPTS,
+  itemHits,
+  replayInputs,
+  rivalTimeMs,
+  toRecording,
+} from './sim';
 import type { Track } from './track';
 
 export type Verdict =
@@ -17,16 +23,16 @@ const MAX_RACE_TICKS = 180 * 60;
 
 /**
  * Replays `claimed` from its inputs against `field` (the recordings its ids name, looked up by the
- * server) with `spent` (the traps the server knows were spent, of those it says were). The run is
- * accepted only if the replay finishes at the same tick and time; the returned recording is the
- * server's own, named `name`.
+ * server) with `luck` (the server's own, never the client's). The run is accepted only if the
+ * replay finishes at the same tick and time; the returned recording is the server's own, named
+ * `name`.
  */
 export const verifyRun = (
   track: Track,
   claimed: Recording,
   field: Recording[],
-  spent: readonly string[],
-  name: string
+  name: string,
+  luck: string
 ): Verdict => {
   if (field.length !== claimed.field.length || field.length > 5)
     return { ok: false, reason: 'field' };
@@ -45,7 +51,7 @@ export const verifyRun = (
     claimed.inputs,
     startLane,
     DEFAULT_OPTS,
-    spent
+    luck
   );
   if (race.me.finishTick < 0) return { ok: false, reason: 'did not finish' };
   if (
@@ -67,7 +73,7 @@ export type CarRace = {
   heldMs: number;
   /** It finished ahead of the driver. */
   beatDriver: boolean;
-  /** How many of its traps the driver hit. */
+  /** How many of its traps and oil the driver hit. */
   trapsHit: number;
 };
 
@@ -83,7 +89,7 @@ export const carRaces = (race: Race): CarRace[] => {
       towedMs: Math.floor(((race.draftTicksBy[i] ?? 0) * 1000) / 60),
       heldMs: Math.floor(((race.blockedTicksBy[i] ?? 0) * 1000) / 60),
       beatDriver: t < race.me.timeMs,
-      trapsHit: race.hits.filter((h) => h.startsWith(`${p.rec.id}#`)).length,
+      trapsHit: itemHits(race, i),
     };
   });
 };
@@ -97,7 +103,7 @@ export type CarDayTally = {
   heldMs: number;
   /** Drivers it finished ahead of (a few names, newest first). */
   beat: string[];
-  /** Drivers its traps spun (a few names, newest first). */
+  /** Drivers its traps and oil hit (a few names, newest first). */
   trapped: string[];
 };
 

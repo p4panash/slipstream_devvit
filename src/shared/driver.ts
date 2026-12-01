@@ -170,14 +170,14 @@ export const makeDriver = (
   };
 
   /**
-   * Index of a hazard or landed trap within 40 m ahead in `lane` that this bot notices, or -1; a
-   * lane that ends within 60 m counts too (everyone sees the cones).
+   * Index of a hazard or dropped trap or oil within 40 m ahead in `lane` that this bot notices, or
+   * -1; a lane that ends within 60 m counts too (everyone sees the cones).
    */
   const hazardAhead = (r: Race, lane: number): number => {
     if (closesAhead(track, r.me.s, lane, 60 * S_PER_M) >= 0) return 999;
-    for (let ti = 0; ti < r.traps.length; ti++) {
-      const t = r.traps[ti];
-      if (!t || t.hit || t.lane !== lane || r.tick < t.from) continue;
+    for (let ti = 0; ti < r.drops.length; ti++) {
+      const t = r.drops[ti];
+      if (!t || t.hit || t.lane !== lane) continue;
       const d = t.s - r.me.s;
       if (d > 0 && d < 40 * S_PER_M && sees(1000 + ti)) return 100 + ti;
     }
@@ -270,8 +270,10 @@ export const makeDriver = (
     if (wantBrake && !me.brake) keys.push('B');
     if (!wantBrake && me.brake) keys.push('b');
 
-    // A trap from a crate.
-    if (me.trap) {
+    // An item from a box: a Ghost when held up behind a car; a trap or oil dropped as before.
+    if (me.item === 'ghost') {
+      if (me.blockedBy >= 0) keys.push('T');
+    } else if (me.item !== null) {
       if (pickedAt < 0) pickedAt = r.tick;
       const drop =
         skill.dropAt === 'soon'

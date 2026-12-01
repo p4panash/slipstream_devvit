@@ -25,7 +25,7 @@ export const localPack = async (
   const day =
     poolSize > 0
       ? simulateDay(track, poolSize)
-      : { house: houseDrivers(track), pool: [], spent: [] };
+      : { house: houseDrivers(track), pool: [] };
   progress(1);
   return {
     seed,
@@ -33,7 +33,6 @@ export const localPack = async (
     house: day.house,
     runs: day.pool,
     boardSize: day.pool.length,
-    spent: day.spent,
     me: {
       name: null,
       prefix: 'me-',

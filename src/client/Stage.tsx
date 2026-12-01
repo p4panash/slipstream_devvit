@@ -1,17 +1,19 @@
 import { useEffect, useRef, useState } from 'react';
 import {
-  LANES,
   BRAKE,
+  LANES,
   LAPS,
   METER_MAX,
+  OIL_LOCK_TICKS,
   SLING_MIN,
   S_PER_M,
   TICK_HZ,
+  TRAP_SLIP_TICKS,
   VMAX,
 } from '../shared/physics';
 import type { InputKey, Placed } from '../shared/recording';
 import { formatTime, placedPos } from '../shared/recording';
-import type { Driver, Race } from '../shared/sim';
+import type { Driver, Drop, ItemKind, Race } from '../shared/sim';
 import {
   createReplay,
   finishPlace,
@@ -155,7 +157,9 @@ export const Stage = ({
       }
       keys.current.push(k);
       if (k === 'L' || k === 'R') sfx.swipe();
-      if (k === 'T' && m.race.me.trap) sfx.drop();
+      if (k === 'T' && m.race.me.item !== null)
+        if (m.race.me.item === 'ghost') sfx.sling();
+        else sfx.drop();
       if (k === 'B') sfx.brake();
     };
     let start: { x: number; y: number; id: number } | null = null;
@@ -190,7 +194,7 @@ export const Stage = ({
       const dx = e.clientX - start.x;
       const dy = e.clientY - start.y;
       if (dy > 26 && dy > Math.abs(dx) * 1.2) {
-        // Swipe down: drop the trap you carry behind you.
+        // Swipe down: use the item you carry.
         swiped = true;
         window.clearTimeout(timer);
         if (braking) {
@@ -449,7 +453,7 @@ export const Stage = ({
               toast('Cones!', 'bad');
             } else if (e.k === 'oil') {
               sfx.oil();
-              toast('Oil!', 'bad');
+              toast(e.car >= 0 ? `Slid on ${who}'s oil!` : 'Oil!', 'bad');
             } else if (e.k === 'pass') sfx.pass();
             else if (e.k === 'passedBy') sfx.passed();
             else if (e.k === 'lap') {
@@ -465,12 +469,36 @@ export const Stage = ({
               if (done + 1 === LAPS) banner('Final lap', 1600);
             } else if (e.k === 'crate') {
               sfx.crate();
-              toast('Trap picked up', 'good');
+              const got =
+                e.what && e.what !== 'cone' ? ITEM_NAMES[e.what] : 'Item';
+              const use =
+                hintRef.current.platform === 'touch'
+                  ? 'Swipe down to use'
+                  : 'Enter to use';
+              toast(`${got}! ${use}`, 'good');
             } else if (e.k === 'drop') {
-              toast('Trap dropped for later drivers', 'good');
+              toast(
+                e.what === 'oil' ? 'Oil down behind you' : 'Trap dropped',
+                'good'
+              );
+            } else if (e.k === 'ghost') {
+              toast('Ghost: drive through!', 'good');
             } else if (e.k === 'trap') {
               sfx.trap();
               toast(`Spun on ${who}'s trap!`, 'bad');
+            } else if (e.k === 'spun') {
+              sfx.pass();
+              toast(
+                `${who} hit your ${e.what === 'oil' ? 'oil' : 'trap'}!`,
+                'good'
+              );
+            } else if (e.k === 'rvHit') {
+              // A rival nearby hitting cones, oil or a trap: heard, not announced.
+              const v = r.rv[e.car];
+              if (v && Math.abs(v.s - r.me.s) < 40 * S_PER_M)
+                if (e.what === 'cone') sfx.cone();
+                else if (e.what === 'oil') sfx.oil();
+                else sfx.trap();
             } else if (e.k === 'draft' && !wasDrafting) sfx.draft();
           }
         } else logSeen = r.log.length;
@@ -503,7 +531,9 @@ export const Stage = ({
         const cars: DrawCar[] = r.field.map((p, i) => {
           const pos = r.pos[i] ?? placedPos(p, r.tick);
           const prev = r.prevPos[i] ?? pos;
-          const held = (r.rv[i]?.heldT ?? 0) > 0;
+          const rv = r.rv[i];
+          const held = (rv?.heldT ?? 0) > 0;
+          const spinT = rv?.spinT ?? 0;
           const vis = recVisual(p.rec);
           const t = r.tick - p.delay;
           const look = recLook(p.rec);
@@ -524,11 +554,12 @@ export const Stage = ({
             drafted: r.me.draftOf === i,
             holding: r.me.blockedBy === i,
             refused: refusedBy === i,
-            skid: vis.skid(t),
-            drift: vis.skid(t) ? 0.6 : 0,
+            skid: vis.skid(t) || spinT > 0,
+            drift: vis.skid(t) || spinT > 0 ? 0.6 : 0,
             sling: 0,
             done: pos.done || pos.s >= r.track.raceLen,
-            phase: false,
+            phase: (rv?.ghostT ?? 0) > 0,
+            spin: Math.min(1, spinT / TRAP_SLIP_TICKS),
             avatar: p.rec.house ? null : avatarImg(p.rec.name),
           };
         });
@@ -554,7 +585,8 @@ export const Stage = ({
           drift: r.me.drift > 0 ? Math.min(1, 0.4 + r.me.drift / 12) : 0,
           sling: r.me.boostT > 0 ? r.me.boostT / 90 : 0,
           done: false,
-          phase: false,
+          phase: r.me.ghostT > 0,
+          spin: 0,
           avatar: null,
         });
         lastX = x;
@@ -574,27 +606,36 @@ export const Stage = ({
             })
           : [];
         skids = skids.filter((s) => s.m > r.me.s / S_PER_M - 40).slice(-240);
-        // Traps on the road: the field's (once landed, until hit) and the ones you dropped.
-        traps = [
-          ...r.traps
-            .filter((t) => !t.hit && r.tick >= t.from)
-            .map((t) => ({ key: t.id, s: t.s, lane: t.lane, mine: false })),
-          ...r.dropped.map((t, i) => ({
-            key: `mine-${i}`,
-            s: t.s,
-            lane: t.lane,
-            mine: true,
-          })),
-        ];
-        carrying = r.me.trap;
-        const lastTrap = [...r.log].reverse().find((e) => e.k === 'trap');
+        // Rivals sliding on oil or spinning on a trap leave marks too.
+        r.rv.forEach((v, i) => {
+          if (v.spinT <= 0 || v.s >= r.track.raceLen) return;
+          const p = r.pos[i];
+          if (p)
+            skids.push({ m: p.s / S_PER_M - 3.6, lat: latOf(p.x), age: 0 });
+        });
+        // Traps and oil dropped in this race, until someone hits them.
+        traps = dropsToDraw(r.drops);
+        carrying = r.me.item !== null;
+        // Your car wobbles after a trap (hard) or oil (less).
+        const lastHit = [...r.log]
+          .reverse()
+          .find((e) => e.k === 'trap' || e.k === 'oil');
+        const hitFor = lastHit?.k === 'trap' ? TRAP_SLIP_TICKS : OIL_LOCK_TICKS;
         spin =
-          lastTrap && r.tick - lastTrap.t < 48
-            ? 1 - (r.tick - lastTrap.t) / 48
+          lastHit && r.tick - lastHit.t < hitFor
+            ? (1 - (r.tick - lastHit.t) / hitFor) *
+              (lastHit.k === 'trap' ? 1 : 0.5)
             : 0;
-        if (trapEl.current)
-          trapEl.current.dataset.on =
-            r.me.trap && r.me.finishTick < 0 ? '1' : '0';
+        const slot = trapEl.current;
+        if (slot) {
+          const item = r.me.finishTick < 0 ? r.me.item : null;
+          slot.dataset.on = item ? '1' : '0';
+          if (item && slot.dataset.item !== item) {
+            slot.dataset.item = item;
+            const name = slot.querySelector('small');
+            if (name) name.textContent = ITEM_NAMES[item];
+          }
+        }
         // Recorded cars pass through each other: draw the one behind see-through while they overlap.
         for (let i = 0; i < cars.length; i++) {
           const a = cars[i];
@@ -803,13 +844,12 @@ export const Stage = ({
             drift: vis.skid(champTick - p.delay) ? 0.6 : 0,
             sling: 0,
             done: pos.s >= raceLen + 30 * S_PER_M,
-            phase: false,
+            phase: (cr.rv[i]?.ghostT ?? 0) > 0,
+            spin: Math.min(1, (cr.rv[i]?.spinT ?? 0) / TRAP_SLIP_TICKS),
             avatar: p.rec.house ? null : avatarImg(p.rec.name),
           };
         });
-        traps = cr.traps
-          .filter((t) => champTick >= t.from)
-          .map((t) => ({ key: t.id, s: t.s, lane: t.lane, mine: false }));
+        traps = dropsToDraw(cr.drops);
         f = {
           camS,
           cars,
@@ -945,8 +985,8 @@ export const Stage = ({
               Slipstream
             </div>
           </div>
-          <div className="trap-slot" ref={trapEl} data-on="0">
-            <span>✸</span>
+          <div className="trap-slot" ref={trapEl} data-on="0" data-item="trap">
+            <ItemIcon />
             <small>Trap</small>
           </div>
         </div>
@@ -954,6 +994,43 @@ export const Stage = ({
     </div>
   );
 };
+
+/** What the item slot and toasts call each item. */
+const ITEM_NAMES: Record<ItemKind, string> = {
+  ghost: 'Ghost',
+  trap: 'Trap',
+  oil: 'Oil',
+};
+
+/** The item slot's icons; CSS shows the one for the item carried (`data-item`). */
+const ItemIcon = () => (
+  <svg viewBox="0 0 24 24" aria-hidden="true" className="item-icon">
+    <path
+      className="ii-ghost"
+      d="M12 2.5c-4.4 0-7.5 3.3-7.5 7.7V21l2.6-2 2.4 2 2.5-2 2.5 2 2.4-2 2.6 2V10.2c0-4.4-3.1-7.7-7.5-7.7zM9.3 9.2a1.4 1.4 0 110 2.8 1.4 1.4 0 010-2.8zm5.4 0a1.4 1.4 0 110 2.8 1.4 1.4 0 010-2.8z"
+    />
+    <path
+      className="ii-trap"
+      d="M12 2l2.6 6 6.4.6-4.9 4.2 1.5 6.3L12 15.8 6.4 19.1l1.5-6.3L3 8.6 9.4 8z"
+    />
+    <path
+      className="ii-oil"
+      d="M12 2.5S5.5 10 5.5 14.5a6.5 6.5 0 0013 0C18.5 10 12 2.5 12 2.5z"
+    />
+  </svg>
+);
+
+/** The race's dropped traps and oil still on the road, for drawing. */
+const dropsToDraw = (drops: readonly Drop[]): DrawTrap[] =>
+  drops
+    .filter((d) => !d.hit)
+    .map((d) => ({
+      key: `${d.by}:${d.t}`,
+      kind: d.kind,
+      s: d.s,
+      lane: d.lane,
+      mine: d.by === -1,
+    }));
 
 const lastRefused = (r: Race): number => {
   for (let i = r.log.length - 1; i >= 0; i--) {

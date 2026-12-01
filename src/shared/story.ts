@@ -122,20 +122,20 @@ export const raceStory = (r: Race): string[] => {
           ? `Traded paint with ${names[touch.car]} ${where(touch.seg)}`
           : `${names[touch.car]} ran into you ${where(touch.seg)}`,
     });
-  // Traps: the first one you hit, and the first one of yours that a car ran into right behind you.
-  const spun = r.log.find((e) => e.k === 'trap');
+  // Items: the first trap you hit, and the first car your trap or oil caught.
+  const spun = r.log.find((e) => e.k === 'trap' && e.car >= 0);
   if (spun)
     beats.push({
       score: 7,
       t: spun.t,
       text: `Spun on ${names[spun.car]}'s trap ${where(spun.seg)} on ${lap(spun.lap)}`,
     });
-  const drops = r.log.filter((e) => e.k === 'drop').length;
-  if (drops > 0 && beats.length < 3)
+  const caught = r.log.find((e) => e.k === 'spun');
+  if (caught && beats.length < 3)
     beats.push({
-      score: 1,
-      t: r.log.find((e) => e.k === 'drop')?.t ?? 0,
-      text: `Left ${drops === 1 ? 'a trap' : `${drops} traps`} for later drivers`,
+      score: 3,
+      t: caught.t,
+      text: `Your ${caught.what === 'oil' ? 'oil' : 'trap'} caught ${names[caught.car]} ${where(caught.seg)}`,
     });
   // Remaining passes on straights.
   for (const e of r.log) {

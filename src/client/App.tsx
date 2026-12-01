@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { BoardView, DayPack, HintId, Hints } from '../shared/api';
-import { HINT_IDS, noHints } from '../shared/api';
+import { HINT_IDS, noHints, rankedLuck } from '../shared/api';
 import { makeDriver } from '../shared/driver';
 import { LANES, S_PER_M } from '../shared/physics';
 import type { Day } from '../shared/pool';
@@ -37,6 +37,8 @@ const VIEW = params.get('view');
 const AUTO = params.get('drive') === 'bot';
 const AT = params.get('at');
 const MOMENT = params.get('moment');
+/** `?luck=` fixes a race's luck (what boxes give, rivals' items); quick looks use a fixed one. */
+const LUCK = params.get('luck') ?? (VIEW || AT || MOMENT ? 'glimpse' : null);
 /** The race's environment. Day for every race today; `?theme=dark` shows the dusk scene. */
 const ENV =
   params.get('env') === 'dusk' || params.get('theme') === 'dark'
@@ -65,14 +67,17 @@ const findMoment = (
   day: Day,
   field: Placed[],
   moment: string,
-  spent: readonly string[]
+  luck: string
 ): number => {
-  const r = createRace(day.track, field, undefined, 1, spent);
+  const r = createRace(day.track, field, undefined, 1, luck);
   const drive = autopilot(day);
   let since = -1;
   while (r.me.finishTick < 0 && r.tick < 60 * 120) {
     step(r, drive(r));
     const lp = r.me.s % day.track.lapLen;
+    /** Between `from` and `to` metres ahead of you. */
+    const near = (s: number, from: number, to: number): boolean =>
+      s - r.me.s > from * S_PER_M && s - r.me.s < to * S_PER_M;
     const seg = day.track.segments.find(
       (g) =>
         g.kind === 'corner' &&
@@ -93,9 +98,16 @@ const findMoment = (
             : moment === 'trap'
               ? r.log.some((e) => e.k === 'trap' && r.tick - e.t === 4)
               : moment === 'carry'
-                ? r.me.trap &&
+                ? r.me.item !== null &&
                   r.log.some((e) => e.k === 'crate' && r.tick - e.t === 40)
-                : false;
+                : moment === 'ghost'
+                  ? r.me.ghostT > 30 ||
+                    r.rv.some((v) => v.ghostT > 30 && near(v.s, 6, 40))
+                  : moment === 'drop'
+                    ? r.drops.some((d) => !d.hit && near(d.s, 12, 50))
+                    : moment === 'spin'
+                      ? r.rv.some((v) => v.spinT > 20 && near(v.s, 8, 40))
+                      : false;
     since = ok ? (since < 0 ? r.tick : since) : -1;
     const hold =
       moment === 'block' ? 20 : moment === 'trap' || moment === 'carry' ? 0 : 8;
@@ -206,7 +218,6 @@ export const App = ({ pack, online }: { pack: DayPack; online: boolean }) => {
       house: pack.house,
       pool: pack.runs,
       bots: [],
-      spent: pack.spent,
     }),
     [pack]
   );
@@ -216,10 +227,6 @@ export const App = ({ pack, online }: { pack: DayPack; online: boolean }) => {
   // Your one run in the day's pool is your ranked race (practice races never join it).
   const mine = useMemo(() => (rankedRun ? [rankedRun] : []), [rankedRun]);
   const pool = useMemo(() => [...day.pool, ...mine], [day, mine]);
-  const spent = useMemo(
-    () => [...day.spent, ...mine.flatMap((r) => r.hits)],
-    [day, mine]
-  );
   // A few redditors near your pace on the grid (one for every 4 who raced, at most one from the
   // top 5), bots to fill; the ghosts are today's top 3 real runs not on the grid (yours too).
   const { field, ghosts: ghostRecs } = useMemo(
@@ -318,11 +325,20 @@ export const App = ({ pack, online }: { pack: DayPack; online: boolean }) => {
     ]
   );
 
+  // The race's luck: your ranked race's is fixed by the day and you (the server replays it, and a
+  // restart draws the same); practice draws fresh luck every race (this session's, plus the race).
+  const [sessionLuck] = useState(() => Math.random().toString(36).slice(2));
+  const luck = useMemo(() => {
+    if (LUCK) return LUCK;
+    if (nextRanked && online) return rankedLuck(SEED, pack.me.prefix);
+    return `practice:${sessionLuck}:${raceKey}`;
+  }, [raceKey, nextRanked, online, SEED, pack.me.prefix, sessionLuck]);
+
   // The live race object for the current attempt.
-  const race = useMemo(() => {
-    void raceKey;
-    return createRace(track, placed, undefined, startLane, spent);
-  }, [track, placed, startLane, raceKey, spent]);
+  const race = useMemo(
+    () => createRace(track, placed, undefined, startLane, luck),
+    [track, placed, startLane, luck]
+  );
   useEffect(() => {
     // Dev hook for tools/play.mjs (a scripted player that reads car positions like eyes would).
     if (params.get('debug') === '1') Object.assign(window, { __slip: race });
@@ -332,14 +348,14 @@ export const App = ({ pack, online }: { pack: DayPack; online: boolean }) => {
   const [frozen, setFrozen] = useState(false);
   const quickLook = (): void => {
     if (VIEW === 'results' || VIEW === 'practice' || VIEW === 'champions') {
-      const r = runRace(track, placed, autopilot(day), undefined, 1, spent);
+      const r = runRace(track, placed, autopilot(day), undefined, 1, luck);
       finish(r);
       if (VIEW === 'champions')
         window.setTimeout(() => setPhase({ k: 'champions' }), 80);
       return;
     }
     if (AT || MOMENT) {
-      const tick = MOMENT ? findMoment(day, placed, MOMENT, spent) : Number(AT);
+      const tick = MOMENT ? findMoment(day, placed, MOMENT, luck) : Number(AT);
       const drive = autopilot(day);
       while (race.tick < tick && race.me.finishTick < 0)
         step(race, drive(race));

@@ -154,21 +154,11 @@ export const Finish = ({
           <ChevronIcon />
         </button>
 
-        {(carDay || rec.traps.length > 0) && (
+        {carDay && carDay.raced > 0 && (
           <p className="fin-carday">
-            {carDay && carDay.raced > 0 && (
-              <>
-                <b>Your car</b> {carDay.raced} race
-                {carDay.raced === 1 ? '' : 's'} · {carDay.won} won · towed
-                others {(carDay.towedMs / 1000).toFixed(1)} s.{' '}
-              </>
-            )}
-            {ranked && rec.traps.length > 0 && (
-              <>
-                You left {rec.traps.length} trap
-                {rec.traps.length === 1 ? '' : 's'} for later drivers.
-              </>
-            )}
+            <b>Your car</b> {carDay.raced} race
+            {carDay.raced === 1 ? '' : 's'} · {carDay.won} won · towed others{' '}
+            {(carDay.towedMs / 1000).toFixed(1)} s.
           </p>
         )}
 

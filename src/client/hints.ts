@@ -1,4 +1,5 @@
-// In-race hints, for the controls: change lane, brake, drop a trap, and the slingshot. Each appears when its
+// In-race hints, for the controls: change lane, brake, use an item (the `trap` id, kept so saved
+// hints stay done), and the slingshot. Each appears when its
 // moment arrives, says what to do in a few big words (with a moving hand, or keys on desktop) and
 // why. When you do it, the card stays a moment, ticked, then goes; otherwise it goes when the moment
 // passes. Never a pause, never a button. One at a time: a hint never cuts another off. One due while
@@ -136,7 +137,7 @@ const dueNow = (st: HintState, r: Race, id: HintId): Due | null => {
   }
   if (r.tick < (st.restUntil[id] ?? 0)) return null;
   const yes: Due = { why: 'start', untilS: 0 };
-  if (id === 'trap') return r.me.trap ? yes : null;
+  if (id === 'trap') return r.me.item !== null ? yes : null;
   if (id === 'sling')
     return r.me.draftOf >= 0 && r.me.meter >= SLING_MIN ? yes : null;
   // Lanes: on the start straight soon after GO, or stuck behind a car.
@@ -166,7 +167,7 @@ const brakeComing = (
 
 const isDone = (st: HintState, r: Race, id: HintId): boolean => {
   if (id === 'brake') return r.me.brake;
-  if (id === 'trap') return !r.me.trap;
+  if (id === 'trap') return r.me.item === null;
   if (id === 'sling') return r.me.boostT > 0;
   return r.me.lc >= 0 || r.me.lane !== st.lane0;
 };
@@ -308,7 +309,7 @@ const OK: Record<HintId, [string, string]> = {
   brake: ['Nice braking', 'Do it before every red band'],
   lanes: ['Nice move', 'Gaps open up all race: keep looking'],
   sling: ['Slingshot!', 'Draft, then pull out, on every straight'],
-  trap: ['Trap dropped', 'The cars behind have to dodge it'],
+  trap: ['Item used', 'Boxes give a Ghost, a trap or oil'],
 };
 
 /** The hint's markup: the gesture (or keys), a big action, and a short why; done, a tick and a
@@ -337,8 +338,8 @@ export const hintHtml = (
         : id === 'trap'
           ? [
               touch ? hand('down') : keys(['Enter']),
-              touch ? 'Swipe down to drop it' : 'Press Enter to drop it',
-              'You picked up a trap: leave it for the cars behind',
+              touch ? 'Swipe down to use it' : 'Press Enter to use it',
+              'Ghost: drive through cars. Trap or oil: drop it on the cars behind',
             ]
           : [
               touch ? hand('swipe') : keys(['←', '→']),

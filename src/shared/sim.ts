@@ -15,23 +15,36 @@ import {
   START_BACK,
   DRAFT_V,
   EXIT_GAIN,
+  GHOST_MAX_TICKS,
+  GHOST_TICKS,
+  ITEM_NEAR,
+  ITEM_ODDS,
   LANE_CHANGE_TICKS,
   LANES,
+  LAPS,
   MAX_LANES,
   METER_CHARGE,
   METER_DECAY,
   METER_MAX,
   OIL_KEEP,
+  OIL_LOCK_TICKS,
   OIL_SLIP_TICKS,
   RAMMED_PUSH_V,
   REAR_HIT,
   REAR_PUSH,
   S_PER_M,
   S_PER_MM,
+  RIVAL_CONE_LAG,
   RIVAL_CUT_TICKS,
+  RIVAL_DROP_BEHIND,
+  RIVAL_DROP_MIN,
+  RIVAL_DROP_SPAN,
   RIVAL_GAP,
+  RIVAL_GHOST_WAIT,
   RIVAL_HAZARD_LOOK,
+  RIVAL_OIL_LAG,
   RIVAL_PASS_AFTER,
+  RIVAL_TRAP_LAG,
   SAMPLE_EVERY,
   SCRUB_DIV,
   SCRUB_MAX,
@@ -57,7 +70,6 @@ import {
   accelAt,
 } from './physics';
 import type {
-  DroppedTrap,
   Fx,
   FxKind,
   Input,
@@ -66,7 +78,8 @@ import type {
   Pos,
   Recording,
 } from './recording';
-import { occupies, playback, timeMs, trapId } from './recording';
+import { occupies, playback, timeMs } from './recording';
+import { makeRng } from './rng';
 import type { Corner, Track } from './track';
 import {
   CORNER_SPECS,
@@ -117,11 +130,21 @@ export type Car = {
   draftOf: number;
   /** Field car index we last tried to pull alongside of and were refused (for the UI), or -1. */
   refusedT: number;
-  /** Carrying a trap (from a crate) to drop. */
-  trap: boolean;
+  /** The item you carry (from a box), or null. */
+  item: ItemKind | null;
+  /** Ticks of Ghost left (0: solid). */
+  ghostT: number;
+  /** Ticks the Ghost may still stretch to, so it never ends inside a car. */
+  ghostMax: number;
+  /** Sliding on oil: ticks before you can steer again. */
+  lockT: number;
   finishTick: number;
   timeMs: number;
 };
+
+/** What a box gives: drive through cars for a moment, or something to drop behind you. */
+export type ItemKind = 'ghost' | 'trap' | 'oil';
+export const ITEM_KINDS: readonly ItemKind[] = ['ghost', 'trap', 'oil'];
 
 /**
  * A rival: a recorded run made solid. It drives its recording's pace, minus `lag` (time lost being
@@ -141,9 +164,19 @@ export type Rival = {
   knock: number;
   /** Pushed forward by a hit from behind: S units still to gain, a little each tick. */
   push: number;
+  /** Hit a hazard or item: S units still to lose, faster than a knock (it spun or slid). */
+  slow: number;
   /** Ticks held up behind a car in a row. */
   heldT: number;
   ds: number;
+  /** The item it carries (from a box in this race), and the tick it means to use it. */
+  item: ItemKind | null;
+  useAt: number;
+  /** Ticks of Ghost left, and the most it may stretch to (as for you). */
+  ghostT: number;
+  ghostMax: number;
+  /** Ticks left of a spin or slide from a hit (for drawing). */
+  spinT: number;
   finishTick: number;
   timeMs: number;
 };
@@ -166,38 +199,44 @@ export type LogKind =
   | 'contact' // we hit car (swiped into it alongside, or ran into it from behind)
   | 'rammed' // car ran into us from behind
   | 'lap'
-  | 'crate' // picked up a trap
-  | 'drop' // dropped our trap
-  | 'trap'; // hit field car `car`'s trap
+  | 'crate' // picked up an item (`what`)
+  | 'drop' // dropped our trap or oil (`what`)
+  | 'ghost' // went Ghost
+  | 'trap' // hit a trap dropped by field car `car` (-1: none)
+  | 'rvHit' // field car `car` hit a hazard or item (`what`: cone, oil or trap)
+  | 'spun' // field car `car` hit our trap or oil (`what`)
+  | 'rvDrop' // field car `car` dropped its trap or oil (`what`)
+  | 'rvGhost'; // field car `car` went Ghost
 export type LogEvent = {
   t: number;
   k: LogKind;
   car: number;
   seg: number;
   lap: number;
+  /** The item or hazard, for the events about one. */
+  what?: ItemKind | 'cone';
 };
 
-/** A field car's trap in this race: it lands at `from` (race tick), at race position `s`. */
-export type RoadTrap = {
-  id: string;
-  car: number;
+/** A trap or oil dropped in this race: by you (`by` = -1) or field car `by`. Spent once hit. */
+export type Drop = {
+  kind: 'trap' | 'oil';
+  by: number;
   s: number;
   lane: number;
-  from: number;
+  t: number;
   hit: boolean;
 };
 
 export type Race = {
   track: Track;
   field: Placed[];
-  /** The field's traps that were still live when this race started. */
-  traps: RoadTrap[];
-  /** Ids of the field traps spent before this race (stored with the run, so it replays). */
-  spent: string[];
-  /** Traps we dropped. */
-  dropped: DroppedTrap[];
-  /** Ids of field traps we hit. */
-  hits: string[];
+  /**
+   * The race's luck: what each box gives and when rivals use their items come from it (hashed with
+   * the car, box and lap), so a race replays exactly from its inputs and luck.
+   */
+  luck: string;
+  /** Traps and oil dropped in this race (by you and the field). */
+  drops: Drop[];
   opts: RaceOpts;
   tick: number;
   me: Car;
@@ -261,8 +300,14 @@ const newRival = (f: Placed): Rival => {
     lag: 0,
     knock: 0,
     push: 0,
+    slow: 0,
     heldT: 0,
     ds: 0,
+    item: null,
+    useAt: 0,
+    ghostT: 0,
+    ghostMax: 0,
+    spinT: 0,
     finishTick: -1,
     timeMs: 0,
   };
@@ -310,16 +355,19 @@ const laneClear = (
 ): boolean => {
   const v = r.rv[i];
   if (!v || closesAhead(r.track, v.s, lane, CLOSING_LOOK) >= 0) return false;
+  // A Ghost moves through anyone; anyone moves through a Ghost.
+  if (v.ghostT > 0) return true;
   const room = (s: number, ds: number): boolean => {
     const d = s - v.s;
     if (d >= RIVAL_GAP) return true;
     if (d > -RIVAL_GAP) return false;
     return -d >= RIVAL_GAP + Math.max(0, ds - v.ds) * RIVAL_CUT_TICKS;
   };
-  if (meOn && carIn(r.me, lane) && !room(r.me.s, r.me.v)) return false;
+  if (meOn && r.me.ghostT === 0 && carIn(r.me, lane) && !room(r.me.s, r.me.v))
+    return false;
   for (let j = 0; j < r.rv.length; j++) {
     const o = r.rv[j];
-    if (j === i || !o || o.s >= r.track.raceLen) continue;
+    if (j === i || !o || o.s >= r.track.raceLen || o.ghostT > 0) continue;
     if (rivalIn(o, lane) && !room(o.s, o.ds)) return false;
   }
   return true;
@@ -336,21 +384,261 @@ const rivalDrafting = (
   prevS: readonly number[]
 ): boolean => {
   const v = r.rv[i];
-  if (!v || v.lc >= 0 || r.tick < DRAFT_FROM_TICK || !r.opts.drafting)
+  if (
+    !v ||
+    v.lc >= 0 ||
+    v.ghostT > 0 ||
+    r.tick < DRAFT_FROM_TICK ||
+    !r.opts.drafting
+  )
     return false;
   if (segmentAt(r.track, v.s).kind !== 'straight') return false;
   const tows = (s: number): boolean => {
     const gap = s - CAR_LEN - v.s;
     return gap >= 0 && gap <= DRAFT_RANGE;
   };
-  if (meS !== null && r.me.finishTick < 0 && carIn(r.me, v.lane) && tows(meS))
+  if (
+    meS !== null &&
+    r.me.finishTick < 0 &&
+    r.me.ghostT === 0 &&
+    carIn(r.me, v.lane) &&
+    tows(meS)
+  )
     return true;
   for (let j = 0; j < r.rv.length; j++) {
     const o = r.rv[j];
-    if (j === i || !o || (prevS[j] ?? 0) >= r.track.raceLen) continue;
+    if (j === i || !o || o.ghostT > 0 || (prevS[j] ?? 0) >= r.track.raceLen)
+      continue;
     if (rivalIn(o, v.lane) && tows(prevS[j] ?? 0)) return true;
   }
   return false;
+};
+
+/** A whole number in [0, n) from the race's luck and a key (the same key always gives the same). */
+const luckInt = (r: Race, key: string, n: number): number =>
+  makeRng(`${r.luck}:${key}`).int(n);
+
+type Traffic = keyof typeof ITEM_ODDS;
+type LaneState = { s: number; lane: number; to: number; lc: number };
+
+/** The lanes a car is in, or in and moving into. */
+const lanesOf = (c: LaneState): number[] =>
+  c.lc >= 0 && c.to !== c.lane ? [c.lane, c.to] : [c.lane];
+
+/** Car `self` (-1: you). */
+const carOf = (r: Race, self: number): LaneState | undefined =>
+  self === -1 ? r.me : r.rv[self];
+
+/** The solid cars still racing other than `self` (-1: you); ghosts pass through, so they don't count. */
+const solidOthers = (r: Race, self: number): LaneState[] => {
+  const out: LaneState[] = [];
+  if (self !== -1 && r.me.finishTick < 0 && r.me.ghostT === 0) out.push(r.me);
+  r.rv.forEach((v, j) => {
+    if (j !== self && v.s < r.track.raceLen && v.ghostT === 0) out.push(v);
+  });
+  return out;
+};
+
+/**
+ * The traffic around car `self` (-1: you): a car close ahead in its lane or right beside it, a car
+ * close behind it in its lane, both, or open road.
+ */
+const trafficOf = (r: Race, self: number): Traffic => {
+  const me = carOf(r, self);
+  if (!me) return 'open';
+  const mine = lanesOf(me);
+  let ahead = false;
+  let behind = false;
+  for (const o of solidOthers(r, self)) {
+    const d = o.s - me.s;
+    const ls = lanesOf(o);
+    const same = ls.some((l) => mine.includes(l));
+    const beside = ls.some((l) => mine.some((m) => Math.abs(m - l) === 1));
+    if (same && d >= 0 && d <= ITEM_NEAR) ahead = true;
+    else if (beside && Math.abs(d) < CAR_LEN) ahead = true;
+    else if (same && d < 0 && d >= -ITEM_NEAR) behind = true;
+  }
+  if (ahead && behind) return 'both';
+  return ahead ? 'ahead' : behind ? 'behind' : 'open';
+};
+
+/** What a box gives car `self` (-1: you): from the luck, with odds set by the traffic around it. */
+export const pickItem = (r: Race, self: number, key: string): ItemKind => {
+  const odds = ITEM_ODDS[trafficOf(r, self)];
+  let roll = luckInt(r, `item:${self}:${key}`, odds[0] + odds[1] + odds[2]);
+  for (let k = 0; k < ITEM_KINDS.length; k++) {
+    roll -= odds[k] ?? 0;
+    if (roll < 0) return ITEM_KINDS[k] ?? 'oil';
+  }
+  return 'oil';
+};
+
+/**
+ * Is car `self` (-1: you) inside a solid car (within a car length, sharing a lane)? How far it has
+ * to go to be clear: forward (> 0) when it's the one in front, back (< 0) when it's behind; 0 when
+ * clear.
+ */
+const insideBy = (r: Race, self: number): number => {
+  const me = carOf(r, self);
+  if (!me) return 0;
+  const mine = lanesOf(me);
+  let need = 0;
+  for (const o of solidOthers(r, self)) {
+    const d = me.s - o.s;
+    if (Math.abs(d) >= CAR_LEN || !lanesOf(o).some((l) => mine.includes(l)))
+      continue;
+    const n = d >= 0 ? CAR_LEN - d : -(CAR_LEN + d);
+    if (Math.abs(n) > Math.abs(need)) need = n;
+  }
+  return need;
+};
+
+/**
+ * A Ghost ticks down. It never ends inside a car: it stretches until clear, and once its time is
+ * up a car still inside another drops back behind it (or, in front, edges clear ahead).
+ */
+const ghostTick = (r: Race, self: number): void => {
+  const c = self === -1 ? r.me : r.rv[self];
+  if (!c || c.ghostT <= 0) return;
+  c.ghostT--;
+  c.ghostMax--;
+  if (c.ghostT > 0) return;
+  const need = insideBy(r, self);
+  // Clear: solid again (and a last resort, should it never come clear).
+  if (need === 0 || c.ghostMax <= -GHOST_MAX_TICKS) return;
+  c.ghostT = 1;
+  if (c.ghostMax > 0) return;
+  const v = self === -1 ? null : r.rv[self];
+  if (!v) {
+    if (need < 0) r.me.v = Math.max(V_MIN, r.me.v - BRAKE);
+  } else if (c.ghostMax === 0) {
+    if (need < 0) v.slow -= need;
+    else v.push += need;
+  }
+};
+
+/** Oil slides a car one lane toward the middle of the road, so never off it. */
+const towardMiddle = (lane: number): number => (lane * 2 < LANES - 1 ? 1 : -1);
+
+/** Where placed recording f was across the road (lateral) as it passed race position s. */
+const recXAt = (f: Placed, s: number): number => {
+  const ss = f.rec.s;
+  const target = s - f.offset;
+  let lo = 0;
+  let hi = ss.length - 1;
+  while (lo < hi) {
+    const mid = (lo + hi) >> 1;
+    if ((ss[mid] ?? 0) < target) lo = mid + 1;
+    else hi = mid;
+  }
+  return f.rec.x[lo] ?? -1000;
+};
+
+/**
+ * Rival i hit a hazard or item off its recorded line: it drops back about what the hit costs you
+ * (paid off over a second or two). Oil slides it a lane toward the middle if that's clear.
+ */
+const rvHit = (
+  r: Race,
+  i: number,
+  what: 'cone' | 'oil' | 'trap',
+  meOn: boolean
+): void => {
+  const v = r.rv[i];
+  if (!v) return;
+  v.slow +=
+    what === 'cone'
+      ? RIVAL_CONE_LAG
+      : what === 'oil'
+        ? RIVAL_OIL_LAG
+        : RIVAL_TRAP_LAG;
+  if (what !== 'cone')
+    v.spinT = what === 'trap' ? TRAP_SLIP_TICKS : OIL_LOCK_TICKS;
+  if (what === 'oil' && v.lc < 0) {
+    const l = v.lane + towardMiddle(v.lane);
+    if (laneOpen(r.track, v.s + CAR_LEN, l) && laneClear(r, i, l, meOn)) {
+      v.to = l;
+      v.lc = 0;
+    }
+  }
+  log(r, 'rvHit', i, what);
+};
+
+/** Someone solid close behind rival i in its lane (it drops its trap or oil on them). */
+const closeBehind = (r: Race, i: number): boolean => {
+  const v = r.rv[i];
+  if (!v) return false;
+  return solidOthers(r, i).some((o) => {
+    const d = v.s - o.s;
+    return d > 0 && d <= RIVAL_DROP_BEHIND && lanesOf(o).includes(v.lane);
+  });
+};
+
+/**
+ * Rival i after it moved this tick: hazards and dropped items it drove over, a box it drove
+ * through, and its item: trap or oil dropped after a random wait (at once with a car close
+ * behind), a Ghost used when it's held up (or after a while anyway).
+ */
+const rivalRoad = (r: Race, i: number, sPrev: number, meOn: boolean): void => {
+  const v = r.rv[i];
+  const f = r.field[i];
+  if (!v || !f) return;
+  const track = r.track;
+  const x = lateral(v);
+  const crossed = (at: number): boolean => sPrev < at && v.s >= at;
+  for (const h of track.hazards)
+    for (let lap = 0; lap < LAPS; lap++) {
+      const at = lap * track.lapLen + h.at;
+      // A hazard its recording drove over is already in its pace.
+      if (
+        hazardOn(h, lap) &&
+        crossed(at) &&
+        occupies(x, h.lane) &&
+        !occupies(recXAt(f, at), h.lane)
+      )
+        rvHit(r, i, h.kind, meOn);
+    }
+  for (const d of r.drops) {
+    if (d.hit || d.by === i || !crossed(d.s) || !occupies(x, d.lane)) continue;
+    d.hit = true;
+    rvHit(r, i, d.kind, meOn);
+    if (d.by === -1) log(r, 'spun', i, d.kind);
+  }
+  track.crates.forEach((c, ci) => {
+    for (let lap = 0; lap < LAPS; lap++) {
+      const at = lap * track.lapLen + c.at;
+      if (v.item !== null || !crossed(at)) continue;
+      if (!c.lanes.some((l) => occupies(x, l))) continue;
+      const item = pickItem(r, i, `${ci}:${lap}`);
+      v.item = item;
+      v.useAt =
+        r.tick +
+        (item === 'ghost'
+          ? RIVAL_GHOST_WAIT
+          : RIVAL_DROP_MIN +
+            luckInt(r, `use:${i}:${ci}:${lap}`, RIVAL_DROP_SPAN + 1));
+    }
+  });
+  const item = v.item;
+  if (item === 'ghost') {
+    if (v.heldT < RIVAL_PASS_AFTER && r.tick < v.useAt) return;
+    v.item = null;
+    v.ghostT = GHOST_TICKS;
+    v.ghostMax = GHOST_MAX_TICKS;
+    log(r, 'rvGhost', i, 'ghost');
+  } else if (item !== null) {
+    if (r.tick < v.useAt && !closeBehind(r, i)) return;
+    v.item = null;
+    r.drops.push({
+      kind: item,
+      by: i,
+      s: v.s - TRAP_BACK,
+      lane: v.lc >= 0 && v.lc * 2 >= LANE_CHANGE_TICKS ? v.to : v.lane,
+      t: r.tick,
+      hit: false,
+    });
+    log(r, 'rvDrop', i, item);
+  }
 };
 
 /** A rival's lane: finish a change, or start one toward its recorded lane (or out to pass). */
@@ -424,19 +712,25 @@ const moveField = (r: Race, me: { sOld: number; x: number } | null): Pos[] => {
       v.lag = Math.max(0, v.lag - DRAFT_V);
     // Knocked back by contact: it loses the distance over about half a second, never in one go.
     // Pushed by a hit from behind: it gains the distance the same way.
-    const step8 = Math.floor(Math.max(0, rec.s - v.lag - sPrev) / 8);
+    // A hit from a hazard or item comes off faster: up to a third of its speed.
+    const want = Math.max(0, rec.s - v.lag - sPrev);
+    const step8 = Math.floor(want / 8);
     const pay = Math.min(v.knock, step8);
     const gain = Math.min(v.push, step8);
+    const hurt = Math.min(v.slow, Math.floor(want / 3));
     v.knock -= pay;
     v.push -= gain;
-    let s = Math.max(sPrev, rec.s - v.lag - pay + gain);
+    v.slow -= hurt;
+    let s = Math.max(sPrev, rec.s - v.lag - pay - hurt + gain);
     let held = false;
-    if (sPrev < len && r.opts.blocking) {
+    // A Ghost isn't held by anyone (and holds nobody up).
+    if (sPrev < len && r.opts.blocking && v.ghostT === 0) {
       const inLane = (l: number): boolean => rivalIn(v, l);
       // You, ahead in its lane.
       if (
         me &&
         meDone &&
+        r.me.ghostT === 0 &&
         r.me.s < len &&
         me.sOld - CAR_LEN - sPrev >= 0 &&
         LANE_LIST.some((l) => inLane(l) && carIn(r.me, l)) &&
@@ -458,7 +752,8 @@ const moveField = (r: Race, me: { sOld: number; x: number } | null): Pos[] => {
       // Rivals ahead in its lane (already moved this tick).
       for (let j = 0; j < r.rv.length; j++) {
         const o = r.rv[j];
-        if (j === i || !o || !done[j] || (prevS[j] ?? 0) >= len) continue;
+        if (j === i || !o || !done[j] || o.ghostT > 0) continue;
+        if ((prevS[j] ?? 0) >= len) continue;
         if ((prevS[j] ?? 0) - CAR_LEN - sPrev < 0) continue;
         if (!LANE_LIST.some((l) => inLane(l) && rivalIn(o, l))) continue;
         if (s > o.s - CAR_LEN) {
@@ -483,7 +778,12 @@ const moveField = (r: Race, me: { sOld: number; x: number } | null): Pos[] => {
       v.finishTick = r.tick;
       v.timeMs = timeMs(r.tick - 1, len - sPrev, Math.max(1, s - sPrev));
     }
-    if (sPrev < len) steerRival(r, i, rec.lane, me !== null);
+    if (sPrev < len) {
+      rivalRoad(r, i, sPrev, me !== null);
+      steerRival(r, i, rec.lane, me !== null);
+    }
+    ghostTick(r, i);
+    if (v.spinT > 0) v.spinT--;
     done[i] = true;
   }
   return r.rv.map((v) => rivalPos(len, v));
@@ -508,12 +808,13 @@ const holdMe = (
   prevS: readonly number[]
 ): void => {
   const me = r.me;
-  if (!r.opts.blocking) return;
+  if (!r.opts.blocking || me.ghostT > 0) return;
   let clampS = Number.MAX_SAFE_INTEGER;
   let clampI = -1;
   for (let i = 0; i < r.rv.length; i++) {
     const v = r.rv[i];
-    if (!v || !done[i] || (prevS[i] ?? 0) >= r.track.raceLen) continue;
+    if (!v || !done[i] || v.ghostT > 0) continue;
+    if ((prevS[i] ?? 0) >= r.track.raceLen) continue;
     if ((prevS[i] ?? 0) - CAR_LEN - sOld < 0) continue;
     const shares = LANE_LIST.some((l) => occupies(x, l) && rivalIn(v, l));
     if (!shares) continue;
@@ -546,50 +847,21 @@ const holdMe = (
   r.blockedTicksBy[clampI] = (r.blockedTicksBy[clampI] ?? 0) + 1;
 };
 
-/** The field's traps still live (not in `spent`), placed on this race's grid. */
-export const roadTraps = (
-  field: readonly Placed[],
-  spent: readonly string[]
-): RoadTrap[] => {
-  const out: RoadTrap[] = [];
-  field.forEach((f, car) => {
-    f.rec.traps.forEach((t, n) => {
-      const id = trapId(f.rec.id, n);
-      if (spent.includes(id)) return;
-      out.push({
-        id,
-        car,
-        s: t.s + f.offset,
-        lane: t.lane,
-        from: t.t + f.delay,
-        hit: false,
-      });
-    });
-  });
-  return out;
-};
-
 export const createRace = (
   track: Track,
   field: Placed[],
   opts: RaceOpts = DEFAULT_OPTS,
   startLane = 1,
-  spent: readonly string[] = [],
+  luck = '',
   startS = -START_BACK
 ): Race => {
   const rv = field.map((f) => newRival(f));
   const pos = rv.map((v) => rivalPos(track.raceLen, v));
-  const traps = roadTraps(field, spent);
   return {
     track,
     field,
-    traps,
-    // Only the spent ids that matter to this field, so the stored list stays short.
-    spent: spent.filter((id) =>
-      field.some((f) => id.startsWith(`${f.rec.id}#`))
-    ),
-    dropped: [],
-    hits: [],
+    luck,
+    drops: [],
     opts,
     tick: 0,
     me: {
@@ -614,7 +886,10 @@ export const createRace = (
       refusedT: -1,
       more: 0,
       moreDir: 0,
-      trap: false,
+      item: null,
+      ghostT: 0,
+      ghostMax: 0,
+      lockT: 0,
       finishTick: -1,
       timeMs: 0,
     },
@@ -651,8 +926,10 @@ const segIdx = (r: Race): number => segmentIndexAt(r.track, r.me.s);
 const lapOf = (r: Race): number =>
   Math.min(2, Math.floor(Math.max(0, r.me.s) / r.track.lapLen));
 
-const log = (r: Race, k: LogKind, car = -1): void => {
-  r.log.push({ t: r.tick, k, car, seg: segIdx(r), lap: lapOf(r) });
+const log = (r: Race, k: LogKind, car = -1, what?: ItemKind | 'cone'): void => {
+  const e: LogEvent = { t: r.tick, k, car, seg: segIdx(r), lap: lapOf(r) };
+  if (what) e.what = what;
+  r.log.push(e);
 };
 const fx = (r: Race, k: FxKind): void => {
   r.fx.push({ t: r.tick, k });
@@ -663,9 +940,11 @@ const fx = (r: Race, k: FxKind): void => {
  * us (or is just ahead) counts: a car behind gives way when you move in front of it.
  */
 export const alongside = (r: Race, lane: number): number => {
+  // A Ghost moves through anyone, and anyone through a Ghost.
+  if (r.me.ghostT > 0) return -1;
   for (let i = 0; i < r.rv.length; i++) {
     const v = r.rv[i];
-    if (!v || v.s >= r.track.raceLen) continue;
+    if (!v || v.s >= r.track.raceLen || v.ghostT > 0) continue;
     const d = v.s - r.me.s;
     if (rivalIn(v, lane) && d > -CAR_LEN && d < CAR_LEN + ALONGSIDE_MARGIN)
       return i;
@@ -715,33 +994,78 @@ export const applyInput = (r: Race, k: InputKey): void => {
     if (!r.me.brake) r.inputCount++;
     r.me.brake = true;
   } else if (k === 'b') r.me.brake = false;
-  else if (k === 'l' || k === 'r') {
+  else if (k === 'T') {
+    r.inputCount++;
+    useItem(r);
+  } else if (r.me.lockT > 0) {
+    // Sliding on oil: no steering until you're through.
+    if (k === 'L' || k === 'R') r.inputCount++;
+  } else if (k === 'l' || k === 'r') {
     // The swipe carries on: one more lane the same way, part of the same input.
     const me = r.me;
     const dir = k === 'l' ? -1 : 1;
     if (me.lc >= 0 && Math.sign(me.to - me.lane) === dir)
       me.more = Math.min(MAX_LANES - 1, me.more + 1);
     else if (me.lc < 0) startLaneChange(r, dir);
-  } else if (k === 'T') {
-    r.inputCount++;
-    dropTrap(r);
   } else {
     r.inputCount++;
     startLaneChange(r, k === 'L' ? -1 : 1);
   }
 };
 
-const dropTrap = (r: Race): void => {
+/** Use the item you carry: a Ghost at once, a trap or oil dropped a car length behind you. */
+const useItem = (r: Race): void => {
   const me = r.me;
-  if (!me.trap) return;
-  me.trap = false;
-  r.dropped.push({
-    t: r.tick,
+  const item = me.item;
+  if (item === null) return;
+  me.item = null;
+  if (item === 'ghost') {
+    me.ghostT = GHOST_TICKS;
+    me.ghostMax = GHOST_MAX_TICKS;
+    me.draftOf = -1;
+    log(r, 'ghost', -1, 'ghost');
+    fx(r, 'ghost');
+    return;
+  }
+  r.drops.push({
+    kind: item,
+    by: -1,
     s: me.s - TRAP_BACK,
     lane: Math.max(0, Math.min(MAX_LANES - 1, Math.round(lateral(me) / 100))),
+    t: r.tick,
+    hit: false,
   });
-  log(r, 'drop');
+  log(r, 'drop', -1, item);
   fx(r, 'drop');
+};
+
+/**
+ * Oil: you keep most of your speed but slide one lane toward the middle of the road, and can't
+ * steer until you're through. A car alongside there stops the slide (doors touch).
+ */
+const slideOnOil = (r: Race): void => {
+  const me = r.me;
+  me.v = Math.floor((me.v * OIL_KEEP) / 100);
+  me.slipT = Math.max(me.slipT, OIL_SLIP_TICKS);
+  me.skidT = SKID_TICKS;
+  me.lockT = OIL_LOCK_TICKS;
+  me.more = 0;
+  // Mid lane change: you're in whichever lane you were mostly in.
+  if (me.lc >= 0) {
+    if (me.lc * 2 >= LANE_CHANGE_TICKS) me.lane = me.to;
+    me.to = me.lane;
+    me.lc = -1;
+  }
+  const dir = towardMiddle(me.lane);
+  const target = me.lane + dir;
+  if (!laneOpen(r.track, me.s + CAR_LEN, target)) return;
+  const blocker = alongside(r, target);
+  if (blocker >= 0) {
+    sideContact(r, blocker, dir);
+    return;
+  }
+  me.to = target;
+  me.lc = 0;
 };
 
 /** The length of corner c along the car's line: each lane's length, blended by where it is across the road (longer still out on the snow). */
@@ -968,7 +1292,6 @@ export const step = (r: Race, keys: readonly InputKey[] = []): void => {
     me.s += me.v;
     r.prevPos = r.pos;
     r.pos = moveField(r, null);
-    landTraps(r);
     return;
   }
   for (const k of keys) applyInput(r, k);
@@ -1012,6 +1335,7 @@ export const step = (r: Race, keys: readonly InputKey[] = []): void => {
   if (snow) me.v = Math.max(V_MIN, me.v - VERGE_DRAG);
   if (boosting) me.boostT--;
   if (me.skidT > 0) me.skidT--;
+  if (me.lockT > 0) me.lockT--;
 
   me.drift = 0;
   if (corner && over && me.lc < 0)
@@ -1054,51 +1378,54 @@ export const step = (r: Race, keys: readonly InputKey[] = []): void => {
       const at = lap * track.lapLen + h.at;
       if (!hazardOn(h, lap)) continue;
       if (sOld < at && me.s >= at && occupies(x, h.lane)) {
-        if (h.kind === 'oil') {
-          me.v = Math.floor((me.v * OIL_KEEP) / 100);
-          me.slipT = OIL_SLIP_TICKS;
-        } else me.v = Math.floor((me.v * CONE_KEEP) / 100);
-        log(r, h.kind);
+        if (h.kind === 'oil') slideOnOil(r);
+        else me.v = Math.floor((me.v * CONE_KEEP) / 100);
+        log(r, h.kind, -1, h.kind);
         fx(r, h.kind);
       }
     }
   }
 
-  // Crates: drive through one with empty hands to carry a trap.
-  for (const c of track.crates) {
-    for (let lap = 0; lap < 3; lap++) {
+  // Boxes: drive through one with empty hands for an item.
+  track.crates.forEach((c, ci) => {
+    for (let lap = 0; lap < LAPS; lap++) {
       const at = lap * track.lapLen + c.at;
       if (
-        !me.trap &&
+        me.item === null &&
         sOld < at &&
         me.s >= at &&
         c.lanes.some((l) => occupies(x, l))
       ) {
-        me.trap = true;
-        log(r, 'crate');
+        me.item = pickItem(r, -1, `${ci}:${lap}`);
+        log(r, 'crate', -1, me.item);
         fx(r, 'crate');
       }
     }
-  }
+  });
 
-  // The field's traps, once they have landed: each one you hit spins you and is spent.
-  for (const t of r.traps) {
-    if (t.hit || r.tick < t.from) continue;
-    if (sOld < t.s && me.s >= t.s && occupies(x, t.lane)) {
-      t.hit = true;
-      r.hits.push(t.id);
-      me.v = Math.floor((me.v * TRAP_KEEP) / 100);
-      me.slipT = TRAP_SLIP_TICKS;
-      me.skidT = SKID_TICKS;
-      log(r, 'trap', t.car);
-      fx(r, 'trap');
+  // Traps and oil dropped in this race: each one you hit is spent.
+  for (const d of r.drops) {
+    if (d.hit || d.by === -1) continue;
+    if (sOld < d.s && me.s >= d.s && occupies(x, d.lane)) {
+      d.hit = true;
+      if (d.kind === 'oil') {
+        slideOnOil(r);
+        log(r, 'oil', d.by, 'oil');
+        fx(r, 'oil');
+      } else {
+        me.v = Math.floor((me.v * TRAP_KEEP) / 100);
+        me.slipT = TRAP_SLIP_TICKS;
+        me.skidT = SKID_TICKS;
+        log(r, 'trap', d.by, 'trap');
+        fx(r, 'trap');
+      }
     }
   }
 
   // The field moves to the next tick, front to back; we may be held behind a car ahead.
   r.tick++;
   const next = moveField(r, { sOld, x });
-  landTraps(r);
+  ghostTick(r, -1);
   if (
     me.blockedBy >= 0 &&
     (r.log.length === 0 || !recent(r, 'blocked', me.blockedBy, 60))
@@ -1113,12 +1440,14 @@ export const step = (r: Race, keys: readonly InputKey[] = []): void => {
     r.opts.drafting &&
     r.tick >= DRAFT_FROM_TICK &&
     segNow.kind === 'straight' &&
-    me.lc < 0
+    me.lc < 0 &&
+    me.ghostT === 0
   ) {
     let best = DRAFT_RANGE + 1;
     for (let i = 0; i < next.length; i++) {
       const p = next[i];
       if (!p || !racing(r, p) || !occupies(p.x, me.lane)) continue;
+      if ((r.rv[i]?.ghostT ?? 0) > 0) continue;
       const gap = p.s - CAR_LEN - me.s;
       if (gap >= 0 && gap <= DRAFT_RANGE && gap < best) {
         best = gap;
@@ -1168,17 +1497,6 @@ export const step = (r: Race, keys: readonly InputKey[] = []): void => {
   }
 };
 
-/** A rival's trap lands under the car as it drops it (the car may be off its recorded line). */
-const landTraps = (r: Race): void => {
-  for (const t of r.traps) {
-    if (t.from !== r.tick) continue;
-    const v = r.rv[t.car];
-    if (!v) continue;
-    t.s = v.s - TRAP_BACK;
-    t.lane = v.lc >= 0 && v.lc * 2 >= LANE_CHANGE_TICKS ? v.to : v.lane;
-  }
-};
-
 const recent = (r: Race, k: LogKind, car: number, ticks: number): boolean => {
   for (let i = r.log.length - 1; i >= 0; i--) {
     const e = r.log[i];
@@ -1200,9 +1518,9 @@ export const runRace = (
   driver: Driver,
   opts: RaceOpts = DEFAULT_OPTS,
   startLane = 1,
-  spent: readonly string[] = []
+  luck = ''
 ): Race => {
-  const r = createRace(track, field, opts, startLane, spent);
+  const r = createRace(track, field, opts, startLane, luck);
   while (r.me.finishTick < 0 && r.tick < MAX_TICKS) step(r, driver(r));
   return r;
 };
@@ -1214,7 +1532,7 @@ export const replayInputs = (
   inputs: readonly Input[],
   startLane = 1,
   opts: RaceOpts = DEFAULT_OPTS,
-  spent: readonly string[] = []
+  luck = ''
 ): Race => {
   let i = 0;
   const driver: Driver = (r) => {
@@ -1227,7 +1545,7 @@ export const replayInputs = (
     }
     return keys;
   };
-  return runRace(track, field, driver, opts, startLane, spent);
+  return runRace(track, field, driver, opts, startLane, luck);
 };
 
 export const toRecording = (
@@ -1240,6 +1558,7 @@ export const toRecording = (
   name,
   house,
   seed: r.track.seed,
+  luck: r.luck,
   inputs: r.inputs,
   fx: r.fx,
   s: r.sS,
@@ -1247,9 +1566,6 @@ export const toRecording = (
   finishTick: r.me.finishTick,
   timeMs: r.me.timeMs,
   field: r.field.map((f) => f.rec.id),
-  traps: r.dropped,
-  hits: r.hits,
-  spent: r.spent,
 });
 
 /**
@@ -1265,6 +1581,10 @@ export const rivalTimeMs = (r: Race, i: number): number => {
   const est = rec.timeMs + lost;
   return r.me.finishTick >= 0 ? Math.max(est, r.me.timeMs + 1) : est;
 };
+
+/** How many of field car i's traps and oil you hit in this race. */
+export const itemHits = (r: Race, i: number): number =>
+  r.log.filter((e) => (e.k === 'trap' || e.k === 'oil') && e.car === i).length;
 
 /** Finishing position among the field by time in this race (1 = won). */
 export const finishPlace = (r: Race): number =>

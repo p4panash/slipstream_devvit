@@ -22,7 +22,8 @@ import {
   VERGE_AT,
   WIDE_MAX,
   SLING_MIN,
-  TRAP_KEEP,
+  RIVAL_CONE_LAG,
+  RIVAL_TRAP_LAG,
   VMAX,
 } from './physics';
 import {
@@ -38,23 +39,20 @@ import {
   simulateDay,
 } from './pool';
 import type { Placed, Recording } from './recording';
-import {
-  occupies,
-  playback,
-  placedPos,
-  playedFinishTick,
-  trapId,
-} from './recording';
+import { occupies, playback, placedPos, playedFinishTick } from './recording';
 import type { Race } from './sim';
 import {
+  ITEM_KINDS,
   MAX_TICKS,
   alongside,
   createRace,
   gripAt,
   inward,
+  itemHits,
   lateral,
   lineCredit,
   lineGrip,
+  pickItem,
   replayInputs,
   rivalTimeMs,
   runRace,
@@ -128,9 +126,7 @@ const steadyRun = (
     finishTick: ticks + 10_000,
     timeMs: 99_999,
     field: [],
-    traps: [],
-    hits: [],
-    spent: [],
+    luck: '',
   };
 };
 const at = (rec: Recording): Placed => ({
@@ -935,105 +931,271 @@ describe('circuits', () => {
   });
 });
 
-describe('traps', () => {
+describe('items', () => {
   const crateTrack = (): Track => ({
     ...testTrack(),
     crates: [{ at: 100 * S_PER_M, lanes: [1, 2] }],
   });
+  /** A long straight (no braking to give time back), with hazards. */
+  const longTrack = (hazards: Track['hazards'] = []): Track => {
+    const st: Straight = {
+      kind: 'straight',
+      start: 0,
+      len: 1500 * S_PER_M,
+      name: 'long',
+    };
+    const hp = makeCorner('hairpin', 'R', st.len, 'Far hairpin');
+    const lapLen = st.len + hp.len;
+    return {
+      ...testTrack(),
+      segments: [st, hp],
+      lapLen,
+      raceLen: lapLen * 3,
+      hazards,
+    };
+  };
+  const toTick = (r: Race, tick: number): number => {
+    while (r.tick < tick) step(r);
+    return r.me.s;
+  };
 
-  test('driving through a crate lane picks up a trap; other lanes do not', () => {
-    const inLane = createRace(crateTrack(), [], undefined, 1);
+  test('driving through a box lane gives an item; other lanes miss it', () => {
+    const inLane = createRace(crateTrack(), [], undefined, 1, 'luck');
     runTicks(inLane, 400);
-    expect(inLane.me.trap).toBe(true);
+    expect(ITEM_KINDS).toContain(inLane.me.item);
     expect(inLane.log.some((e) => e.k === 'crate')).toBe(true);
-    const outside = createRace(crateTrack(), [], undefined, 0);
+    const outside = createRace(crateTrack(), [], undefined, 0, 'luck');
     runTicks(outside, 400);
-    expect(outside.me.trap).toBe(false);
+    expect(outside.me.item).toBeNull();
   });
 
-  test('dropping lays the trap a car length behind, in your lane, once', () => {
-    const r = createRace(crateTrack(), [], undefined, 2);
-    runTicks(r, 400);
-    const sAt = r.me.s;
-    step(r, ['T']);
-    step(r, ['T']);
-    expect(r.dropped).toHaveLength(1);
-    expect(r.dropped[0]?.lane).toBe(2);
-    expect(r.dropped[0]?.s).toBe(sAt - CAR_LEN);
-    expect(r.me.trap).toBe(false);
-  });
-
-  test("a field car's trap spins you once it has landed, and is spent after", () => {
-    const owner: Recording = {
-      ...steadyRun('owner', 3, 30_000, 600 * S_PER_M, 4000),
-      traps: [{ t: 0, s: 150 * S_PER_M, lane: 1 }],
+  test('the odds follow the traffic: a car right ahead makes a Ghost likely, one behind a trap or oil', () => {
+    const share = (field: Placed[], lane: number): number => {
+      let ghosts = 0;
+      for (let k = 0; k < 600; k++) {
+        const r = createRace(testTrack(), field, undefined, lane, `odds${k}`);
+        if (pickItem(r, -1, 'box') === 'ghost') ghosts++;
+      }
+      return ghosts / 600;
     };
-    const hitRace = createRace(testTrack(), [at(owner)], undefined, 1);
-    let vBefore = 0;
-    while (hitRace.me.s < 150 * S_PER_M) {
-      vBefore = hitRace.me.v;
-      step(hitRace);
-    }
-    expect(hitRace.hits).toEqual([trapId('owner', 0)]);
-    expect(hitRace.me.v).toBeLessThanOrEqual(
-      Math.floor((vBefore * TRAP_KEEP) / 100) + 100
-    );
-    expect(hitRace.log.some((e) => e.k === 'trap' && e.car === 0)).toBe(true);
-
-    // Another lane misses it.
-    const miss = createRace(testTrack(), [at(owner)], undefined, 0);
-    runTicks(miss, 600);
-    expect(miss.hits).toEqual([]);
-
-    // Spent before the race: it is not on the road.
-    const spentRace = createRace(testTrack(), [at(owner)], undefined, 1, [
-      trapId('owner', 0),
-    ]);
-    runTicks(spentRace, 600);
-    expect(spentRace.hits).toEqual([]);
-    expect(spentRace.spent).toEqual([trapId('owner', 0)]);
-
-    // Not landed yet when you pass: no hit.
-    const late: Recording = {
-      ...owner,
-      traps: [{ t: 3000, s: 150 * S_PER_M, lane: 1 }],
-    };
-    const early = createRace(testTrack(), [at(late)], undefined, 1);
-    runTicks(early, 600);
-    expect(early.hits).toEqual([]);
+    const ahead = steadyRun('ahead', 1, 0, -START_BACK + 2 * CAR_LEN, 600);
+    const behind = steadyRun('behind', 1, 0, -START_BACK - 2 * CAR_LEN, 600);
+    expect(share([at(ahead)], 1)).toBeGreaterThan(0.5);
+    expect(share([at(behind)], 1)).toBeLessThan(0.18);
+    const open = share([], 1);
+    expect(open).toBeGreaterThan(0.26);
+    expect(open).toBeLessThan(0.42);
   });
 
-  test('a run with traps replays exactly from its inputs and spent list', () => {
+  test('a race replays exactly from its inputs and luck; another luck plays out differently', () => {
     const track = makeTrack('dec-04');
     const day = simulateDay(track, 12);
     const field = placeField(day.pool.slice(0, 5));
-    const drive = makeDriver(
-      track,
-      tierSkill('quick', cachedExpertPlan(track)),
-      'trap-replay'
-    );
-    const spent = day.spent.slice(0, 2);
-    const r = runRace(track, field, drive, undefined, 1, spent);
+    const drive = (): ReturnType<typeof makeDriver> =>
+      makeDriver(
+        track,
+        tierSkill('quick', cachedExpertPlan(track)),
+        'item-replay'
+      );
+    const r = runRace(track, field, drive(), undefined, 1, 'luck-a');
     const rec = toRecording(r, 'me-1', 'you', false);
+    expect(rec.luck).toBe('luck-a');
     const again = replayInputs(
       track,
       field,
       rec.inputs,
       1,
       undefined,
-      rec.spent
+      'luck-a'
     );
     expect(again.me.timeMs).toBe(r.me.timeMs);
-    expect(again.hits).toEqual(r.hits);
-    expect(again.dropped).toEqual(r.dropped);
+    expect(again.drops).toEqual(r.drops);
+    const other = runRace(track, field, drive(), undefined, 1, 'luck-b');
+    const items = (x: Race): string =>
+      JSON.stringify(
+        x.log.filter((e) => e.what).map((e) => [e.k, e.car, e.what])
+      );
+    expect(items(other)).not.toBe(items(r));
   });
 
-  test('over a day each trap is hit at most once, and runs drop traps', () => {
-    const day = simulateDay(makeTrack('dec-02'), 40);
-    const hits = day.pool.flatMap((r) => r.hits);
-    expect(new Set(hits).size).toBe(hits.length);
-    expect(day.spent).toEqual(hits);
-    expect(day.pool.some((r) => r.traps.length > 0)).toBe(true);
+  test('a trap or oil is dropped a car length behind you, in your lane, once', () => {
+    const r = createRace(testTrack(), [], undefined, 2);
+    runTicks(r, 200);
+    r.me.item = 'oil';
+    const sAt = r.me.s;
+    step(r, ['T']);
+    step(r, ['T']);
+    expect(r.drops).toHaveLength(1);
+    expect(r.drops[0]).toMatchObject({ kind: 'oil', by: -1, lane: 2 });
+    expect(r.drops[0]?.s).toBe(sAt - CAR_LEN);
+    expect(r.me.item).toBeNull();
+  });
+
+  test('a Ghost drives through a slower car, never drafts, and is solid again only once clear', () => {
+    const slow = steadyRun('slow', 1, 14_000, 60 * S_PER_M, 4000);
+    const r = createRace(testTrack(), [at(slow)], undefined, 1);
+    r.me.item = 'ghost';
+    while ((r.rv[0]?.s ?? 0) - r.me.s > 3 * CAR_LEN) step(r);
+    step(r, ['T']);
+    expect(r.me.ghostT).toBeGreaterThan(0);
+    let wasGhost = true;
+    for (let t = 0; t < 300; t++) {
+      step(r);
+      const v = r.rv[0];
+      if (r.me.ghostT > 0) expect(r.me.draftOf).toBe(-1);
+      if (wasGhost && r.me.ghostT === 0 && v) {
+        // It ends clear of the car (or at its limit).
+        const inside = Math.abs(v.s - r.me.s) < CAR_LEN && v.lane === r.me.lane;
+        expect(inside && r.me.ghostMax > 0).toBe(false);
+      }
+      wasGhost = r.me.ghostT > 0;
+    }
+    expect(r.me.s).toBeGreaterThan((r.rv[0]?.s ?? 0) + CAR_LEN);
+    expect(r.log.some((e) => e.k === 'contact' || e.k === 'blocked')).toBe(
+      false
+    );
+    expect(r.me.ghostT).toBe(0);
+  });
+
+  test('oil slides you a lane toward the middle and locks the steering; a car alongside stops the slide', () => {
+    const oil = (lane: number): Track =>
+      longTrack([{ kind: 'oil', lane, at: 300 * S_PER_M, len: 6 * S_PER_M }]);
+    for (const [from, to] of [
+      [0, 1],
+      [1, 2],
+      [2, 1],
+      [3, 2],
+    ] as const) {
+      const r = createRace(oil(from), [], undefined, from);
+      while (!r.log.some((e) => e.k === 'oil')) step(r);
+      expect(r.me.lockT).toBeGreaterThan(0);
+      expect(r.me.to).toBe(to);
+      // Steering does nothing until you're through.
+      step(r, [from < to ? 'L' : 'R']);
+      expect(r.me.to).toBe(to);
+      runTicks(r, 60);
+      expect(r.me.lane).toBe(to);
+    }
+    // Blocked: a car alongside in lane 1 where you hit the oil.
+    const probe = createRace(oil(0), [], undefined, 0);
+    while (!probe.log.some((e) => e.k === 'oil')) step(probe);
+    const side = steadyRun(
+      'side',
+      1,
+      probe.me.v,
+      probe.me.s - probe.me.v * probe.tick,
+      4000
+    );
+    const r = createRace(oil(0), [at(side)], undefined, 0);
+    while (!r.log.some((e) => e.k === 'oil')) step(r);
+    expect(r.log.some((e) => e.k === 'contact')).toBe(true);
+    runTicks(r, 60);
+    expect(r.me.lane).toBe(0);
+  });
+
+  test('a hit costs a rival a little under what it costs you', () => {
+    const clean = toTick(createRace(longTrack(), [], undefined, 1), 1500);
+    const lost = (r: Race): number => clean - toTick(r, 1500);
+    const coned = createRace(
+      longTrack([{ kind: 'cone', lane: 1, at: 300 * S_PER_M, len: S_PER_M }]),
+      [],
+      undefined,
+      1
+    );
+    const trapped = createRace(longTrack(), [], undefined, 1);
+    trapped.drops.push({
+      kind: 'trap',
+      by: 0,
+      s: 300 * S_PER_M,
+      lane: 1,
+      t: 0,
+      hit: false,
+    });
+    for (const [r, lag] of [
+      [coned, RIVAL_CONE_LAG],
+      [trapped, RIVAL_TRAP_LAG],
+    ] as const) {
+      const mine = lost(r);
+      expect(lag).toBeLessThan(mine);
+      expect(lag).toBeGreaterThan(mine * 0.6);
+    }
+  });
+
+  test('a rival pushed off its recorded line into cones drops back; on its recorded line it is not charged twice', () => {
+    const cone = longTrack([
+      { kind: 'cone', lane: 1, at: 300 * S_PER_M, len: S_PER_M },
+    ]);
+    // Recorded in lane 1: the cones are in its pace already.
+    const onLine = createRace(
+      cone,
+      [at(steadyRun('a', 1, 28_000, 0, 3000))],
+      undefined,
+      3
+    );
+    runTicks(onLine, 900);
+    expect(onLine.log.some((e) => e.k === 'rvHit')).toBe(false);
+    // Recorded in lane 2, moved into lane 1 just before the cones.
+    const off = createRace(
+      cone,
+      [at(steadyRun('b', 2, 28_000, 0, 3000))],
+      undefined,
+      3
+    );
+    while ((off.rv[0]?.s ?? 0) < 300 * S_PER_M - 3 * 28_000) step(off);
+    const v = off.rv[0];
+    if (!v) throw new Error('no rival');
+    v.lane = 1;
+    v.to = 1;
+    runTicks(off, 300);
+    expect(
+      off.log.some((e) => e.k === 'rvHit' && e.car === 0 && e.what === 'cone')
+    ).toBe(true);
+    expect(v.lag).toBeGreaterThanOrEqual(RIVAL_CONE_LAG);
+  });
+
+  test('a rival drives through a box and uses its item', () => {
+    const r = createRace(
+      crateTrack(),
+      [at(steadyRun('boxer', 1, 25_000, 0, 6000))],
+      undefined,
+      3,
+      'rival-box'
+    );
+    runTicks(r, 900);
+    expect(
+      r.log.some((e) => (e.k === 'rvDrop' || e.k === 'rvGhost') && e.car === 0)
+    ).toBe(true);
+  });
+
+  test("your trap spins a rival behind you; a rival's trap that hits you counts for its car's day", () => {
+    const chaser = steadyRun('chaser', 1, 20_000, -30 * S_PER_M, 6000);
+    const mine = createRace(testTrack(), [at(chaser)], undefined, 1);
+    runTicks(mine, 240);
+    mine.me.item = 'trap';
+    step(mine, ['T']);
+    runTicks(mine, 400);
+    expect(
+      mine.log.some((e) => e.k === 'spun' && e.car === 0 && e.what === 'trap')
+    ).toBe(true);
+    expect(mine.rv[0]?.lag ?? 0).toBeGreaterThan(RIVAL_TRAP_LAG / 2);
+
+    const leader = steadyRun('leader', 1, 18_000, 50 * S_PER_M, 6000);
+    const theirs = createRace(testTrack(), [at(leader)], undefined, 1);
+    const v = theirs.rv[0];
+    if (!v) throw new Error('no rival');
+    v.item = 'trap';
+    v.useAt = 0;
+    runTicks(theirs, 400);
+    expect(theirs.log.some((e) => e.k === 'trap' && e.car === 0)).toBe(true);
+    expect(itemHits(theirs, 0)).toBe(1);
+  });
+
+  test('over a day, drivers pick up and use items', () => {
+    const day = simulateDay(makeTrack('dec-02'), 30);
+    const used = day.pool.filter((r) =>
+      r.fx.some((e) => e.k === 'drop' || e.k === 'ghost')
+    );
+    expect(used.length).toBeGreaterThan(10);
   });
 });
 
@@ -1107,13 +1269,19 @@ describe('rivals are solid traffic', () => {
               out.refusedFromBehind++;
           }
           logged = r.log.length;
+          // Ghosts (the item) drive through cars: they don't count.
           const cars = r.pos
-            .map((p, i) => ({ s: p.s, x: p.x, who: `rival ${i}`, on: !p.done }))
+            .map((p, i) => ({
+              s: p.s,
+              x: p.x,
+              who: `rival ${i}`,
+              on: !p.done && (r.rv[i]?.ghostT ?? 0) === 0,
+            }))
             .concat({
               s: r.me.s,
               x: lateral(r.me),
               who: 'you',
-              on: r.me.finishTick < 0,
+              on: r.me.finishTick < 0 && r.me.ghostT === 0,
             })
             .filter((c) => c.on);
           for (let a = 0; a < cars.length; a++)
@@ -1138,8 +1306,8 @@ describe('rivals are solid traffic', () => {
   };
   const result = drive();
 
-  test('no two cars ever overlap: not at the start, not from behind, not in a lane change', () => {
-    expect(result.overlaps).toEqual([]);
+  test('no two solid cars ever overlap: not at the start, not from behind, not in a lane change', () => {
+    expect(result.overlaps.join('\n')).toEqual('');
   });
 
   test('nobody changes lane before crossing the start line (no grid switcheroo)', () => {

@@ -96,8 +96,8 @@ describe('hints', () => {
     while (r.me.finishTick < 0 && r.tick < 60 * 30) {
       step(r, []);
       const h = stepHints(st, r, seen);
-      // A trap picked up while the lane hint is up.
-      if (h.show === 'lanes' && r.tick === st.since + 30) r.me.trap = true;
+      // An item picked up while the lane hint is up.
+      if (h.show === 'lanes' && r.tick === st.since + 30) r.me.item = 'trap';
       if (h.show && h.show !== prev) seq.push(h.show);
       prev = h.show;
       if (seq.length === 2) break;

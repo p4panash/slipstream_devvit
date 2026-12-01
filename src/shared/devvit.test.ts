@@ -101,21 +101,21 @@ describe('parseRecording', () => {
 describe('verifyRun', () => {
   const field = lineup(real.slice(0, 3), house, [], 'v').field;
   const startLane = 2;
-  const spent = simulateDay(track, 12).spent;
+  const luck = 'ranked:test:t2_me.';
   const live = runRace(
     track,
     placeField(field, startLane),
     makeDriver(track, expertSkill(track, 'quick'), 'player'),
     DEFAULT_OPTS,
     startLane,
-    spent
+    luck
   );
   const claimed: Recording = JSON.parse(
     JSON.stringify(toRecording(live, 't2_me.1', 'me', false))
   );
 
   test('an honest run replays to the same finish; the server keeps its own copy', () => {
-    const v = verifyRun(track, claimed, field, spent, 'realname');
+    const v = verifyRun(track, claimed, field, 'realname', luck);
     expect(v.ok).toBe(true);
     if (v.ok) {
       expect(v.rec.timeMs).toBe(claimed.timeMs);
@@ -123,30 +123,36 @@ describe('verifyRun', () => {
     }
   });
 
+  test('the replay uses the luck it is given: other lucks play out differently', () => {
+    // A race items never touched replays the same under any luck; most don't.
+    const others = ['a', 'b', 'c', 'd', 'e', 'f'].map(
+      (k) => verifyRun(track, claimed, field, 'x', `ranked:test:${k}.`).ok
+    );
+    expect(others.filter((ok) => !ok).length).toBeGreaterThan(2);
+  });
+
   test('a faked time is refused', () => {
     const fake = { ...claimed, timeMs: claimed.timeMs - 3000 };
-    expect(verifyRun(track, fake, field, spent, 'x').ok).toBe(false);
+    expect(verifyRun(track, fake, field, 'x', luck).ok).toBe(false);
   });
 
   test('edited inputs are refused (the replay finishes elsewhere)', () => {
     const brakes = claimed.inputs.filter((e) => e.k !== 'B' && e.k !== 'b');
     const fake = { ...claimed, inputs: brakes };
-    expect(verifyRun(track, fake, field, spent, 'x').ok).toBe(false);
+    expect(verifyRun(track, fake, field, 'x', luck).ok).toBe(false);
   });
 
   test('a different field is refused', () => {
     const other = [...field.slice(0, -1), house[house.length - 1]!];
-    const v = verifyRun(track, claimed, other, spent, 'x');
+    const v = verifyRun(track, claimed, other, 'x', luck);
     // Swapping a car changes the race unless that car never mattered; it must not pass silently
     // with the claimed ids, which the server resolves itself.
     if (v.ok) expect(other.map((r) => r.id)).not.toEqual(claimed.field);
-    expect(verifyRun(track, claimed, field.slice(1), spent, 'x').ok).toBe(
-      false
-    );
+    expect(verifyRun(track, claimed, field.slice(1), 'x', luck).ok).toBe(false);
   });
 
   test("its field's cars get the race on their car's day", () => {
-    const v = verifyRun(track, claimed, field, spent, 'me');
+    const v = verifyRun(track, claimed, field, 'me', luck);
     expect(v.ok).toBe(true);
     if (!v.ok) return;
     const cs = carRaces(v.race);

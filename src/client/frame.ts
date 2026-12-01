@@ -220,8 +220,11 @@ export type DrawCar = {
   drift: number;
   sling: number; // 0..1 slingshot glow on the player
   done: boolean;
-  /** Overlapping another recorded car (they pass through each other). */
+  /** Drawn see-through: a Ghost (the item), or a recorded car passing through another. */
   phase: boolean;
+  /** Spinning or sliding from a trap or oil (1 just hit, fading to 0). Rivals only: yours is in
+   *  the frame extras. */
+  spin: number;
   /** The driver's Reddit avatar for the name tag, once loaded (bots and players without: null). */
   avatar: HTMLImageElement | null;
 };
@@ -261,8 +264,10 @@ export type BrakeLine = {
   urgent: boolean;
 };
 
+/** A trap or oil dropped in this race. */
 export type DrawTrap = {
   key: string;
+  kind: 'trap' | 'oil';
   s: number;
   lane: number;
   mine: boolean;
@@ -270,7 +275,7 @@ export type DrawTrap = {
 
 export type FrameExtras = {
   traps: DrawTrap[];
-  /** You carry a trap: crates show as taken. */
+  /** You carry an item: boxes show as taken. */
   carrying: boolean;
   /** Your car is spinning (hit a trap or oil). */
   spin: number;

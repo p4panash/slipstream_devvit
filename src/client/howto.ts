@@ -53,11 +53,11 @@ export const howTo = (p: Platform): HowLine[] => [
   },
   {
     art: p === 'touch' ? ART_TRAP : keycaps('Enter'),
-    title: 'Traps',
+    title: 'Boxes',
     text:
       p === 'touch'
-        ? 'Drive through a gold crate to pick up a trap, then swipe down to drop it behind you.'
-        : 'Drive through a gold crate to pick up a trap, then press Enter to drop it behind you.',
+        ? 'Drive through a gold box for a Ghost (drive through cars), a trap or oil, then swipe down to use it.'
+        : 'Drive through a gold box for a Ghost (drive through cars), a trap or oil, then press Enter to use it.',
   },
   {
     art: ART_FIELD,

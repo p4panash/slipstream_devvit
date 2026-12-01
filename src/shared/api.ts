@@ -2,14 +2,7 @@
 import type { RacingLines } from './line';
 import type { Look } from './looks';
 import type { CarDayTally } from './verify';
-import type {
-  DroppedTrap,
-  Fx,
-  FxKind,
-  Input,
-  InputKey,
-  Recording,
-} from './recording';
+import type { Fx, FxKind, Input, InputKey, Recording } from './recording';
 
 /** What the game needs to start: the day's circuit seed, its precomputed parts, and today's runs. */
 export type DayPack = {
@@ -22,8 +15,6 @@ export type DayPack = {
   runs: Recording[];
   /** Real runs on today's board in all (runs may be a sample of them). */
   boardSize: number;
-  /** Ids of every trap hit so far today. */
-  spent: string[];
   me: Me;
   /** Reddit avatars (username → image URL) of the players in `runs`, and yours. */
   avatars: Record<string, string>;
@@ -34,7 +25,7 @@ export type DayPack = {
 export type Me = {
   /** Null when logged out: you can race, but every race is practice. */
   name: string | null;
-  /** Your run ids start with this, so traps stay unique across sessions. */
+  /** Your run ids start with this (and your ranked race's luck comes from it: `rankedLuck`). */
   prefix: string;
   /** Races the server has counted today (0 or 1: one ranked race a day). */
   attempts: number;
@@ -131,6 +122,7 @@ const FX_KINDS: readonly FxKind[] = [
   'refused',
   'crate',
   'drop',
+  'ghost',
   'trap',
 ];
 
@@ -173,9 +165,10 @@ export const parseRecording = (v: unknown): Recording | null => {
   const x = ints(v.x, MAX_SAMPLES);
   if (!s || !x || s.length !== x.length || s.length < 2) return null;
   const field = strs(v.field, 40);
-  const hits = strs(v.hits, 200);
-  const spent = strs(v.spent, 2000);
-  if (!field || !hits || !spent) return null;
+  if (!field) return null;
+  // Runs from before items (2 Dec) have no luck.
+  const luck = v.luck === undefined ? '' : v.luck;
+  if (!isStr(luck)) return null;
   if (!Array.isArray(v.inputs) || v.inputs.length > MAX_EVENTS) return null;
   const inputs: Input[] = [];
   for (const e of v.inputs) {
@@ -192,17 +185,12 @@ export const parseRecording = (v: unknown): Recording | null => {
     if (k === null) return null;
     fx.push({ t: e.t, k });
   }
-  if (!Array.isArray(v.traps) || v.traps.length > 50) return null;
-  const traps: DroppedTrap[] = [];
-  for (const e of v.traps) {
-    if (!isObj(e) || !isInt(e.t) || !isInt(e.s) || !isInt(e.lane)) return null;
-    traps.push({ t: e.t, s: e.s, lane: e.lane });
-  }
   return {
     id,
     name,
     house,
     seed,
+    luck,
     inputs,
     fx,
     s,
@@ -210,11 +198,16 @@ export const parseRecording = (v: unknown): Recording | null => {
     finishTick,
     timeMs,
     field,
-    traps,
-    hits,
-    spent,
   };
 };
+
+/**
+ * Your ranked race's luck (what its boxes give, when its rivals use items): fixed by the day and
+ * your id prefix, so the server replays it, and restarting doesn't draw new luck. Practice races
+ * draw fresh luck every time.
+ */
+export const rankedLuck = (seed: string, prefix: string): string =>
+  `ranked:${seed}:${prefix}`;
 
 /** Today's seed: the UTC date, so every player in every timezone races the same circuit. */
 export const seedOf = (ms: number): string =>

@@ -11,7 +11,13 @@ import type {
   Summary,
   Yesterday,
 } from '../../shared/api';
-import { HINT_IDS, noHints, parseRecording, seedOf } from '../../shared/api';
+import {
+  HINT_IDS,
+  noHints,
+  parseRecording,
+  rankedLuck,
+  seedOf,
+} from '../../shared/api';
 import type { RacingLines } from '../../shared/line';
 import type { Look } from '../../shared/looks';
 import { lookFromString, lookToString, parseLook } from '../../shared/looks';
@@ -38,7 +44,6 @@ const keys = {
   /** userId → attempts today. */
   tries: (seed: string) => `ss:tries:${seed}`,
   /** trap id → 1, for every trap hit today. */
-  spent: (seed: string) => `ss:spent:${seed}`,
   /** run id → every ranked run today (fields name runs by id). */
   recs: (seed: string) => `ss:recs:${seed}`,
   /** userId → when their latest race started (ms), for the real-time check. */
@@ -287,11 +292,10 @@ const pickIds = async (seed: string, size: number): Promise<string[]> => {
 };
 
 export const getDay = async (seed: string): Promise<DayPack> => {
-  const [parts, me, size, spentMap] = await Promise.all([
+  const [parts, me, size] = await Promise.all([
     dayParts(seed),
     myInfo(seed),
     redis.zCard(keys.board(seed)),
-    redis.hGetAll(keys.spent(seed)),
   ]);
   const ids = (await pickIds(seed, size)).filter((id) => id !== context.userId);
   const raws = ids.length ? await redis.hMGet(keys.runs(seed), ids) : [];
@@ -314,7 +318,6 @@ export const getDay = async (seed: string): Promise<DayPack> => {
     house: parts.house,
     runs,
     boardSize: size,
-    spent: Object.keys(spentMap ?? {}),
     me,
     avatars,
     looks,
@@ -438,14 +441,7 @@ const REAL_TIME_SHARE = 0.95;
 /** A start older than this is stale (the run would have finished long ago). */
 const START_MAX_AGE_MS = 20 * 60 * 1000;
 
-const ALL_KEYS = [
-  keys.runs,
-  keys.board,
-  keys.tries,
-  keys.spent,
-  keys.recs,
-  keys.carday,
-];
+const ALL_KEYS = [keys.runs, keys.board, keys.tries, keys.recs, keys.carday];
 
 /**
  * Saves your ranked race (your first finished race of the day), if it checks out:
@@ -454,8 +450,9 @@ const ALL_KEYS = [
  * - every car in its field is a run the server knows (a bot, or someone's best today);
  * - replayed from its inputs against that field, the server gets the same finish to the tick.
  *   The server keeps its own replay, so nothing else the client says about the run is trusted.
- * Then: it goes on the board and becomes your car in others' fields; its trap hits are spent for
- * everyone; and each real car in its field gets this race added to its owner's car's day.
+ * Then: it goes on the board and becomes your car in others' fields, and each real car in its
+ * field gets this race added to its owner's car's day. Its luck (boxes, rivals' items) is the
+ * server's: `rankedLuck` from your id prefix.
  * Races after it are practice: the client doesn't send them, and the server refuses them.
  */
 export const submitRun = async (
@@ -513,12 +510,14 @@ export const submitRun = async (
       return refuse('That run raced cars the server does not know');
     field.push(r);
   }
-  // Only traps the server knows were spent count as spent.
-  const spentMap = (await redis.hGetAll(keys.spent(seed))) ?? {};
-  const spent = claimed.spent.filter((id) => id in spentMap);
-
   const track = makeTrack(seed);
-  const verdict = verifyRun(track, claimed, field, spent, username);
+  const verdict = verifyRun(
+    track,
+    claimed,
+    field,
+    username,
+    rankedLuck(seed, prefixOf(userId))
+  );
   if (!verdict.ok) {
     console.warn(
       `run refused (${verdict.reason}): ${userId} ${claimed.id} ${claimed.timeMs} ms`
@@ -534,11 +533,6 @@ export const submitRun = async (
   await redis.zAdd(keys.board(seed), { member: userId, score: run.timeMs });
   await cacheAvatar(username);
   await redis.hIncrBy(keys.tries(seed), userId, 1);
-  if (run.hits.length)
-    await redis.hSet(
-      keys.spent(seed),
-      Object.fromEntries(run.hits.map((h) => [h, '1']))
-    );
 
   // Each real car in the field: this race joins its owner's car's day.
   for (const c of carRaces(verdict.race)) {
@@ -616,7 +610,7 @@ export const seedOfMenuPost = async (): Promise<string> => {
 /**
  * Takes your ranked race off a day: off the board and out of later drivers' fields, with your
  * car's day; the next race you finish is ranked again. Kept: the run itself by id (fields already
- * raced name it), the traps it spent, and the attempt count (so the next run gets a new id).
+ * raced name it), and the attempt count (so the next run gets a new id).
  */
 export const resetMyRace = async (seed: string): Promise<boolean> => {
   const { userId } = context;
