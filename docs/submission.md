@@ -13,15 +13,16 @@ them, and pass them.
 5 places:
 
 | Raced today | Redditors on your grid | Bots |
-|---|---|---|
-| 0 | 0 | 5 |
-| 1–4 | 1 | 4 |
-| 5–8 | 2 | 3 |
-| 9–12 | 3 | 2 |
-| 13–16 | 4 | 1 |
-| 17 or more | 5 | 0 |
+| ----------- | ---------------------- | ---- |
+| 0           | 0                      | 5    |
+| 1–4         | 1                      | 4    |
+| 5–8         | 2                      | 3    |
+| 9–12        | 3                      | 2    |
+| 13–16       | 4                      | 1    |
+| 17 or more  | 5                      | 0    |
 
 **Which redditors.**
+
 - They're drawn at random from the runs closest to your pace, with a new draw for every race.
 - At most one of them is from today's top 5, so a newcomer is never up against a grid of the best.
 - You're never on your own grid.
