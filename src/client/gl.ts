@@ -3,7 +3,6 @@
 // (from geometry.ts), with gentle cosmetic hills. Lane lines and kerbs are textures, so the GPU
 // filters them at any distance: no shimmer.
 import * as THREE from 'three';
-import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { CAR_LEN, LANE_WIDTH_M, LANES, S_PER_M } from '../shared/physics';
 import { makeRng } from '../shared/rng';
 import type { Track } from '../shared/track';
@@ -14,6 +13,8 @@ import { racingLines } from '../shared/line';
 import type { CarGeos, CarModelId } from './cars';
 import { carGeos } from './cars';
 import { alpineRidges, alpineSky, alpineSnow } from './alpine';
+import { coneGeometry, crateGeometry, paintOil, trapGeometry } from './hazards';
+import { merged, placed, tint } from './mesh';
 import { loadProps } from './packs';
 import type { DrawCar, Frame, FrameExtras, Palette } from './frame';
 
@@ -175,43 +176,6 @@ type Prop = {
     | 'rock'
     | 'rail';
   matrix: THREE.Matrix4;
-};
-
-/** Paint vertex colours on a geometry (for merged low-poly props). */
-const tint = (
-  g: THREE.BufferGeometry,
-  c: THREE.Color
-): THREE.BufferGeometry => {
-  const geo = g.index ? g.toNonIndexed() : g;
-  const n = geo.getAttribute('position').count;
-  const arr = new Float32Array(n * 3);
-  for (let i = 0; i < n; i++) {
-    arr[i * 3] = c.r;
-    arr[i * 3 + 1] = c.g;
-    arr[i * 3 + 2] = c.b;
-  }
-  geo.setAttribute('color', new THREE.BufferAttribute(arr, 3));
-  geo.deleteAttribute('uv');
-  return geo;
-};
-
-const merged = (parts: THREE.BufferGeometry[]): THREE.BufferGeometry =>
-  mergeGeometries(parts) ?? new THREE.BufferGeometry();
-
-const placed = (
-  g: THREE.BufferGeometry,
-  x: number,
-  y: number,
-  z: number,
-  sx = 1,
-  sy = 1,
-  sz = 1,
-  ry = 0
-): THREE.BufferGeometry => {
-  g.scale(sx, sy, sz);
-  if (ry) g.rotateY(ry);
-  g.translate(x, y, z);
-  return g;
 };
 
 export const createGlView = (
@@ -1304,51 +1268,73 @@ export const createGlView = (
       }
     }
   }
-  // Hazards: oil and cones.
-  const oilMat = keep(
+  const shadowTex = canvasTexture(64, 64, (c) => {
+    const g = c.createRadialGradient(32, 32, 4, 32, 32, 32);
+    g.addColorStop(0, 'rgba(7,11,18,0.65)');
+    g.addColorStop(1, 'rgba(0,0,0,0)');
+    c.fillStyle = g;
+    c.fillRect(0, 0, 64, 64);
+  });
+  if (shadowTex) keep(shadowTex);
+  const shadowMat = keep(
     new THREE.MeshBasicMaterial({
-      color: colour(pal.oil),
-      polygonOffset: true,
-      polygonOffsetFactor: -4,
-      polygonOffsetUnits: -4,
+      map: shadowTex,
       transparent: true,
-      opacity: 0.92,
       depthWrite: false,
+      opacity: alphaOf(pal.shadow) > 0.3 ? 1 : 0.7,
     })
   );
-  const coneGeo = keep(
-    tint(new THREE.ConeGeometry(0.28, 0.75, 8), colour(pal.cone))
+  const shadowGeo = keep(new THREE.PlaneGeometry().rotateX(-Math.PI / 2));
+  const groundShadow = (width: number, length: number): THREE.Mesh => {
+    const shadow = new THREE.Mesh(shadowGeo, shadowMat);
+    shadow.scale.set(width, 1, length);
+    shadow.position.y = 0.04;
+    return shadow;
+  };
+  /**
+   * Draw the front surface into the depth buffer before tinting a faded object.
+   * This keeps its rear faces and inset details from showing through.
+   */
+  const depthOnly = keep(
+    new THREE.MeshBasicMaterial({
+      colorWrite: false,
+      depthWrite: true,
+      transparent: true,
+    })
   );
+  const FADE_DEPTH = 5;
+  const FADE_COLOUR = 6;
+  // Hazards: oil and cones.
+  const oilMat = decalMat(canvasTexture(256, 512, (c) => paintOil(c, pal.oil)));
+  const coneGeo = keep(coneGeometry(colour(pal.cone)));
+  const coneMat = lit({ flatShading: false });
+  const coneAt = (m: number, lat: number, yaw: number): THREE.Mesh => {
+    const cone = new THREE.Mesh(coneGeo, coneMat);
+    cone.position.copy(wp(m, lat, 0.015));
+    cone.rotation.y = -headingAt(m) + yaw;
+    return cone;
+  };
   for (let lap = -1; lap <= 3; lap++)
     for (const hz of track.hazards) {
       if (!hazardOn(hz, lap)) continue;
       const m = lap * lapM + hz.at / S_PER_M;
       const lat = latOf(hz.lane * 100);
       if (hz.kind === 'oil') {
-        const d = decal(
-          m,
-          m + hz.len / S_PER_M,
-          lat - 1.6,
-          lat + 1.6,
-          oilMat,
-          0.04,
-          3
-        );
+        const to = m + hz.len / S_PER_M;
+        const d = decal(m, to, lat - 1.6, lat + 1.6, oilMat, 0.04, 6);
         scene.add(d);
-        fixed.push({ m, obj: d });
+        fixed.push({ m, to, obj: d });
       } else {
         const g = new THREE.Group();
-        for (const [dm, dl] of [
-          [0, -1.2],
-          [0, 0],
-          [0, 1.2],
-          [1, -0.6],
-          [1, 0.6],
-        ]) {
-          const cone = new THREE.Mesh(coneGeo, propMat);
-          cone.position.copy(wp(m + (dm ?? 0), lat + (dl ?? 0), 0.37));
-          g.add(cone);
-        }
+        const layout = [
+          [0, -1.2, -0.16],
+          [0, 0, 0.08],
+          [0, 1.2, 0.25],
+          [1, -0.6, 0.2],
+          [1, 0.6, -0.24],
+        ] as const;
+        for (const [dm, dl, yaw] of layout)
+          g.add(coneAt(m + dm, lat + dl, yaw));
         scene.add(g);
         fixed.push({ m, obj: g });
       }
@@ -1377,17 +1363,13 @@ export const createGlView = (
       const g = new THREE.Group();
       let end = at + 10;
       for (let k = 0; k <= 5; k++) {
-        const cone = new THREE.Mesh(coneGeo, propMat);
-        cone.position.copy(wp(at + k * 2, out + ((inn - out) * k) / 5, 0.37));
-        g.add(cone);
+        g.add(coneAt(at + k * 2, out + ((inn - out) * k) / 5, 0));
       }
       if (sp.kind === 'narrow') {
         const to = lap * lapM + sp.to / S_PER_M;
         end = to;
         for (let m = at + 14; m < to; m += 5) {
-          const cone = new THREE.Mesh(coneGeo, propMat);
-          cone.position.copy(wp(m, inn, 0.37));
-          g.add(cone);
+          g.add(coneAt(m, inn, 0));
         }
         const d = decal(at, to, lat - 1.8, lat + 1.8, hatch, 0.035, 6);
         scene.add(d);
@@ -1396,79 +1378,60 @@ export const createGlView = (
       scene.add(g);
       fixed.push({ m: at, to: end, obj: g });
     }
-  // Crates: a gold box with the trap's star, bobbing and turning.
-  const starShape = (r: number): THREE.Shape => {
-    const s = new THREE.Shape();
-    for (let k = 0; k < 12; k++) {
-      const a = (k / 12) * Math.PI * 2 - Math.PI / 2;
-      const rr = k % 2 === 0 ? r : r * 0.45;
-      if (k === 0) s.moveTo(Math.cos(a) * rr, Math.sin(a) * rr);
-      else s.lineTo(Math.cos(a) * rr, Math.sin(a) * rr);
-    }
-    s.closePath();
-    return s;
-  };
-  const crateTex = canvasTexture(128, 128, (c) => {
-    c.fillStyle = pal.crate;
-    c.fillRect(0, 0, 128, 128);
-    c.strokeStyle = pal.crateHi;
-    c.lineWidth = 10;
-    c.strokeRect(5, 5, 118, 118);
-    c.fillStyle = pal.trap;
-    c.beginPath();
-    for (let k = 0; k < 12; k++) {
-      const a = (k / 12) * Math.PI * 2 - Math.PI / 2;
-      const rr = k % 2 === 0 ? 40 : 18;
-      const x = 64 + Math.cos(a) * rr;
-      const y = 64 + Math.sin(a) * rr;
-      if (k === 0) c.moveTo(x, y);
-      else c.lineTo(x, y);
-    }
-    c.closePath();
-    c.fill();
+  // Gold supply crates float above their shadows. While carrying a trap, fade the crate shell.
+  const crateMat = lit({ flatShading: false });
+  const crateFaded = lit({
+    flatShading: false,
+    transparent: true,
+    opacity: 0.35,
+    depthWrite: false,
+    depthFunc: THREE.EqualDepth,
   });
-  if (crateTex) keep(crateTex);
-  const crateMat = keep(
-    new THREE.MeshLambertMaterial({ map: crateTex, transparent: true })
+  const crateGeo = keep(
+    crateGeometry(colour(pal.crate), colour(pal.crateHi), colour(pal.trap))
   );
-  const crateGeo = keep(new THREE.BoxGeometry(1.3, 1.3, 1.3));
-  type CrateObj = { m: number; mesh: THREE.Mesh; base: THREE.Vector3 };
+  type CrateObj = {
+    m: number;
+    group: THREE.Group;
+    shell: THREE.Group;
+    mesh: THREE.Mesh;
+    depth: THREE.Mesh;
+    shadow: THREE.Mesh;
+  };
   const crates: CrateObj[] = [];
   for (let lap = -1; lap <= 3; lap++)
     for (const cr of track.crates)
       for (const l of cr.lanes) {
         const m = lap * lapM + cr.at / S_PER_M;
+        const group = new THREE.Group();
+        const shell = new THREE.Group();
         const mesh = new THREE.Mesh(crateGeo, crateMat);
-        const base = wp(m, latOf(l * 100), 1.2);
-        mesh.position.copy(base);
-        scene.add(mesh);
-        crates.push({ m, mesh, base });
-        fixed.push({ m, obj: mesh });
+        const depth = new THREE.Mesh(crateGeo, depthOnly);
+        const shadow = groundShadow(2.9, 3);
+        depth.renderOrder = FADE_DEPTH;
+        depth.visible = false;
+        shell.add(mesh, depth);
+        group.add(shell, shadow);
+        group.position.copy(wp(m, latOf(l * 100)));
+        scene.add(group);
+        crates.push({ m, group, shell, mesh, depth, shadow });
+        fixed.push({ m, obj: group });
       }
   fixed.sort((a, b) => a.m - b.m);
-  // Traps: magenta spiky pads, pooled.
-  const trapGeo = keep(
-    new THREE.ExtrudeGeometry(starShape(1.1), {
-      depth: 0.12,
-      bevelEnabled: false,
-    })
-  );
-  trapGeo.rotateX(-Math.PI / 2);
-  const trapMat = keep(
-    new THREE.MeshLambertMaterial({
-      color: colour(pal.trap),
-      emissive: colour(pal.trap),
-      emissiveIntensity: 0.35,
-    })
-  );
+
+  // Pool the road traps. Share a light material between traps with the same owner.
+  const trapParts = trapGeometry(colour(pal.trap));
+  const trapBody = keep(trapParts.body);
+  const trapLights = keep(trapParts.lights);
+  const trapMat = lit({ flatShading: false });
+  const trapGlow = colour(pal.trap).lerp(colour(pal.trapHi), 0.2);
+  const trapMineGlow = colour(pal.trapHi).lerp(colour(pal.trap), 0.17);
+  const trapLightMat = keep(new THREE.MeshBasicMaterial({ color: trapGlow }));
   const trapMineMat = keep(
-    new THREE.MeshLambertMaterial({
-      color: colour(pal.trap),
-      emissive: colour(pal.trapHi),
-      emissiveIntensity: 0.5,
-    })
+    new THREE.MeshBasicMaterial({ color: trapMineGlow })
   );
-  const traps: THREE.Mesh[] = [];
+  type TrapObj = { group: THREE.Group; lights: THREE.Mesh };
+  const traps: TrapObj[] = [];
 
   // ---- Cars: low-poly, front toward −z, origin at the middle of the car on the road. ----
   type CarObj = {
@@ -1487,24 +1450,6 @@ export const createGlView = (
   const carL = CAR_LEN / S_PER_M;
   /** Each model's geometry, shared by every view; null until its file has loaded. */
   const geosOf = (id: CarModelId): CarGeos | null => carGeos(id);
-  const shadowTex = canvasTexture(64, 64, (c) => {
-    const g = c.createRadialGradient(32, 32, 4, 32, 32, 32);
-    g.addColorStop(0, 'rgba(7,11,18,0.65)');
-    g.addColorStop(1, 'rgba(0,0,0,0)');
-    c.fillStyle = g;
-    c.fillRect(0, 0, 64, 64);
-  });
-  if (shadowTex) keep(shadowTex);
-  const shadowMat = keep(
-    new THREE.MeshBasicMaterial({
-      map: shadowTex,
-      transparent: true,
-      depthWrite: false,
-      opacity: alphaOf(pal.shadow) > 0.3 ? 1 : 0.7,
-    })
-  );
-  const shadowGeo = keep(new THREE.PlaneGeometry(CAR_W * 1.5, carL * 1.15));
-  shadowGeo.rotateX(-Math.PI / 2);
   const reflections = keep(carReflections(dark));
   const detailMat = keep(
     new THREE.MeshPhongMaterial({
@@ -1525,19 +1470,6 @@ export const createGlView = (
   const headMat = keep(
     new THREE.MeshBasicMaterial({ color: colour(pal.headlight) })
   );
-  /**
-   * See-through without seeing inside: a faded car or a ghost is first drawn into the depth buffer
-   * only, then tinted where its nearest surface is, so its wheels and far side never show through.
-   */
-  const depthOnly = keep(
-    new THREE.MeshBasicMaterial({
-      colorWrite: false,
-      depthWrite: true,
-      transparent: true,
-    })
-  );
-  const FADE_DEPTH = 5;
-  const FADE_COLOUR = 6;
   // From the shaded lower edge to a warm internal reflector and the lens's upper lip.
   const lensRows = [
     [153, 85, 100],
@@ -1607,8 +1539,7 @@ export const createGlView = (
       g.add(d);
       return d;
     });
-    const shadow = new THREE.Mesh(shadowGeo, shadowMat);
-    shadow.position.y = 0.04;
+    const shadow = groundShadow(CAR_W * 1.5, carL * 1.15);
     g.add(shadow);
     scene.add(g);
     const fade = [body, detail, tail, glass, head];
@@ -1882,34 +1813,44 @@ export const createGlView = (
     fillProps(m0, m1);
     for (const x of fixed) x.obj.visible = x.m < m1 && (x.to ?? x.m) >= m0;
     for (const c of crates) {
-      if (!c.mesh.visible) continue;
-      c.mesh.position.y = c.base.y + Math.sin(f.time * 4 + c.m) * 0.15;
-      c.mesh.rotation.y = f.time * 1.6;
-      const mat = c.mesh.material;
-      if (mat instanceof THREE.MeshLambertMaterial)
-        mat.opacity = ex.carrying ? 0.35 : 1;
+      if (!c.group.visible) continue;
+      c.shell.position.y = 1.2 + Math.sin(f.time * 4 + c.m) * 0.15;
+      c.shell.rotation.y = f.time * 1.6;
+      c.mesh.material = ex.carrying ? crateFaded : crateMat;
+      c.mesh.renderOrder = ex.carrying ? FADE_COLOUR : 0;
+      c.depth.visible = ex.carrying;
+      c.shadow.visible = !ex.carrying;
     }
 
     // Traps.
+    const pulse = 0.83 + Math.sin(f.time * 5) * 0.17;
+    trapLightMat.color.copy(trapGlow).multiplyScalar(pulse);
+    trapMineMat.color.copy(trapMineGlow).multiplyScalar(pulse);
     let ti = 0;
     for (const t of ex.traps) {
       const m = t.s / S_PER_M;
       if (m < m0 || m > m1) continue;
-      let mesh = traps[ti];
-      if (!mesh) {
-        mesh = new THREE.Mesh(trapGeo, trapMat);
-        scene.add(mesh);
-        traps.push(mesh);
+      let trap = traps[ti];
+      if (!trap) {
+        const group = new THREE.Group();
+        const lights = new THREE.Mesh(trapLights, trapLightMat);
+        group.add(
+          groundShadow(2.73, 2.73),
+          new THREE.Mesh(trapBody, trapMat),
+          lights
+        );
+        scene.add(group);
+        trap = { group, lights };
+        traps.push(trap);
       }
-      mesh.material = t.mine ? trapMineMat : trapMat;
-      mesh.visible = true;
-      mesh.position.copy(wp(m, latOf(t.lane * 100), 0.04));
-      mesh.rotation.y = f.time * 2.2;
+      trap.lights.material = t.mine ? trapMineMat : trapLightMat;
+      trap.group.visible = true;
+      trap.group.position.copy(wp(m, latOf(t.lane * 100), 0.026));
+      trap.group.rotation.y = -headingAt(m);
       ti++;
     }
-    for (; ti < traps.length; ti++) {
-      const t = traps[ti];
-      if (t) t.visible = false;
+    for (let i = ti; i < traps.length; i++) {
+      traps[i]!.group.visible = false;
     }
 
     // Cars.
