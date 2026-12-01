@@ -21,6 +21,9 @@
 - **Corners after famous ones (generic names):** chicane, double apex, fast sweeper, esses chain,
   kinks; a rectangle layout beside the paperclip. Inputs are fine as they are (the user, 30 Nov).
 
+- **Contact between cars:** door-bangs on a swipe into a car alongside, hits from behind both
+  ways. See HANDOFF "Contact between cars".
+
 ## Next
 
 - **Environment from packs (more).** First pass done (above). Still open: the chalet, the

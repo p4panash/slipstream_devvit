@@ -529,7 +529,8 @@ describe('the racing line', () => {
       }
       if (g.brakeFrom >= 0) {
         expect(g.brakeFrom).toBeLessThanOrEqual(g.brakeTill);
-        expect(g.brakeFrom).toBeLessThan(c.start);
+        // Before turn-in (within a tick's travel: the press lands at the start of the next tick).
+        expect(g.brakeFrom).toBeLessThan(c.start + S_PER_M);
       }
     });
     // The slowest corner needs the brakes, and its line starts only just before them.
@@ -543,10 +544,11 @@ describe('the racing line', () => {
 });
 
 describe('the solid field', () => {
-  test('a slower car ahead in your lane holds you at its speed', () => {
+  test('a slower car ahead: you run into it, bounce off, then sit behind it at its speed', () => {
     const slow = steadyRun('slow', 1, 15_000, 40 * S_PER_M, 1200);
     const r = createRace(testTrack(), [at(slow)]);
     runTicks(r, 700);
+    expect(r.log.filter((e) => e.k === 'contact')).toHaveLength(1);
     const p = r.pos[0];
     expect(p).toBeDefined();
     expect(r.me.blockedBy).toBe(0);
@@ -555,18 +557,38 @@ describe('the solid field', () => {
     expect(r.blockedTicks).toBeGreaterThan(100);
   });
 
-  test('you cannot change into a lane where a car is alongside', () => {
+  test('swiping into a car alongside: doors touch, you both lose time, you stay in your lane', () => {
     // A slow car 20 m up the road in lane 0 (solid: it never started on our spot).
     const side = steadyRun('side', 0, 4_000, 20 * S_PER_M, 1200);
     const slow = steadyRun('slow', 1, 25_000, 60 * S_PER_M, 1200);
     const r = createRace(testTrack(), [at(side), at(slow)]);
     while (Math.abs((r.pos[0]?.s ?? 0) - r.me.s) >= CAR_LEN / 2) step(r);
+    const v = r.me.v;
     step(r, ['L']);
     expect(r.me.lc).toBe(-1);
-    expect(r.log.some((e) => e.k === 'refused' && e.car === 0)).toBe(true);
-    // The other way is clear.
+    expect(r.me.lane).toBe(1);
+    expect(r.me.v).toBeLessThan(v);
+    expect(r.log.filter((e) => e.k === 'contact' && e.car === 0)).toHaveLength(
+      1
+    );
+    expect(r.rv[0]?.knock).toBeGreaterThan(0);
+    // Swiping again straight away doesn't cost you twice; the other way is clear.
+    step(r, ['L']);
+    expect(r.log.filter((e) => e.k === 'contact')).toHaveLength(1);
+    runTicks(r, 20);
     step(r, ['R']);
     expect(r.me.to).toBe(2);
+  });
+
+  test('a car that runs into you from behind: you wobble, it is held behind you', () => {
+    const fast = steadyRun('fast', 1, 30_000, -30 * S_PER_M, 1200);
+    const r = createRace(testTrack(), [at(fast)]);
+    // You crawl (braking) so it catches you fast.
+    step(r, ['B']);
+    while (r.log.every((e) => e.k !== 'rammed') && r.tick < 600) step(r);
+    expect(r.log.some((e) => e.k === 'rammed' && e.car === 0)).toBe(true);
+    expect(r.me.slipT).toBeGreaterThan(0);
+    expect((r.pos[0]?.s ?? 0) + CAR_LEN).toBeLessThanOrEqual(r.me.s);
   });
 
   test('nobody leaves the grid towed: no drafting in the first 2.5 s', () => {

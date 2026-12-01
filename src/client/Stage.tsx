@@ -374,6 +374,12 @@ export const Stage = ({
             } else if (e.k === 'bump') {
               sfx.slide();
               toast(`Slid into ${who}`, 'bad');
+            } else if (e.k === 'contact') {
+              sfx.hit();
+              toast(`Hit ${who}`, 'bad');
+            } else if (e.k === 'rammed') {
+              sfx.hit();
+              toast(`${who} hit you`, 'bad');
             } else if (e.k === 'cone') {
               sfx.cone();
               toast('Cones!', 'bad');
@@ -779,7 +785,7 @@ export const Stage = ({
 const lastRefused = (r: Race): number => {
   for (let i = r.log.length - 1; i >= 0; i--) {
     const e = r.log[i];
-    if (e?.k === 'refused') return e.car;
+    if (e?.k === 'refused' || e?.k === 'contact') return e.car;
   }
   return -1;
 };

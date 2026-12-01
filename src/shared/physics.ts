@@ -75,6 +75,18 @@ export const BUMP_AT = 25;
 export const BUMP_KEEP = 92; // % of speed kept in the bump
 export const SKID_TICKS = 36;
 
+// Contact with other cars: you swipe into one alongside, run into one ahead, or one runs into you.
+/** % of your speed kept when you touch another car. */
+export const CONTACT_KEEP = 92;
+/** How far back a rival you hit drops (S units): time it only makes back in a slipstream. */
+export const CONTACT_LAG = 1_000 * S_PER_MM;
+/** Closing faster than this (mm/s) on the car ahead is a hit, not a smooth slot-in behind it. */
+export const REAR_HIT = 2_500;
+/** Hit from behind: ticks with no throttle while the car wobbles. */
+export const RAMMED_TICKS = 20;
+/** The lurch toward the car you swiped into (lane-hundredths); it settles back. */
+export const CONTACT_LURCH = 20;
+
 // Hazards.
 export const OIL_KEEP = 82; // % of speed kept
 export const OIL_SLIP_TICKS = 30; // no acceleration while slipping

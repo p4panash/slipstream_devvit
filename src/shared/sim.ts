@@ -6,6 +6,9 @@ import {
   CAR_LEN,
   COAST_DRAG,
   CONE_KEEP,
+  CONTACT_KEEP,
+  CONTACT_LAG,
+  CONTACT_LURCH,
   DRAFT_ACCEL,
   DRAFT_FROM_TICK,
   DRAFT_RANGE,
@@ -20,6 +23,8 @@ import {
   METER_MAX,
   OIL_KEEP,
   OIL_SLIP_TICKS,
+  RAMMED_TICKS,
+  REAR_HIT,
   S_PER_M,
   S_PER_MM,
   RIVAL_CUT_TICKS,
@@ -85,6 +90,8 @@ export type Car = {
   lc: number;
   /** Lanes still to cross in the same direction after this change (one swipe carried on). */
   more: number;
+  /** The direction of the last lane change (where a carried-on swipe goes next). */
+  moreDir: number;
   /** Lateral offset from the lane's middle (lane-hundredths) after running wide; fades in a lane change. */
   wide: number;
   brake: boolean;
@@ -129,6 +136,8 @@ export type Rival = {
   lc: number;
   /** S units behind its recording. */
   lag: number;
+  /** Knocked back by contact: S units still to lose, a little each tick. */
+  knock: number;
   /** Ticks held up behind a car in a row. */
   heldT: number;
   ds: number;
@@ -151,6 +160,8 @@ export type LogKind =
   | 'oil'
   | 'cone'
   | 'refused'
+  | 'contact' // we hit car (swiped into it alongside, or ran into it from behind)
+  | 'rammed' // car ran into us from behind
   | 'lap'
   | 'crate' // picked up a trap
   | 'drop' // dropped our trap
@@ -245,6 +256,7 @@ const newRival = (f: Placed): Rival => {
     to: lane,
     lc: -1,
     lag: 0,
+    knock: 0,
     heldT: 0,
     ds: 0,
     finishTick: -1,
@@ -406,7 +418,13 @@ const moveField = (r: Race, me: { sOld: number; x: number } | null): Pos[] => {
     // Time lost in traffic comes back only the way it does for anyone: in a slipstream.
     if (v.lag > 0 && rivalDrafting(r, i, me ? me.sOld : null, prevS))
       v.lag = Math.max(0, v.lag - DRAFT_V);
-    let s = Math.max(sPrev, rec.s - v.lag);
+    // Knocked back by contact: it loses the distance over about half a second, never in one go.
+    const pay = Math.min(
+      v.knock,
+      Math.floor(Math.max(0, rec.s - v.lag - sPrev) / 8)
+    );
+    v.knock -= pay;
+    let s = Math.max(sPrev, rec.s - v.lag - pay);
     let held = false;
     if (sPrev < len && r.opts.blocking) {
       const inLane = (l: number): boolean => rivalIn(v, l);
@@ -419,6 +437,16 @@ const moveField = (r: Race, me: { sOld: number; x: number } | null): Pos[] => {
         LANE_LIST.some((l) => inLane(l) && carIn(r.me, l)) &&
         s > r.me.s - CAR_LEN
       ) {
+        // It ran into you from behind: you wobble (no throttle for a moment).
+        if (
+          s - sPrev - (r.me.s - me.sOld) > REAR_HIT &&
+          !recent(r, 'rammed', i, 30)
+        ) {
+          r.me.slipT = Math.max(r.me.slipT, RAMMED_TICKS);
+          r.me.skidT = Math.max(r.me.skidT, RAMMED_TICKS);
+          log(r, 'rammed', i);
+          fx(r, 'bump');
+        }
         s = Math.max(sPrev, r.me.s - CAR_LEN);
         held = true;
       }
@@ -498,6 +526,13 @@ const holdMe = (
       seg.kind === 'corner'
         ? Math.floor((v.ds * laneLenNow(seg, me)) / seg.len)
         : v.ds;
+    // Closing fast: a hit, not a smooth slot-in. You bounce off it; it's knocked back a little.
+    if (me.v - vEq > REAR_HIT && !recent(r, 'contact', clampI, 30)) {
+      me.v = Math.floor((vEq * CONTACT_KEEP) / 100);
+      v.knock += Math.floor(CONTACT_LAG / 2);
+      log(r, 'contact', clampI);
+      fx(r, 'bump');
+    }
     me.v = Math.max(0, Math.min(me.v, vEq));
   }
   me.blockedBy = clampI;
@@ -572,6 +607,7 @@ export const createRace = (
       draftOf: -1,
       refusedT: -1,
       more: 0,
+      moreDir: 0,
       trap: false,
       finishTick: -1,
       timeMs: 0,
@@ -651,9 +687,7 @@ const startLaneChange = (r: Race, dir: -1 | 1): boolean => {
     return false;
   const blocker = target === me.lane ? -1 : alongside(r, target);
   if (blocker >= 0) {
-    me.refusedT = r.tick;
-    log(r, 'refused', blocker);
-    fx(r, 'refused');
+    sideContact(r, blocker, dir);
     return false;
   }
   me.to = target;
@@ -863,6 +897,22 @@ const settle = (r: Race): void => {
   me.wide -= sign * Math.min(SETTLE, Math.abs(me.wide));
 };
 
+/**
+ * You swiped into a car alongside: doors touch. You lose speed and lurch toward it, then settle
+ * back into your lane; it drops back CONTACT_LAG. Once per car per half second.
+ */
+const sideContact = (r: Race, car: number, dir: number): void => {
+  const me = r.me;
+  me.refusedT = r.tick;
+  me.wide = dir * CONTACT_LURCH;
+  if (recent(r, 'contact', car, 30)) return;
+  me.v = Math.floor((me.v * CONTACT_KEEP) / 100);
+  const v = r.rv[car];
+  if (v) v.knock += CONTACT_LAG;
+  log(r, 'contact', car);
+  fx(r, 'bump');
+};
+
 /** A swipe carried on: straight into the next lane, if it's open and nobody is alongside there. */
 const carryOn = (r: Race, dir: number): void => {
   const me = r.me;
@@ -875,9 +925,7 @@ const carryOn = (r: Race, dir: number): void => {
   const blocker = alongside(r, target);
   if (blocker >= 0) {
     me.more = 0;
-    me.refusedT = r.tick;
-    log(r, 'refused', blocker);
-    fx(r, 'refused');
+    sideContact(r, blocker, dir);
     return;
   }
   me.to = target;
@@ -919,6 +967,7 @@ export const step = (r: Race, keys: readonly InputKey[] = []): void => {
   }
   for (const k of keys) applyInput(r, k);
   // Checked before anything moves, like a swipe: who's alongside is where they are now.
+  if (me.lc < 0 && me.more > 0) carryOn(r, me.moreDir);
   mergeIfClosed(r);
   const track = r.track;
   const seg = segmentAt(track, me.s);
@@ -978,11 +1027,10 @@ export const step = (r: Race, keys: readonly InputKey[] = []): void => {
   if (me.lc >= 0 && !stalled) {
     me.lc++;
     if (me.lc >= LANE_CHANGE_TICKS) {
-      const dir = Math.sign(me.to - me.lane);
+      me.moreDir = Math.sign(me.to - me.lane);
       me.lane = me.to;
       me.lc = -1;
       me.wide = 0;
-      if (me.more > 0) carryOn(r, dir);
     }
   }
   const x = lateral(me);

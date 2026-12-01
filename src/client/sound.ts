@@ -119,6 +119,11 @@ export const sfx = {
     tone(880, 0, 0.4, 0.03, 'triangle', 700);
   },
   verge: (): void => noise(0, 0.6, 0.25, 'lowpass', 1200, 200, 0.7),
+  /** Two cars touching: a dull thud and a scrape. */
+  hit: (): void => {
+    noise(0, 0.25, 0.3, 'lowpass', 500, 120, 1.2);
+    noise(0.04, 0.3, 0.08, 'bandpass', 2600, 1800, 4);
+  },
   cone: (): void => {
     tone(600, 0, 0.08, 0.12, 'triangle', 300);
     tone(420, 0.09, 0.08, 0.08, 'triangle', 220);

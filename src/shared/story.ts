@@ -110,6 +110,17 @@ export const raceStory = (r: Race): string[] => {
           ? `Clipped the cones on ${lap(hit.lap)}`
           : `Hit the oil on ${lap(hit.lap)}`,
     });
+  // Contact: the first car you hit, or that hit you.
+  const touch = r.log.find((e) => e.k === 'contact' || e.k === 'rammed');
+  if (touch)
+    beats.push({
+      score: 4,
+      t: touch.t,
+      text:
+        touch.k === 'contact'
+          ? `Traded paint with ${names[touch.car]} ${where(touch.seg)}`
+          : `${names[touch.car]} ran into you ${where(touch.seg)}`,
+    });
   // Traps: the first one you hit, and the first one of yours that a car ran into right behind you.
   const spun = r.log.find((e) => e.k === 'trap');
   if (spun)

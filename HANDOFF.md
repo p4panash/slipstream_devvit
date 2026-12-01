@@ -117,6 +117,18 @@ The user asked for braking lines instead of the grip/hold numbers, then: "The ra
 - **Colours:** each sample of the guide records the pedal on the reference run (`Pedal`: gas, lift = no gain on the grip limit, brake); the paint is green for gas, yellow for lift (and the 10 m before the brakes), red for braking, blended. Tokens `--a-line` (green), `--a-line-warn` (yellow), `--a-line-brake` (red).
 - **TODO:** show the line only on easy rounds.
 
+## Contact between cars (1 Dec)
+
+The user: "Add the ability to collide with others." Cars were solid but never touched: a swipe toward a car alongside was refused, and catching a car (or being caught) slotted in smoothly behind it.
+
+- **Swipe into a car alongside** (`sideContact`): doors touch instead of a refusal. You keep `CONTACT_KEEP` (92%) of your speed and lurch `CONTACT_LURCH` toward it, then settle back in your lane; it drops back `CONTACT_LAG` (1 m, made back only in a slipstream). Once per car per half second. A carried-on swipe into a car does the same. Bots still look before they swipe.
+- **You run into a car ahead** (`holdMe`): closing faster than `REAR_HIT` (2.5 m/s) is a hit: you bounce to 92% of its speed; it's knocked back 0.5 m.
+- **A rival runs into you from behind** (`moveField`): closing faster than `REAR_HIT`, you wobble: no throttle for `RAMMED_TICKS` (⅓ s); it's held behind you as before.
+- **Knock-back is spread out** (`Rival.knock`): a rival loses the distance at about ⅛ of its pace over about half a second. Applied in one tick, it froze the rival and stopped you dead behind it.
+- **Log and view:** `contact` (you hit car) and `rammed` (car hit you); fx `bump`; a thud (`sfx.hit`) and toasts "Hit X" / "X hit you"; the car you touched flashes; the race story says "Traded paint with X" or "X ran into you".
+- **Fixed on the way:** a carried-on swipe now checks the next lane at the start of the next tick, before anything moves (like a swipe and the forced merge): checked after your move, a car 4.2 m behind looked clear and you merged into it (`nov-13`, lane 3).
+- **Tests:** side contact (both lose time, you stay in your lane, no double charge); being run into from behind; running into a slow car (one hit, then held at its speed). The racing-line test allows a brake press up to a tick's travel past turn-in.
+
 ## Corners after famous ones (30 Nov)
 
 A friend's idea: borrow corners from F1 circuits. The user agreed to generic pieces (no real names: trademarks), and said the inputs per race are fine as they are (21–40 for bots).
