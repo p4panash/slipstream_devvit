@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import type { Tri } from './packs';
 import { boxOf, loadGlb, trianglesOf } from './packs';
 import type { CarModelId } from '../shared/looks';
+import { wheelGeometry, wheelOffset } from './wheels';
 
 /**
  * The cars: "Low Poly Cars" by Cosmo (CC0, cosmo-art.itch.io), one GLB per model in
@@ -48,7 +49,7 @@ const CELL = 40;
 export type CarGeos = {
   /** Recoloured per run. */
   paint: THREE.BufferGeometry;
-  /** Trim and interior with vertex colours. Also includes the garage model's static wheels. */
+  /** Trim and interior with vertex colours. */
   detail: THREE.BufferGeometry;
   glass: THREE.BufferGeometry;
   /** Lamps in the back half (tail and brake lights) and the front half (headlights). */
@@ -99,16 +100,6 @@ const pushFace = (
 };
 
 const windowSeal = new THREE.Color(0x1e232a);
-const wheelRubber = new THREE.Color(0x242831);
-const wheelDrum = new THREE.Color(0x303742);
-const alloy = new THREE.Color(0x919ca9);
-const wheelFinish: Partial<Record<CarModelId, THREE.Color>> = {
-  hyper: new THREE.Color(0x707c89),
-  muscle: new THREE.Color(0xada7a1),
-  wedge: new THREE.Color(0x82919c),
-  cruiser: new THREE.Color(0xc3b7a3),
-  suv: new THREE.Color(0x687785),
-};
 
 /** Weld each pane at its UV seams. Rebuild its outer ring as a seal around recessed glass. */
 const insetGlass = (source: Bucket, glass: Bucket, trim: Bucket): void => {
@@ -279,7 +270,6 @@ const build = (
   const paint = PAINT[id];
   const tris = trianglesOf(root);
   const kindOf = (t: Tri, cell: Cell | null, z: number): Kind => {
-    if (t.wheel) return 'detail';
     if (t.mat === 'glass' && (!race || isCell(cell, 24, 12))) return 'glass';
     if (race && id === 'wedge' && isCell(cell, 24, 12)) return 'glass';
     if (t.mat === 'light') return z > 0 ? 'tail' : 'head';
@@ -301,9 +291,15 @@ const build = (
     shell: bucket(),
   };
   const windowSource = bucket();
-  const wheelBuckets = new Map<THREE.Object3D, Bucket>();
+  const wheelTris = new Map<THREE.Object3D, Tri[]>();
   const color = new THREE.Color();
   for (const t of tris) {
+    if (t.wheel) {
+      const faces = wheelTris.get(t.wheel);
+      if (faces) faces.push(t);
+      else wheelTris.set(t.wheel, [t]);
+      continue;
+    }
     let zSum = 0;
     const p: number[] = [];
     const n: number[] = [];
@@ -317,30 +313,13 @@ const build = (
     }
     const cell = t.uv ? cellOf(...t.uv) : null;
     const kind = kindOf(t, cell, zSum);
-    let target = race && kind === 'glass' ? windowSource : buckets[kind];
+    const target = race && kind === 'glass' ? windowSource : buckets[kind];
     color.copy(t.c);
     if (race && kind === 'paint') {
       const secondary = !isCell(cell, ...paint[0]!);
       const y = (p[1]! + p[4]! + p[7]!) / 3;
       const sill = THREE.MathUtils.smoothstep(y, 0.25, 0.78);
       color.setScalar((0.84 + 0.16 * sill) * (secondary ? 0.89 : 1));
-    } else if (race && t.wheel) {
-      const rim =
-        isCell(cell, 24, 8) ||
-        isCell(cell, 24, 2) ||
-        (id === 'wedge' && isCell(cell, 24, 10));
-      const rubber =
-        isCell(cell, 24, id === 'muscle' ? 10 : 11) &&
-        (t.mat === 'texture' || id === 'wedge');
-      color.copy(
-        rim ? (wheelFinish[id] ?? alloy) : rubber ? wheelRubber : wheelDrum
-      );
-      let wheel = wheelBuckets.get(t.wheel);
-      if (!wheel) {
-        wheel = bucket();
-        wheelBuckets.set(t.wheel, wheel);
-      }
-      target = wheel;
     } else if (race && kind === 'detail' && t.mat === 'glass') {
       color.setHex(0x46525e);
     }
@@ -359,10 +338,8 @@ const build = (
     } else {
       pushFace(target, p, n, color);
     }
-    if (!race || !t.wheel) {
-      buckets.shell.pos.push(...p);
-      buckets.shell.nrm.push(...n);
-    }
+    buckets.shell.pos.push(...p);
+    buckets.shell.nrm.push(...n);
   }
   if (race) {
     insetGlass(windowSource, buckets.glass, buckets.detail);
@@ -379,21 +356,20 @@ const build = (
       uv.push(0.5, (buckets.tail.pos[k]! - min.y) / height);
     tail.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
   }
-  const wheels = Array.from(wheelBuckets, ([node, faces]) => {
-    // Keep the pack's axle pivot after fitting the mesh to the car's dimensions.
+  const wheels = Array.from(wheelTris, ([node, faces]) => {
+    // Keep the original tyre size and axle height as the car is fitted to the track.
     const pivot = node.getWorldPosition(new THREE.Vector3());
+    const bounds = boxOf(faces);
+    const radius = (pivot.y - bounds.min.y) * sc;
+    const width = (bounds.max.x - bounds.min.x) * sc;
     pivot.set(
       -(pivot.x - centre.x) * sc,
       (pivot.y - box.min.y) * sc,
       -(pivot.z - centre.z) * sc
     );
-    let radius = 0;
-    for (let k = 0; k < faces.pos.length; k += 3)
-      radius = Math.max(
-        radius,
-        Math.hypot(faces.pos[k + 1]! - pivot.y, faces.pos[k + 2]! - pivot.z)
-      );
-    const geometry = toGeo(faces, true).translate(-pivot.x, -pivot.y, -pivot.z);
+    const side = Math.sign(pivot.x);
+    pivot.x += side * wheelOffset(id, pivot.z < 0);
+    const geometry = wheelGeometry(id, radius, width, side);
     return { geometry, pivot, radius };
   });
   return {
@@ -430,7 +406,7 @@ const loadModel = (id: CarModelId, race: boolean): Promise<CarGeos | null> => {
   return p;
 };
 
-/** The original model for the garage preview. */
+/** The model with the pack's body colours for the dev garage. */
 export const loadCar = (id: CarModelId): Promise<CarGeos | null> =>
   loadModel(id, false);
 

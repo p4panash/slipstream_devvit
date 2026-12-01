@@ -60,15 +60,13 @@ if (canvas instanceof HTMLCanvasElement) {
       shininess: 48,
     });
     setDecal(withDecals(paint), geos, decal, new THREE.Color(decalHex));
+    const detail = new THREE.MeshLambertMaterial({ vertexColors: true });
     const parts: [THREE.BufferGeometry, THREE.Material][] = [
       [
         geos.paint,
         recolour ? paint : new THREE.MeshLambertMaterial({ color: '#ff00ff' }),
       ],
-      [
-        geos.detail,
-        new THREE.MeshLambertMaterial({ color: 0xffffff, vertexColors: true }),
-      ],
+      [geos.detail, detail],
       [geos.glass, new THREE.MeshBasicMaterial({ color: pal.glass })],
       [geos.tail, new THREE.MeshBasicMaterial({ color: pal.brake })],
       [geos.head, new THREE.MeshBasicMaterial({ color: pal.headlight })],
@@ -76,6 +74,11 @@ if (canvas instanceof HTMLCanvasElement) {
     rows.forEach((row, r) => {
       const car = new THREE.Group();
       for (const [geo, mat] of parts) car.add(new THREE.Mesh(geo, mat));
+      for (const { geometry, pivot } of geos.wheels) {
+        const wheel = new THREE.Mesh(geometry, detail);
+        wheel.position.copy(pivot);
+        car.add(wheel);
+      }
       car.rotation.set(tilts[row] ?? 0, turns[row] ?? 0, 0, 'XYZ');
       if (angle === 'all')
         car.position.set((i - (cols - 1) / 2) * 5.2, (1.5 - r) * 3, 0);
