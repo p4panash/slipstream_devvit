@@ -282,82 +282,17 @@ button:disabled {
   gap: 8px;
 }
 
-/* The pace note: the next corner's direction, name and distance; BRAKE when it's time. */
-.pacenote {
-  position: absolute;
-  left: 50%;
-  top: calc(var(--top) + 84px);
-  transform: translateX(-50%);
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  padding: 4px 6px 4px 10px;
-  background: var(--panel);
-  border: 1px solid var(--panel-line);
-  border-radius: 8px;
-  box-shadow: var(--hud-shadow);
-  font: 600 16px/1 var(--font-race);
-  letter-spacing: 0.04em;
-  text-transform: uppercase;
-  white-space: nowrap;
-  pointer-events: none;
-  font-variant-numeric: tabular-nums;
-  -webkit-backdrop-filter: blur(8px);
-  backdrop-filter: blur(8px);
-}
-.pacenote:empty {
-  display: none;
-}
-.pn-arrow svg {
-  display: block;
-  width: 22px;
-  height: 22px;
-  fill: none;
-  stroke: currentColor;
-  stroke-width: 2.6;
-  stroke-linecap: round;
-  stroke-linejoin: round;
-}
-.pn-name {
-  font-weight: 800;
-  font-style: italic;
-}
-.pn-dist {
-  min-width: 44px;
-  color: var(--muted);
-}
-.pacenote[data-state='warn'] {
-  border-color: var(--gold);
-  box-shadow:
-    0 0 0 2px var(--gold),
-    var(--hud-shadow);
-}
-.pacenote[data-state='brake'] {
-  border-color: var(--bad);
-  box-shadow:
-    0 0 0 2px var(--bad),
-    var(--hud-shadow);
-}
-.pn-brake {
-  padding: 3px 8px 2px;
-  border-radius: 4px;
-  background: var(--bad);
-  color: #fff;
-  font: italic 800 18px/1 var(--font-race);
-  letter-spacing: 0.08em;
-  animation: pulse 0.35s ease-in-out infinite alternate;
-}
 @keyframes pulse {
   to {
     opacity: 0.55;
   }
 }
 
-/* Race control: short messages under the pace note. */
+/* Race control: short messages under the HUD (slid, hit, held up...). */
 .toast {
   position: absolute;
   left: 50%;
-  top: calc(var(--top) + 126px);
+  top: calc(var(--top) + 84px);
   transform: translate(-50%, -6px);
   padding: 5px 12px 4px 10px;
   border-left: 4px solid var(--info);
@@ -733,9 +668,7 @@ button:disabled {
 .app[data-phase='grid'] .hud-bottom,
 .app[data-phase='count'] .hud-bottom,
 .app[data-phase='results'] .hud-bottom,
-.app[data-phase='results'] .pacenote,
-.app[data-phase='results'] .hint,
-.app[data-phase='grid'] .pacenote {
+.app[data-phase='results'] .hint {
   display: none;
 }
 
@@ -1335,11 +1268,8 @@ button:disabled {
   .toolbar {
     top: calc(var(--top) + 104px);
   }
-  .pacenote {
-    top: calc(var(--top) + 112px);
-  }
   .toast {
-    top: calc(var(--top) + 164px);
+    top: calc(var(--top) + 112px);
     font-size: 19px;
   }
   .speed {
@@ -1361,9 +1291,6 @@ button:disabled {
   .finish-flag span {
     font-size: 64px;
   }
-  .pacenote {
-    font-size: 20px;
-  }
   .app > .howto {
     left: auto;
     right: calc(var(--gap) + 52px);
@@ -1377,11 +1304,8 @@ button:disabled {
   .hud-big b {
     font-size: 28px;
   }
-  .pacenote {
-    top: calc(var(--top) + 70px);
-  }
   .toast {
-    top: calc(var(--top) + 108px);
+    top: calc(var(--top) + 70px);
   }
   .toolbar {
     top: calc(var(--top) + 64px);
@@ -1405,7 +1329,6 @@ button:disabled {
   .hand-g,
   .hand-ring,
   .hk .kc,
-  .pn-brake,
   .meter-label,
   .trap-slot,
   .hint[data-ok='1'] .hint-art,

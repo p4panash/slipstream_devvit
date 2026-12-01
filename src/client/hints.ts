@@ -100,7 +100,7 @@ export type HintStep = {
 };
 
 /** Braking for the next corner is due within `aheadS` seconds at speed `v` (mm/s); with 0 and
- *  your speed, the pace note's amber warning. */
+ *  your speed, about 1.6 s before you must brake. */
 const brakeWithin = (
   r: Race,
   v: number,

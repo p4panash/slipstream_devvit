@@ -4,7 +4,6 @@ import {
   BRAKE,
   LAPS,
   METER_MAX,
-  SLIDE_TOLERANCE,
   SLING_MIN,
   S_PER_M,
   TICK_HZ,
@@ -97,12 +96,6 @@ const kmh = (mmps: number): number => Math.round((mmps * 3.6) / 1000);
 /** The slipstream meter's segments. */
 const METER_SEGS = 10;
 
-/** A small arrow for the pace note: which way the corner turns. */
-const ARROW = {
-  L: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M18 20V11a3 3 0 0 0-3-3H7M11 4 7 8l4 4"/></svg>',
-  R: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 20V11a3 3 0 0 1 3-3h8M13 4l4 4-4 4"/></svg>',
-};
-
 export const Stage = ({
   scene,
   mode,
@@ -126,7 +119,6 @@ export const Stage = ({
   const hudSplit = useRef<HTMLSpanElement>(null);
   const bannerEl = useRef<HTMLDivElement>(null);
   const hintEl = useRef<HTMLDivElement>(null);
-  const callout = useRef<HTMLDivElement>(null);
   const speedEl = useRef<HTMLElement>(null);
   const meterEl = useRef<HTMLDivElement>(null);
   const meterLabel = useRef<HTMLDivElement>(null);
@@ -739,31 +731,6 @@ export const Stage = ({
           meterLabel.current.dataset.ready =
             ready || r.me.boostT > 0 ? '1' : '0';
         }
-        const nc = nextCorner(r.track, r.me.s);
-        const co = callout.current;
-        if (co) {
-          const distM = Math.max(0, Math.round((nc.at - r.me.s) / S_PER_M));
-          const lane = r.me.lc >= 0 ? r.me.to : r.me.lane;
-          const safe = brakeTarget(r.track, nc.corner, nc.index % perLap, lane);
-          const inCorner = r.me.s >= nc.at;
-          const hot = !inCorner && r.me.v * 100 > safe * SLIDE_TOLERANCE;
-          // Braking distance at 20 m/s², plus 0.6 s to react (BRAKE) or 1.6 s (amber warning).
-          const needM = Math.max(
-            0,
-            (r.me.v * r.me.v - safe * safe) / (2 * BRAKE * TICK_HZ * 1000)
-          );
-          const vM = r.me.v / 1000;
-          const urgent = hot && distM < needM + vM * 0.6;
-          const warn = hot && distM < needM + vM * 1.6;
-          co.dataset.state = inCorner
-            ? 'in'
-            : urgent
-              ? 'brake'
-              : warn
-                ? 'warn'
-                : 'ok';
-          co.innerHTML = `<span class="pn-arrow">${ARROW[nc.corner.dir]}</span><span class="pn-name">${nc.corner.name}</span><span class="pn-dist">${inCorner ? 'now' : `${distM} m`}</span>${urgent ? '<span class="pn-brake">Brake</span>' : ''}`;
-        }
       } else {
         // Race of Champions: replay the top runs together; the camera follows the leader.
         const field = m.field;
@@ -946,7 +913,6 @@ export const Stage = ({
           <span ref={hudSplit} className="hud-split" />
         </div>
       </div>
-      {!champions && <div className="pacenote" ref={callout} />}
       {champions && <ol className="board" ref={board} />}
       <div className="toast" ref={toastEl} />
       <div className="banner" ref={bannerEl} />
