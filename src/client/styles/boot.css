@@ -408,11 +408,11 @@
   display: grid;
   justify-items: center;
   gap: 2px;
-  margin-top: 8px;
+  margin-top: 20px;
 }
 
 /* A wide post: the map on the left, the text on the right, both centred on the same middle line;
-   the text, the lines and the button group share one left edge. */
+   the text and the lines share one left edge, the button group is centred under them. */
 @media (min-width: 640px) {
   .feed {
     grid-template-columns: 1.1fr 1fr;
@@ -445,10 +445,12 @@
   .feed-info {
     grid-column: 2;
     grid-row: 3;
+    justify-self: stretch;
     justify-items: start;
   }
+  /* The button group sits in the middle of the text column. */
   .feed-actions {
-    justify-self: start;
+    justify-self: center;
   }
 }
 
