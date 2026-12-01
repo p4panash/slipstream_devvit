@@ -1115,11 +1115,6 @@ button:disabled {
   padding: 0 !important;
   border-top: 1px dashed var(--panel-line);
 }
-.cz-lead {
-  margin: 0 0 6px;
-  font: italic 800 22px/1.15 var(--font-race);
-  text-transform: uppercase;
-}
 .cz-text {
   margin: 0;
   color: var(--muted);
@@ -1248,34 +1243,70 @@ button:disabled {
   outline: 3px solid var(--info);
   outline-offset: 2px;
 }
-.cz-actions {
+/* Save stays in reach at the bottom; while there's more above it to scroll to, the content fades
+   into it and a chevron points down. */
+.cz-foot {
+  position: sticky;
+  bottom: -1px;
+  z-index: 1;
   display: grid;
-  grid-template-columns: 1fr auto;
-  gap: 10px;
-  margin-top: 16px;
-  /* The skewed buttons' corners stay inside the scrolling panel. */
-  padding: 0 8px;
+  margin-top: 14px;
+  padding: 10px 8px 2px;
+  background: var(--panel-solid);
+}
+.cz-foot::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 100%;
+  height: 36px;
+  background: linear-gradient(to bottom, transparent, var(--panel-solid));
+  opacity: 0;
+  transition: opacity 0.2s;
+  pointer-events: none;
+}
+.cz-foot::after {
+  content: '';
+  position: absolute;
+  left: 50%;
+  bottom: calc(100% + 4px);
+  width: 10px;
+  height: 10px;
+  border-right: 2.5px solid var(--muted);
+  border-bottom: 2.5px solid var(--muted);
+  transform: translateX(-50%) rotate(45deg);
+  opacity: 0;
+  transition: opacity 0.2s;
+  pointer-events: none;
+}
+.cz-foot[data-more='1']::before,
+.cz-foot[data-more='1']::after {
+  opacity: 1;
+}
+.cz-foot[data-more='1']::after {
+  animation: cz-more 1.4s ease-in-out infinite;
+}
+@keyframes cz-more {
+  50% {
+    transform: translate(-50%, 4px) rotate(45deg);
+  }
 }
 .cz-status {
-  min-height: 1.2em;
   margin: 8px 0 0;
   font-size: 13px;
-  color: var(--muted);
-}
-.cz-status[data-kind='saved'] {
-  color: var(--good);
-}
-.cz-status[data-kind='failed'] {
   color: var(--bad);
+}
+
+/* A toast over the menus (your car saved), like the race's. */
+.app > .toast {
+  z-index: 7;
 }
 
 /* A phone: the sheet keeps the car in view above it. */
 @media (max-width: 899px), (max-aspect-ratio: 1/1) {
   .panel[data-kind='customize'] {
     max-height: 62%;
-  }
-  .panel[data-kind='customize'] .cz-text {
-    display: none;
   }
 }
 
@@ -1455,6 +1486,8 @@ button:disabled {
   .meter-label,
   .trap-slot,
   .hint[data-ok='1'] .hint-art,
+  .cz-foot::after,
+  .cz-spin,
   .tick path {
     animation: none !important;
   }

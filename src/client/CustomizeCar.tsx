@@ -1,7 +1,7 @@
 // Customize car: pick your model, paint, decal and decal colour. Your car behind the panel (the
 // broadcast camera circles it) wears each pick at once; Save sends it to the server, and from
 // then on other redditors race against it.
-import { useCallback, useEffect, useId, useState } from 'react';
+import { useCallback, useEffect, useId, useRef, useState } from 'react';
 import type {
   CarModelId,
   DecalColourId,
@@ -24,7 +24,7 @@ import { saveLook } from './net';
 import { Panel } from './ui';
 import { savedLook, setMyLook, tryLook } from './visuals';
 
-type SaveState = 'idle' | 'saving' | 'saved' | 'failed';
+type SaveState = 'idle' | 'saving' | 'failed';
 
 /** Your car from above (front up) with a decal: the decal picker's chips. */
 const DecalArt = ({
@@ -148,15 +148,37 @@ const nameOf = <Id extends string>(
 export const CustomizeCar = ({
   online,
   onClose,
+  onSaved,
 }: {
   /** Off Reddit (the local glimpse) a look is kept for the session only. */
   online: boolean;
   onClose: () => void;
+  /** Saved: back to the menu (which says so). */
+  onSaved: () => void;
 }) => {
-  const [saved, setSaved] = useState<Look>(savedLook);
+  const [saved] = useState<Look>(savedLook);
   const [look, setLook] = useState<Look>(savedLook);
   const [state, setState] = useState<SaveState>('idle');
   const [, setLoaded] = useState(0);
+  const foot = useRef<HTMLDivElement>(null);
+  /** More to see below (on a phone the sheet scrolls): the save bar fades the content into it. */
+  const [more, setMore] = useState(false);
+
+  useEffect(() => {
+    const body = foot.current?.closest('.panel-body');
+    if (!(body instanceof HTMLElement)) return;
+    const check = (): void =>
+      setMore(body.scrollTop + body.clientHeight < body.scrollHeight - 4);
+    check();
+    body.addEventListener('scroll', check, { passive: true });
+    const ro = new ResizeObserver(check);
+    ro.observe(body);
+    for (const c of body.children) ro.observe(c);
+    return () => {
+      body.removeEventListener('scroll', check);
+      ro.disconnect();
+    };
+  }, [look.decal]);
 
   // Every model loads now, so picking one shows it at once.
   useEffect(() => {
@@ -202,9 +224,8 @@ export const CustomizeCar = ({
       return;
     }
     setMyLook(look);
-    setSaved(look);
-    setState('saved');
-  }, [changed, state, online, look]);
+    onSaved();
+  }, [changed, state, online, look, onSaved]);
 
   // ← → change the model, Enter saves (unless a button has focus: then it's that button's).
   useEffect(() => {
@@ -226,12 +247,9 @@ export const CustomizeCar = ({
 
   return (
     <Panel title="Your car" kind="customize" onClose={onClose}>
-      <p className="cz-lead">
-        This is the car other redditors will race against.
-      </p>
       <p className="cz-text">
-        Your look goes with your race into their grids, today and every day
-        after.
+        Other redditors see this look when they race you, and it stays saved for
+        all your races.
       </p>
 
       <div className="cz-part">
@@ -317,34 +335,21 @@ export const CustomizeCar = ({
         </div>
       )}
 
-      <div className="cz-actions">
+      <div className="cz-foot" ref={foot} data-more={more ? 1 : 0}>
         <button
           type="button"
           className="btn-race"
           disabled={!changed || state === 'saving'}
           onClick={() => void doSave()}
         >
-          <span>
-            {state === 'saving'
-              ? 'Saving…'
-              : state === 'saved' && !changed
-                ? 'Saved'
-                : 'Save car'}
-          </span>
+          <span>{state === 'saving' ? 'Saving…' : 'Save car'}</span>
         </button>
-        <button type="button" className="btn-ghost" onClick={onClose}>
-          <span>{changed ? 'Cancel' : 'Done'}</span>
-        </button>
+        {state === 'failed' && (
+          <p className="cz-status" role="alert">
+            Couldn't save. Check your connection and try again.
+          </p>
+        )}
       </div>
-      <p className="cz-status" aria-live="polite" data-kind={state}>
-        {state === 'saved'
-          ? online
-            ? 'Saved. Redditors see this car from their next race.'
-            : 'Saved for this visit (no server here).'
-          : state === 'failed'
-            ? "Couldn't save. Check your connection and try again."
-            : ''}
-      </p>
     </Panel>
   );
 };

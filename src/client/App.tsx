@@ -154,6 +154,21 @@ export const App = ({ pack, online }: { pack: DayPack; online: boolean }) => {
   const [attempts, setAttempts] = useState(pack.me.attempts);
   const [phase, setPhase] = useState<Phase>({ k: 'grid' });
   const [overlay, setOverlay] = useState<Overlay>(null);
+  /** A note over the menus for a moment (your car saved). */
+  const [menuToast, setMenuToast] = useState({ text: '', on: false });
+  useEffect(() => {
+    if (!menuToast.on) return;
+    const id = window.setTimeout(
+      () => setMenuToast((t) => ({ ...t, on: false })),
+      2400
+    );
+    return () => window.clearTimeout(id);
+  }, [menuToast]);
+  const closeOverlay = useCallback(() => setOverlay(null), []);
+  const carSaved = useCallback(() => {
+    setOverlay(null);
+    setMenuToast({ text: 'Car saved · others will see it', on: true });
+  }, []);
   // The race whose finish entrance has played (closing the leaderboard doesn't play it again).
   const [introDone, setIntroDone] = useState<Recording | null>(null);
   const [go, setGo] = useState(false);
@@ -594,8 +609,20 @@ export const App = ({ pack, online }: { pack: DayPack; online: boolean }) => {
         />
       )}
       {overlay === 'customize' && (
-        <CustomizeCar online={online} onClose={() => setOverlay(null)} />
+        <CustomizeCar
+          online={online}
+          onClose={closeOverlay}
+          onSaved={carSaved}
+        />
       )}
+
+      <div
+        className={`toast${menuToast.on ? ' show' : ''}`}
+        data-kind="good"
+        role="status"
+      >
+        {menuToast.text}
+      </div>
 
       {phase.k === 'champions' && (
         <div className="champ-head">
