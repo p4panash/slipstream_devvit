@@ -306,9 +306,10 @@ Contest rules (saved copy: `~/Personal Projects/culori_devvit/.claude/worktrees/
 
 ### The solid field
 
-- **5 recorded runs** share the race.
-  - **3 are closest to your pace**, skipping near-duplicates within 0.25 s.
-  - **2 are strangers drawn at random from today's board**, seeded per attempt (`chooseField(pool, house, pace, exclude, mixSeed)`).
+- **5 recorded runs** share the race: always other redditors first (never you).
+  - **5 or fewer on the board:** all of them race.
+  - **More:** 5 drawn at random from the whole board, the leader included, seeded per attempt (`chooseField(pool, house, pace, exclude, mixSeed)`), skipping near-duplicates within 0.25 s while others are left. (Was 3 closest to your pace + 2 at random, with the top 3 kept off the grid on a busy day; changed 2 Dec at the user's request.)
+  - **Ghosts:** today's top 3 real runs (yours too) that aren't on the grid; one of them on the grid, the other two are ghosts, and so on. Leading, you're never on your own grid in practice, but your ghost is.
   - **House drivers** fill the field when the pool is small. They are labelled bots ("Pace car", "Rookie" …), 7 in all.
 - **Recorded cars** follow their recording exactly and never react. They pass through each other; overlapping ones are drawn see-through.
 - **Blocking:**

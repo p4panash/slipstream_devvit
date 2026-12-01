@@ -205,8 +205,8 @@ export const App = ({ pack, online }: { pack: DayPack; online: boolean }) => {
     () => [...day.spent, ...mine.flatMap((r) => r.hits)],
     [day, mine]
   );
-  // 3 runs near your pace and 2 strangers drawn at random from today's board, bots to fill; the
-  // ghosts are today's top 3 real runs (never bots, and none at all until someone has raced).
+  // Other redditors on the grid (5 at random from today's board when there are more), bots to
+  // fill; the ghosts are today's top 3 real runs not on the grid (yours too; never bots).
   const { field, ghosts: ghostRecs } = useMemo(
     () => lineup(day.pool, day.house, mine, `${SEED}:${attempts}`),
     [day, mine, attempts, SEED]

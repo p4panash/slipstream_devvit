@@ -18,8 +18,6 @@ import type { Track } from './track';
 import { corners } from './track';
 
 export const FIELD_SIZE = 5;
-/** How many of the field are chosen by pace; the rest are drawn at random from the day's board. */
-export const FIELD_BY_PACE = 3;
 
 /** Stand-in names for the simulated pool (tests and tuning only; never shown in the game). */
 const USERNAMES = [
@@ -212,11 +210,11 @@ export const asGhost = (rec: Recording, startLane = -1): Placed => ({
 export const FIELD_SPACING_MS = 250;
 
 /**
- * The field: FIELD_SIZE runs from the pool, then house drivers to fill.
- * Without `mixSeed`, all are the runs closest to `paceMs`. With it, FIELD_BY_PACE are the closest
- * and the rest are drawn at random from the rest of the day's board (seeded, so a run's field can
- * be stored by id and replayed). Runs within FIELD_SPACING_MS of one already chosen are passed
- * over while others are left.
+ * The field: FIELD_SIZE runs from the pool, then house drivers to fill. With FIELD_SIZE runs or
+ * fewer, all of them race. With more: without `mixSeed`, the runs closest to `paceMs` (bots' days);
+ * with it (a player's race), FIELD_SIZE drawn at random from the whole board, the leader included
+ * (seeded, so a run's field can be stored by id and replayed). Runs within FIELD_SPACING_MS of one
+ * already chosen are passed over while others are left.
  */
 export const chooseField = (
   pool: Recording[],
@@ -229,21 +227,21 @@ export const chooseField = (
     Math.abs(a.timeMs - paceMs) - Math.abs(b.timeMs - paceMs) ||
     a.id.localeCompare(b.id);
   const cands = pool.filter((r) => !exclude.includes(r.id)).sort(byPace);
+  if (mixSeed !== undefined && cands.length > FIELD_SIZE) {
+    const rng = makeRng(`field:${mixSeed}`);
+    for (let i = cands.length - 1; i > 0; i--) {
+      const j = rng.int(i + 1);
+      const a = cands[i];
+      const b = cands[j];
+      if (a && b) [cands[i], cands[j]] = [b, a];
+    }
+  }
   const fromPool: Recording[] = [];
-  const byPaceCount = mixSeed === undefined ? FIELD_SIZE : FIELD_BY_PACE;
   for (const r of cands) {
-    if (fromPool.length >= byPaceCount) break;
+    if (fromPool.length >= FIELD_SIZE) break;
     if (fromPool.some((f) => Math.abs(f.timeMs - r.timeMs) < FIELD_SPACING_MS))
       continue;
     fromPool.push(r);
-  }
-  if (mixSeed !== undefined) {
-    const rest = cands.filter((r) => !fromPool.includes(r));
-    const rng = makeRng(`field:${mixSeed}`);
-    while (fromPool.length < FIELD_SIZE && rest.length > 0) {
-      const pick = rest.splice(rng.int(rest.length), 1)[0];
-      if (pick) fromPool.push(pick);
-    }
   }
   for (const r of cands) {
     if (fromPool.length >= FIELD_SIZE) break;

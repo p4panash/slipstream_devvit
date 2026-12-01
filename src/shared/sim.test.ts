@@ -26,7 +26,6 @@ import {
   VMAX,
 } from './physics';
 import {
-  FIELD_BY_PACE,
   FIELD_SIZE,
   FIELD_SPACING_MS,
   cachedExpertPlan,
@@ -817,37 +816,35 @@ describe('choosing the field', () => {
     expect(day.pool.every((rec) => rec.s[0] === -START_BACK)).toBe(true);
   });
 
-  test('with a mix seed, 3 are closest to your pace and 2 are drawn at random from the board', () => {
+  test('with a mix seed, the field is drawn at random from the whole board, the same for the same seed', () => {
     const pace = 63_500;
-    const byPace = chooseField(day.pool, day.house, pace).slice(
-      0,
-      FIELD_BY_PACE
-    );
     const a = chooseField(day.pool, day.house, pace, [], 'attempt-1');
     const b = chooseField(day.pool, day.house, pace, [], 'attempt-1');
     expect(a.map((r) => r.id)).toEqual(b.map((r) => r.id));
     expect(a).toHaveLength(FIELD_SIZE);
-    expect(a.slice(0, FIELD_BY_PACE).map((r) => r.id)).toEqual(
-      byPace.map((r) => r.id)
-    );
+    expect(a.every((r) => !r.house)).toBe(true);
     expect(new Set(a.map((r) => r.id)).size).toBe(FIELD_SIZE);
-    // Different attempts draw different strangers (at least once in a few tries).
-    const draws = ['attempt-2', 'attempt-3', 'attempt-4'].map((s) =>
-      chooseField(day.pool, day.house, pace, [], s)
-        .slice(FIELD_BY_PACE)
-        .map((r) => r.id)
-        .join()
-    );
-    expect(
-      draws.some(
-        (d) =>
-          d !==
-          a
-            .slice(FIELD_BY_PACE)
-            .map((r) => r.id)
-            .join()
+    // Over a few attempts, the grids differ, and the leader gets drawn.
+    const leader = [...day.pool].sort((x, y) => x.timeMs - y.timeMs)[0];
+    const draws = Array.from({ length: 12 }, (_, i) =>
+      chooseField(day.pool, day.house, pace, [], `attempt-${i}`).map(
+        (r) => r.id
       )
-    ).toBe(true);
+    );
+    expect(new Set(draws.map((d) => d.join())).size).toBeGreaterThan(1);
+    expect(draws.some((d) => leader && d.includes(leader.id))).toBe(true);
+  });
+
+  test('5 or fewer real runs: all of them race, bots fill', () => {
+    const few = day.pool.slice(0, 4);
+    const f = chooseField(few, day.house, 63_500, [], 'attempt-1');
+    expect(
+      f
+        .filter((r) => !r.house)
+        .map((r) => r.id)
+        .sort()
+    ).toEqual(few.map((r) => r.id).sort());
+    expect(f).toHaveLength(FIELD_SIZE);
   });
 });
 

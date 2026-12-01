@@ -51,11 +51,23 @@ describe('ghosts', () => {
     expect(ghosts).toEqual([]);
   });
 
-  test('a busy day: the top 3 real runs are ghosts, out of the field', () => {
-    const { field, ghosts } = lineup(real, house, [], 'x');
-    expect(ghosts).toHaveLength(3);
-    expect(ghosts.every((g) => !g.house)).toBe(true);
-    for (const g of ghosts) expect(field).not.toContain(g);
+  test('a busy day: the grid is all redditors; the top 3 not on it are ghosts', () => {
+    for (const seed of ['a', 'b', 'c', 'd']) {
+      const { field, ghosts } = lineup(real, house, [], seed);
+      expect(field.every((r) => !r.house)).toBe(true);
+      const top = [...real].sort((x, y) => x.timeMs - y.timeMs).slice(0, 3);
+      expect(ghosts.map((g) => g.id)).toEqual(
+        top.filter((t) => !field.includes(t)).map((t) => t.id)
+      );
+    }
+  });
+
+  test('you lead: you are a ghost, never on your own grid', () => {
+    const fastest = Math.min(...real.map((r) => r.timeMs));
+    const mine = { ...real[0]!, id: 'me-1', timeMs: fastest - 1000 };
+    const { field, ghosts } = lineup(real, house, [mine], 'x');
+    expect(field.map((r) => r.id)).not.toContain('me-1');
+    expect(ghosts[0]?.id).toBe('me-1');
   });
 
   test('your own run is real: it can be a ghost', () => {
