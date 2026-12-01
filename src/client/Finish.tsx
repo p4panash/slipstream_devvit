@@ -1,6 +1,7 @@
-// The finish screen: over the race, which keeps going behind it. One hero (your race place, your
-// time, your rank today), one highlight, a row into the leaderboard, your car's day in a line, and
-// the actions: Practice (or Race again while your ranked race is still open) and Customize car.
+// The finish screen: over the race, which keeps going behind it. Practice says so up top (not on the
+// leaderboard); one hero (your race place, your time, your rank today), a row into the leaderboard,
+// your car's day in a line, and the actions: Practice (or Race again while your ranked race is
+// still open) and Customize car.
 import { useEffect, useRef, useState } from 'react';
 import type { SubmitResult } from '../shared/api';
 import type { Recording } from '../shared/recording';
@@ -19,7 +20,6 @@ export type Result = {
   /** Your place in this race, of how many. */
   place: number;
   of: number;
-  story: string[];
   /** Ranked: this run's rank today and the board's size (the server's, once it answers). */
   rank: number;
   boardSize: number;
@@ -65,8 +65,7 @@ export const Finish = ({
   intro: boolean;
   onIntro: () => void;
 }) => {
-  const { rec, ranked, place, of, story, rank, boardSize, leader, saved } =
-    result;
+  const { rec, ranked, place, of, rank, boardSize, leader, saved } = result;
   const go = useRef<HTMLButtonElement>(null);
   // Decided when the screen opens: back from the leaderboard, the panel is simply there.
   const [playIntro] = useState(intro);
@@ -90,13 +89,13 @@ export const Finish = ({
         ? `${formatGap(result.rankedRun.timeMs - rec.timeMs).replace('+', '')} faster than your race today`
         : `${formatGap(rec.timeMs - result.rankedRun.timeMs)} to your race today`
       : loggedIn
-        ? 'Practice: not on the board'
+        ? null
         : 'Log in to race for the board';
 
   const note = !ranked
     ? result.rankedRun && rec.timeMs < result.rankedRun.timeMs
       ? 'Only your first race of the day counts. Bring that pace tomorrow.'
-      : 'Practice races stay off the board and out of other drivers’ grids.'
+      : null
     : !online
       ? 'Local glimpse: nothing is saved. On Reddit, this race goes on the board and into the next drivers’ grids.'
       : saving || saved === null
@@ -105,7 +104,6 @@ export const Finish = ({
           ? 'On the board. Your car now races in the next drivers’ grids: it can tow them, or hold them up.'
           : (saved.reason ?? 'Your race was not saved.');
 
-  const highlight = story[0];
   const top3 = result.top3;
   const myRank = ranked ? rank : null;
 
@@ -121,9 +119,14 @@ export const Finish = ({
         data-intro={playIntro ? 1 : 0}
         aria-label="Race result"
       >
+        {!ranked && (
+          <p className="fin-practice">
+            <span className="badge">Practice</span>
+            Doesn't count on the leaderboard
+          </p>
+        )}
         <div className="fin-hero">
           <div className="fin-place">
-            {!ranked && <span className="badge">Practice</span>}
             <Plate text={`P${place}`} place={place} />
             <small>
               {place}
@@ -132,11 +135,9 @@ export const Finish = ({
           </div>
           <div className="fin-time">
             <b>{formatTime(rec.timeMs)}</b>
-            <span>{sub}</span>
+            {sub && <span>{sub}</span>}
           </div>
         </div>
-
-        {highlight && <p className="fin-highlight">{highlight}</p>}
 
         <button type="button" className="standing" onClick={onBoard}>
           <span className="avatars" aria-hidden="true">
@@ -191,7 +192,7 @@ export const Finish = ({
             </button>
           )}
         </div>
-        <p className="fin-note">{note}</p>
+        {note && <p className="fin-note">{note}</p>}
       </section>
     </>
   );

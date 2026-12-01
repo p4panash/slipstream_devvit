@@ -15,7 +15,6 @@ import {
   step,
   toRecording,
 } from '../shared/sim';
-import { raceStory } from '../shared/story';
 import { makeTrack, nextCorner } from '../shared/track';
 import { lineup } from '../shared/lineup';
 import type { Result } from './Finish';
@@ -261,7 +260,6 @@ export const App = ({ pack, online }: { pack: DayPack; online: boolean }) => {
         ranked,
         place: finishPlace(r),
         of: r.field.length + 1,
-        story: raceStory(r),
         rank,
         boardSize: ranked
           ? board.length

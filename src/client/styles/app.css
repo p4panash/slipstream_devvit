@@ -919,8 +919,12 @@ button:disabled {
   text-transform: uppercase;
   color: var(--muted);
 }
-.fin-place .badge {
+.fin-practice {
+  display: flex;
+  align-items: center;
   margin: 0;
+  font-size: 14px;
+  color: var(--muted);
 }
 .fin-time {
   display: grid;
@@ -934,14 +938,6 @@ button:disabled {
 .fin-time span {
   font-size: 14px;
   color: var(--muted);
-}
-.fin-highlight {
-  margin: 0;
-  padding: 8px 12px;
-  border-left: 4px solid var(--accent);
-  border-radius: 4px;
-  background: var(--accent-soft);
-  font-size: 14px;
 }
 .standing {
   display: flex;
