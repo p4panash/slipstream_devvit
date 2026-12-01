@@ -72,7 +72,8 @@ export const VERGE_DRAG = 800;
 export const SNOW_SLIP_TICKS = 60;
 /** A car beside you on the outside stops the drift this far over (lane-hundredths), with a bump. */
 export const BUMP_AT = 25;
-export const BUMP_KEEP = 92; // % of speed kept in the bump
+/** % of speed kept sliding into a car on the outside (milder than swiping into one: CONTACT_KEEP). */
+export const BUMP_KEEP = 96;
 export const SKID_TICKS = 36;
 
 // Contact with other cars: you swipe into one alongside, run into one ahead, or one runs into you.
@@ -82,8 +83,10 @@ export const CONTACT_KEEP = 92;
 export const CONTACT_LAG = 1_000 * S_PER_MM;
 /** Closing faster than this (mm/s) on the car ahead is a hit, not a smooth slot-in behind it. */
 export const REAR_HIT = 2_500;
-/** Hit from behind: ticks with no throttle while the car wobbles. */
-export const RAMMED_TICKS = 20;
+/** The car in front of a hit is pushed forward this far (S units), over about half a second. */
+export const REAR_PUSH = 500 * S_PER_MM;
+/** Run into from behind, you're shoved forward this much (mm/s). */
+export const RAMMED_PUSH_V = 1_500;
 /** The lurch toward the car you swiped into (lane-hundredths); it settles back. */
 export const CONTACT_LURCH = 20;
 

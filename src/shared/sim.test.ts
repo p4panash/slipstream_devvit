@@ -547,7 +547,11 @@ describe('the solid field', () => {
   test('a slower car ahead: you run into it, bounce off, then sit behind it at its speed', () => {
     const slow = steadyRun('slow', 1, 15_000, 40 * S_PER_M, 1200);
     const r = createRace(testTrack(), [at(slow)]);
-    runTicks(r, 700);
+    // Hit from behind, it's pushed ahead of its recording; you bounce off.
+    while (r.log.every((e) => e.k !== 'contact')) step(r);
+    expect(r.rv[0]?.push).toBeGreaterThan(0);
+    runTicks(r, 700 - r.tick);
+    expect(r.rv[0]?.lag).toBeLessThan(0);
     expect(r.log.filter((e) => e.k === 'contact')).toHaveLength(1);
     const p = r.pos[0];
     expect(p).toBeDefined();
@@ -580,14 +584,14 @@ describe('the solid field', () => {
     expect(r.me.to).toBe(2);
   });
 
-  test('a car that runs into you from behind: you wobble, it is held behind you', () => {
+  test('a car that runs into you from behind: you are shoved forward, it is knocked back', () => {
     const fast = steadyRun('fast', 1, 30_000, -30 * S_PER_M, 1200);
     const r = createRace(testTrack(), [at(fast)]);
     // You crawl (braking) so it catches you fast.
     step(r, ['B']);
     while (r.log.every((e) => e.k !== 'rammed') && r.tick < 600) step(r);
     expect(r.log.some((e) => e.k === 'rammed' && e.car === 0)).toBe(true);
-    expect(r.me.slipT).toBeGreaterThan(0);
+    expect(r.rv[0]?.knock).toBeGreaterThan(0);
     expect((r.pos[0]?.s ?? 0) + CAR_LEN).toBeLessThanOrEqual(r.me.s);
   });
 

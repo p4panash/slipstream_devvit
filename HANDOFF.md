@@ -117,6 +117,15 @@ The user asked for braking lines instead of the grip/hold numbers, then: "The ra
 - **Colours:** each sample of the guide records the pedal on the reference run (`Pedal`: gas, lift = no gain on the grip limit, brake); the paint is green for gas, yellow for lift (and the 10 m before the brakes), red for braking, blended. Tokens `--a-line` (green), `--a-line-warn` (yellow), `--a-line-brake` (red).
 - **TODO:** show the line only on easy rounds.
 
+## Contact, second pass (1 Dec)
+
+The user: a slide shouldn't cost as much as a deliberate lane change; a hit from behind should push the car in front and slow the one that hit.
+
+- **Slide into a car** (running wide onto a car on the outside): `BUMP_KEEP` 96% (was 92%); a swipe into a car alongside stays `CONTACT_KEEP` 92%.
+- **You hit a car ahead:** you still bounce to 92% of its speed; it's pushed `REAR_PUSH` (0.5 m) forward, gained over about half a second (`Rival.push`). A rival's `lag` can now be negative (ahead of its recording); `rivalTimeMs` counts that as time gained.
+- **A rival hits you from behind:** you're shoved forward `RAMMED_PUSH_V` (+1.5 m/s; no more wobble); it's knocked back `CONTACT_LAG` (1 m).
+- **Once per car every 2 s** for both rear hits: the throttle is always on, so the car behind kept ramming every half second (8 hits behind a slow car; 4 rams from a faster one). In between, closing fast just slots in behind.
+
 ## Contact between cars (1 Dec)
 
 The user: "Add the ability to collide with others." Cars were solid but never touched: a swipe toward a car alongside was refused, and catching a car (or being caught) slotted in smoothly behind it.

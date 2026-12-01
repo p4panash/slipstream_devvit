@@ -23,8 +23,9 @@ import {
   METER_MAX,
   OIL_KEEP,
   OIL_SLIP_TICKS,
-  RAMMED_TICKS,
+  RAMMED_PUSH_V,
   REAR_HIT,
+  REAR_PUSH,
   S_PER_M,
   S_PER_MM,
   RIVAL_CUT_TICKS,
@@ -134,10 +135,12 @@ export type Rival = {
   to: number;
   /** Ticks into the current lane change, or -1. */
   lc: number;
-  /** S units behind its recording. */
+  /** S units behind its recording (negative: pushed ahead of it by a hit from behind). */
   lag: number;
   /** Knocked back by contact: S units still to lose, a little each tick. */
   knock: number;
+  /** Pushed forward by a hit from behind: S units still to gain, a little each tick. */
+  push: number;
   /** Ticks held up behind a car in a row. */
   heldT: number;
   ds: number;
@@ -257,6 +260,7 @@ const newRival = (f: Placed): Rival => {
     lc: -1,
     lag: 0,
     knock: 0,
+    push: 0,
     heldT: 0,
     ds: 0,
     finishTick: -1,
@@ -419,12 +423,13 @@ const moveField = (r: Race, me: { sOld: number; x: number } | null): Pos[] => {
     if (v.lag > 0 && rivalDrafting(r, i, me ? me.sOld : null, prevS))
       v.lag = Math.max(0, v.lag - DRAFT_V);
     // Knocked back by contact: it loses the distance over about half a second, never in one go.
-    const pay = Math.min(
-      v.knock,
-      Math.floor(Math.max(0, rec.s - v.lag - sPrev) / 8)
-    );
+    // Pushed by a hit from behind: it gains the distance the same way.
+    const step8 = Math.floor(Math.max(0, rec.s - v.lag - sPrev) / 8);
+    const pay = Math.min(v.knock, step8);
+    const gain = Math.min(v.push, step8);
     v.knock -= pay;
-    let s = Math.max(sPrev, rec.s - v.lag - pay);
+    v.push -= gain;
+    let s = Math.max(sPrev, rec.s - v.lag - pay + gain);
     let held = false;
     if (sPrev < len && r.opts.blocking) {
       const inLane = (l: number): boolean => rivalIn(v, l);
@@ -437,13 +442,13 @@ const moveField = (r: Race, me: { sOld: number; x: number } | null): Pos[] => {
         LANE_LIST.some((l) => inLane(l) && carIn(r.me, l)) &&
         s > r.me.s - CAR_LEN
       ) {
-        // It ran into you from behind: you wobble (no throttle for a moment).
+        // It ran into you from behind: you're shoved forward, it's knocked back.
         if (
           s - sPrev - (r.me.s - me.sOld) > REAR_HIT &&
-          !recent(r, 'rammed', i, 30)
+          !recent(r, 'rammed', i, 120)
         ) {
-          r.me.slipT = Math.max(r.me.slipT, RAMMED_TICKS);
-          r.me.skidT = Math.max(r.me.skidT, RAMMED_TICKS);
+          r.me.v += RAMMED_PUSH_V;
+          v.knock += CONTACT_LAG;
           log(r, 'rammed', i);
           fx(r, 'bump');
         }
@@ -472,7 +477,7 @@ const moveField = (r: Race, me: { sOld: number; x: number } | null): Pos[] => {
     }
     v.s = s;
     v.ds = s - sPrev;
-    v.lag = Math.max(0, rec.s - s);
+    v.lag = rec.s - s;
     v.heldT = held ? v.heldT + 1 : 0;
     if (sPrev < len && s >= len && v.finishTick < 0) {
       v.finishTick = r.tick;
@@ -526,10 +531,11 @@ const holdMe = (
       seg.kind === 'corner'
         ? Math.floor((v.ds * laneLenNow(seg, me)) / seg.len)
         : v.ds;
-    // Closing fast: a hit, not a smooth slot-in. You bounce off it; it's knocked back a little.
-    if (me.v - vEq > REAR_HIT && !recent(r, 'contact', clampI, 30)) {
+    // Closing fast: a hit, not a smooth slot-in. You bounce off it; it's pushed forward.
+    // (Once per car every 2 s: the throttle is always on, so a car behind would keep ramming.)
+    if (me.v - vEq > REAR_HIT && !recent(r, 'contact', clampI, 120)) {
       me.v = Math.floor((vEq * CONTACT_KEEP) / 100);
-      v.knock += Math.floor(CONTACT_LAG / 2);
+      v.push += REAR_PUSH;
       log(r, 'contact', clampI);
       fx(r, 'bump');
     }
