@@ -54,7 +54,8 @@
 ## Later
 
 - **More for your car** (Customize car shipped 1 Dec, `plans/customize-car.md`): earned unlocks
-  (e.g. a model or decal per day raced), racing numbers on the roundels, more decals.
+  (e.g. a model or decal per day raced), racing numbers on the roundels, more decals, a tyre smoke colour (the slide and spin smoke in
+  your own colour, picked with the rest of your look).
 
 - **Race of Champions** (dropped from the UI for now, the user, 1 Dec). Today's top 5 runs race
   each other as solid traffic and you watch (camera on the leader). The code stays
