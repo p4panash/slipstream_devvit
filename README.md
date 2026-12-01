@@ -30,17 +30,19 @@ Traps: one row of gold crates per lap, in 2 of the 4 lanes. Drive through one wi
 
 URL parameters for quick looks:
 
-| Parameter   | Values                                                                                                                                                         |
-| ----------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `seed`      | any string; defaults to today's date (`2026-11-29`)                                                                                                            |
-| `pool`      | local glimpse only: `0` (default), `3`, `40` (any 0–40): simulated stand-in players today (their names are fake)                                               |
-| `theme`     | `dark` shows the dusk scene (the race environment; the UI follows the system's light or dark mode)                                                             |
-| `view`      | `results` (an autopilot run, then the finish screen) / `practice` (the same, as a practice race) / `champions` (Race of Champions; no longer in the UI)        |
-| `moment`    | `draft` / `block` / `slide` / `trap` / `carry`: freeze the autopilot race at the first such moment (try `seed=nov-13&moment=trap`, `seed=nov-14&moment=draft`) |
-| `at`        | a tick (60 per second): freeze the autopilot race there                                                                                                        |
-| `drive=bot` | let the autopilot drive the live race                                                                                                                          |
-| `car`       | `saloon` / `hyper` / `wing` / `gt` / `wedge` / `muscle` / `cruiser` / `hatch` / `suv` / `van`: your car (until there's a picker)                               |
-| `debug=1`   | exposes the live race as `window.__slip` (for `tools/play.mjs`)                                                                                                |
+| Parameter     | Values                                                                                                                                                         |
+| ------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `seed`        | any string; defaults to today's date (`2026-11-29`)                                                                                                            |
+| `pool`        | local glimpse only: `0` (default), `3`, `40` (any 0–40): simulated stand-in players today (their names are fake)                                               |
+| `theme`       | `dark` shows the dusk scene (the race environment; the UI follows the system's light or dark mode)                                                             |
+| `view`        | `results` (an autopilot run, then the finish screen) / `practice` (the same, as a practice race) / `champions` (Race of Champions; no longer in the UI)        |
+| `moment`      | `draft` / `block` / `slide` / `trap` / `carry`: freeze the autopilot race at the first such moment (try `seed=nov-13&moment=trap`, `seed=nov-14&moment=draft`) |
+| `at`          | a tick (60 per second): freeze the autopilot race there                                                                                                        |
+| `drive=bot`   | let the autopilot drive the live race                                                                                                                          |
+| `car`         | `saloon` / `hyper` / `wing` / `gt` / `wedge` / `muscle` / `cruiser` / `hatch` / `suv` / `van`: your car (until there's a picker)                               |
+| `reset=hints` | forget this device's done hints (the tutorial shows again; on Reddit use the post menu's "Reset my tutorials")                                                 |
+| `avatars=1`   | local glimpse: stand-in avatars for the fake players                                                                                                           |
+| `debug=1`     | exposes the live race as `window.__slip` (for `tools/play.mjs`)                                                                                                |
 
 - `src/shared/`: the pure, deterministic engine. Integer state only, fixed 60 Hz step, seeded RNG (lint bans `Math.random`).
   - `line.ts`: the day's racing line, found by coordinate descent with the real engine (a solo expert on a clean copy of the circuit), and the stretch of road each corner's line is painted on.

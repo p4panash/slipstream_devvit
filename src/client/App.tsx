@@ -109,6 +109,8 @@ const HINTS_KEY = 'ss:hints';
 const PLATFORMS: readonly Platform[] = ['touch', 'keys'];
 const loadLocalHints = (): Hints => {
   try {
+    // `?reset=hints`: forget this device's hints (testing the tutorial again).
+    if (params.get('reset') === 'hints') localStorage.removeItem(HINTS_KEY);
     const v: unknown = JSON.parse(localStorage.getItem(HINTS_KEY) ?? 'null');
     const out = noHints();
     if (typeof v !== 'object' || v === null) return out;

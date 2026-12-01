@@ -1,5 +1,5 @@
-// How to play: four lines, each with a small drawing, worded for touch or keys: the three controls
-// (the same as the in-race hints) and who the cars are. Plain strings so the feed card (no React)
+// How to play: five lines, each with a small drawing, worded for touch or keys: the three controls
+// (the same as the in-race hints), the slipstream, and who the cars are. Plain strings so the feed card (no React)
 // and the game share them.
 import type { Platform } from './platform';
 
@@ -16,6 +16,9 @@ const ART_SWIPE = svg(
 );
 const ART_HOLD = svg(
   '<circle class="a-ring" cx="24" cy="16" r="13"/><circle class="a-ring" cx="24" cy="16" r="8.5"/><circle class="a-dot" cx="24" cy="16" r="5"/>'
+);
+const ART_DRAFT = svg(
+  '<rect class="a-car" x="16" y="2" width="10" height="11" rx="3"/><path class="a-wind" d="M18 15v2M21 15v2M24 15v2"/><rect class="a-me" x="16" y="19" width="10" height="11" rx="3"/><path class="a-line" d="M29 26c8-2 10-10 8-20M33 9l4-4 2 5"/>'
 );
 const ART_TRAP = svg(
   '<rect class="a-crate" x="6" y="9" width="14" height="14" rx="2"/><path class="a-line" d="M24 16h6M27 13l3 3-3 3"/><path class="a-trap" d="M40 9l2.4 4.6 5 .8-3.6 3.5.8 5L40 20.5 35.4 23l.8-5-3.6-3.5 5-.8z"/>'
@@ -42,6 +45,11 @@ export const howTo = (p: Platform): HowLine[] => [
       p === 'touch'
         ? 'Hold anywhere on the screen. Brake before corners: the red band shows where.'
         : 'Hold Space. Brake before corners: the red band shows where.',
+  },
+  {
+    art: ART_DRAFT,
+    title: 'Slipstream',
+    text: 'Tuck in behind a car to draft it, then change lane to slingshot past.',
   },
   {
     art: p === 'touch' ? ART_TRAP : keycaps('Enter'),

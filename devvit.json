@@ -46,6 +46,20 @@
         "location": "subreddit",
         "forUserType": "moderator",
         "endpoint": "/internal/menu/repost-race"
+      },
+      {
+        "label": "Reset my race today",
+        "description": "Slipstream (testing): take your race off this post's board; your next race is ranked again",
+        "location": "post",
+        "forUserType": "moderator",
+        "endpoint": "/internal/menu/reset-race"
+      },
+      {
+        "label": "Reset my tutorials",
+        "description": "Slipstream (testing): the in-race hints show again, on touch and keys",
+        "location": "post",
+        "forUserType": "moderator",
+        "endpoint": "/internal/menu/reset-hints"
       }
     ]
   },

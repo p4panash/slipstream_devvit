@@ -41,7 +41,8 @@ Testers found the hints unclear, and on desktop the racing-line hint ("← for t
 - **Brake**: the first braking point on lap 1 (the pace note's amber warning); it takes over from the lane hint.
 - **Drop a trap**: when you pick one up.
 - Gone: the racing-line, slingshot and boxed-in hints. A hint not acted on shows at most twice a **session** (was per race). Phone: the card is under your car; a wide screen: beside the road on the right.
-- How to play lines: change lane, brake, traps, real redditors (slipstream dropped).
+- How to play lines: change lane, brake, slipstream, traps, real redditors.
+- **Testing resets** (post menu, moderators): "Reset my race today" (`resetMyRace`: off the board and out of later fields, car's day cleared; the run stays in `ss:recs` and the attempt count stays, so the next run gets a new id) and "Reset my tutorials" (`resetMyHints`: every `hint:*` flag). Close and reopen the post after either. Local glimpse: `?reset=hints`.
 
 ## UI feedback round 1 (1 Dec)
 

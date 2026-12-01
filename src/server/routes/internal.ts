@@ -4,7 +4,12 @@ import { context } from '@devvit/web/server';
 import type { TaskResponse } from '@devvit/web/server';
 import type { TriggerResponse, UiResponse } from '@devvit/web/shared';
 import { seedOf } from '../../shared/api';
-import { postDay } from '../core/day';
+import {
+  postDay,
+  resetMyHints,
+  resetMyRace,
+  seedOfMenuPost,
+} from '../core/day';
 
 const postUrl = (postId: string): string =>
   `https://reddit.com/r/${context.subredditName ?? ''}/comments/${postId.replace(/^t3_/, '')}`;
@@ -28,6 +33,37 @@ const post = (again: boolean) => async (c: Context) => {
 
 menu.post('/post-race', post(false));
 menu.post('/repost-race', post(true));
+
+/** Moderators, for testing: your race on this post's day is undone; the next one is ranked. */
+menu.post('/reset-race', async (c) => {
+  try {
+    const seed = await seedOfMenuPost();
+    const had = await resetMyRace(seed);
+    return c.json<UiResponse>({
+      showToast: had
+        ? `Your race on ${seed} is reset. Close and reopen the post to race again.`
+        : `You have no race on ${seed} to reset.`,
+    });
+  } catch (error) {
+    console.error('reset race failed:', error);
+    return c.json<UiResponse>({ showToast: 'Reset failed; see the logs' });
+  }
+});
+
+/** Moderators, for testing: the in-race hints show again (touch and keys). */
+menu.post('/reset-hints', async (c) => {
+  try {
+    const n = await resetMyHints();
+    return c.json<UiResponse>({
+      showToast: n
+        ? 'Your tutorials are reset. Close and reopen the post to see them again.'
+        : 'No tutorials to reset: you will see them all.',
+    });
+  } catch (error) {
+    console.error('reset hints failed:', error);
+    return c.json<UiResponse>({ showToast: 'Reset failed; see the logs' });
+  }
+});
 
 export const scheduler = new Hono();
 

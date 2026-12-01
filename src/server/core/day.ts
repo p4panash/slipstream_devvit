@@ -559,3 +559,54 @@ export const postDay = async (
   await redis.hSet(keys.posts, { [seed]: post.id });
   return { postId: post.id, created: true };
 };
+
+// --- Moderator tools: reset my race, reset my tutorials (to test the first-race flow again) ---
+
+/** The day of the post a menu action was used on (its postData, or the posts index), else today. */
+export const seedOfMenuPost = async (): Promise<string> => {
+  const data = context.postData;
+  if (
+    typeof data === 'object' &&
+    data !== null &&
+    'seed' in data &&
+    typeof data.seed === 'string' &&
+    SEED_RE.test(data.seed)
+  )
+    return data.seed;
+  const { postId } = context;
+  if (postId) {
+    const all = (await redis.hGetAll(keys.posts)) ?? {};
+    const hit = Object.entries(all).find(([, id]) => id === postId);
+    if (hit) return hit[0];
+  }
+  return seedOf(Date.now());
+};
+
+/**
+ * Takes your ranked race off a day: off the board and out of later drivers' fields, with your
+ * car's day; the next race you finish is ranked again. Kept: the run itself by id (fields already
+ * raced name it), the traps it spent, and the attempt count (so the next run gets a new id).
+ */
+export const resetMyRace = async (seed: string): Promise<boolean> => {
+  const { userId } = context;
+  if (!userId) return false;
+  const had =
+    typeof (await redis.zScore(keys.board(seed), userId)) === 'number';
+  await Promise.all([
+    redis.hDel(keys.runs(seed), [userId]),
+    redis.zRem(keys.board(seed), [userId]),
+    redis.hDel(keys.carday(seed), [userId]),
+    redis.hDel(keys.start(seed), [userId]),
+  ]);
+  return had;
+};
+
+/** Forgets the in-race hints you've done, on every platform: they show again. */
+export const resetMyHints = async (): Promise<number> => {
+  const { userId } = context;
+  if (!userId) return 0;
+  const flags = (await redis.hGetAll(keys.user(userId))) ?? {};
+  const hints = Object.keys(flags).filter((k) => k.startsWith('hint:'));
+  if (hints.length) await redis.hDel(keys.user(userId), hints);
+  return hints.length;
+};

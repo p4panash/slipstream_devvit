@@ -59,6 +59,10 @@ const fake = vi.hoisted(() => {
       return ms.length;
     },
     zScore: async (k: string, m: string) => zset(k).get(m),
+    zRem: async (k: string, ms: string[]) => {
+      for (const m of ms) zset(k).delete(m);
+      return ms.length;
+    },
     zRank: async (k: string, m: string) => {
       const i = sorted(k).findIndex((r) => r.member === m);
       return i < 0 ? undefined : i;
@@ -92,8 +96,16 @@ vi.mock('@devvit/web/server', () => ({
   },
 }));
 
-const { getBoard, getDay, getSummary, saveHint, startRun, submitRun } =
-  await import('./day');
+const {
+  getBoard,
+  getDay,
+  getSummary,
+  resetMyHints,
+  resetMyRace,
+  saveHint,
+  startRun,
+  submitRun,
+} = await import('./day');
 
 const SEED = '2026-12-01';
 const track = makeTrack(SEED);
@@ -209,5 +221,26 @@ describe('hints', () => {
     expect(await saveHint({ platform: 'keys', hint: 'nope' })).toBe(false);
     const day = await getDay(SEED);
     expect(day.me.hints).toEqual({ touch: ['brake'], keys: ['lanes'] });
+  });
+});
+
+describe('moderator resets', () => {
+  test('reset my race: off the board, and the next race is ranked again', async () => {
+    await raceAndSend(honestRun('t2_me.1', 1));
+    expect(await resetMyRace(SEED)).toBe(true);
+    const day = await getDay(SEED);
+    expect(day.me.ranked).toBeNull();
+    expect((await getBoard(SEED, 'today')).size).toBe(0);
+    const again = await raceAndSend(honestRun('t2_me.2', 2));
+    expect(again.saved).toBe(true);
+    expect((await getDay(SEED)).me.ranked?.id).toBe('t2_me.2');
+    expect(await resetMyRace('2026-11-30')).toBe(false);
+  });
+
+  test('reset my tutorials: every hint shows again', async () => {
+    await saveHint({ platform: 'touch', hint: 'brake' });
+    await saveHint({ platform: 'keys', hint: 'lanes' });
+    expect(await resetMyHints()).toBe(2);
+    expect((await getDay(SEED)).me.hints).toEqual({ touch: [], keys: [] });
   });
 });
