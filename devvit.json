@@ -27,7 +27,9 @@
   },
   "permissions": {
     "redis": true,
-    "reddit": { "enable": true }
+    "reddit": {
+      "enable": true
+    }
   },
   "menu": {
     "items": [
@@ -61,5 +63,8 @@
   "scripts": {
     "dev": "vite build --watch",
     "build": "vite build"
+  },
+  "dev": {
+    "subreddit": "SlipstreamRace_dev"
   }
 }
