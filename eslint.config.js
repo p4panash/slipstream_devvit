@@ -29,7 +29,8 @@ export default defineConfig([
         {
           object: 'Math',
           property: 'random',
-          message: 'Use the seeded Rng from src/shared/rng.ts: races must replay identically from their seed.',
+          message:
+            'Use the seeded Rng from src/shared/rng.ts: races must replay identically from their seed.',
         },
       ],
     },
@@ -49,6 +50,7 @@ export default defineConfig([
   {
     extends: [js.configs.recommended, ...tseslint.configs.recommended],
     files: ['src/server/**/*.ts'],
+    ignores: ['src/server/**/*.test.ts'],
     languageOptions: {
       ecmaVersion: 2023,
       globals: globals.node,

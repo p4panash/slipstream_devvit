@@ -1,6 +1,13 @@
 // Talking to the Devvit server. Outside Reddit (the local glimpse) there is no server: every call
 // resolves to null and the game runs on bots only.
-import type { DayPack, SubmitResult, Summary } from '../shared/api';
+import type {
+  BoardView,
+  DayPack,
+  HintId,
+  HintPlatform,
+  SubmitResult,
+  Summary,
+} from '../shared/api';
 import type { Recording } from '../shared/recording';
 
 const getJson = async (url: string, timeoutMs: number): Promise<unknown> => {
@@ -30,10 +37,15 @@ const isDay = (v: unknown): v is DayPack =>
   Array.isArray(v.runs);
 
 const isSummary = (v: unknown): v is Summary =>
-  hasKeys(v, ['seed', 'boardSize', 'leader', 'myBestMs']);
+  hasKeys(v, ['seed', 'boardSize', 'leader', 'loggedIn', 'myTimeMs', 'myRank']);
 
 const isSubmit = (v: unknown): v is SubmitResult =>
-  hasKeys(v, ['saved', 'rank', 'boardSize', 'improved']);
+  hasKeys(v, ['saved', 'rank', 'boardSize']);
+
+const isBoard = (v: unknown): v is BoardView =>
+  hasKeys(v, ['seed', 'size', 'top', 'around', 'myRank']) &&
+  Array.isArray(v.top) &&
+  Array.isArray(v.around);
 
 export const fetchDay = async (): Promise<DayPack | null> => {
   const v = await getJson('/api/day', 15_000);
@@ -62,4 +74,21 @@ export const sendRun = async (rec: Recording): Promise<SubmitResult | null> => {
 /** Tells the server a race is starting (its clock for the real-time check). Fire and forget. */
 export const startRace = (): void => {
   void fetch('/api/start', { method: 'POST' }).catch(() => {});
+};
+
+/** A day's board (today's or yesterday's). */
+export const fetchBoard = async (
+  which: 'today' | 'yesterday'
+): Promise<BoardView | null> => {
+  const v = await getJson(`/api/board?day=${which}`, 8_000);
+  return isBoard(v) ? v : null;
+};
+
+/** A hint's action was done: don't show it on this platform again. Fire and forget. */
+export const sendHint = (platform: HintPlatform, hint: HintId): void => {
+  void fetch('/api/hint', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ platform, hint }),
+  }).catch(() => {});
 };

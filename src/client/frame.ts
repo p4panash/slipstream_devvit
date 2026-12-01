@@ -238,6 +238,10 @@ export type Frame = {
   time: number; // seconds, for animation
   showTags: boolean;
   brakeLine: BrakeLine | null;
+  /** Seconds since your finish, for the broadcast camera; -1 while racing. */
+  orbit: number;
+  /** Where on screen the broadcast camera puts your car (fractions): clear of the finish panel. */
+  clear: { x: number; y: number };
 };
 
 export type BrakeLine = {

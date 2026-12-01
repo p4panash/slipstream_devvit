@@ -1,4 +1,128 @@
-/* The loading screen (game.html) and the feed card (inline.html): static, no script needed. */
+/* The loading screen (game.html), the feed card (inline.html) and the How to play card they share.
+   Static: the first paint needs no script. Colours follow Reddit's light or dark mode (tokens.css). */
+
+/* ---------- Shared brand bits ---------- */
+
+.wordmark {
+  position: relative;
+  margin: 0;
+  font-family: var(--font-race);
+  font-weight: 800;
+  font-style: italic;
+  font-size: clamp(40px, 11vw, 76px);
+  line-height: 0.9;
+  letter-spacing: 0.01em;
+  text-transform: uppercase;
+  color: var(--text);
+  white-space: nowrap;
+}
+.wordmark span + span {
+  color: var(--accent);
+}
+/* A racing stripe under the name: two slanted bars. */
+.wordmark::after {
+  content: '';
+  display: block;
+  height: 0.12em;
+  margin: 0.12em auto 0;
+  width: 78%;
+  transform: skewX(var(--skew));
+  background: linear-gradient(
+    90deg,
+    var(--accent) 0 62%,
+    transparent 62% 66%,
+    var(--text) 66% 100%
+  );
+}
+
+.tagline {
+  margin: 0;
+  max-width: 30em;
+  font-size: 15px;
+  line-height: 1.35;
+  color: var(--muted);
+}
+
+/* The chequered floor: a faint grid falling away to the horizon. */
+.floor {
+  position: absolute;
+  left: -50%;
+  right: -50%;
+  bottom: 0;
+  height: 46%;
+  pointer-events: none;
+  background: repeating-conic-gradient(var(--text) 0 25%, transparent 0 50%) 0
+    0 / 56px 56px;
+  opacity: 0.07;
+  transform: perspective(320px) rotateX(58deg);
+  transform-origin: bottom;
+  -webkit-mask-image: linear-gradient(transparent, #000 70%);
+  mask-image: linear-gradient(transparent, #000 70%);
+}
+
+/* The big slanted button. */
+.btn-race {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 190px;
+  min-height: 52px;
+  padding: 0 34px;
+  border: 0;
+  border-radius: 6px;
+  background: var(--accent);
+  color: var(--accent-text);
+  font-family: var(--font-race);
+  font-weight: 800;
+  font-style: italic;
+  font-size: 26px;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  transform: skewX(var(--skew));
+  box-shadow: 0 6px 18px rgba(255, 106, 0, 0.35);
+  cursor: pointer;
+  transition: transform 0.12s ease;
+}
+.btn-race > span {
+  display: inline-block;
+  transform: skewX(calc(-1 * var(--skew)));
+}
+/* The stripe down its side. */
+.btn-race::before {
+  content: '';
+  position: absolute;
+  left: 12px;
+  top: 0;
+  bottom: 0;
+  width: 6px;
+  background: var(--accent-text);
+  opacity: 0.25;
+  box-shadow: 10px 0 0 rgba(0, 0, 0, 0);
+}
+.btn-race:active {
+  transform: skewX(var(--skew)) scale(0.97);
+}
+.btn-race:focus-visible,
+.btn-text:focus-visible {
+  outline: 3px solid var(--info);
+  outline-offset: 3px;
+}
+.btn-text {
+  border: 0;
+  background: none;
+  padding: 8px 10px;
+  color: var(--text);
+  font: 600 15px var(--font-body);
+  text-decoration: underline;
+  text-decoration-color: var(--accent);
+  text-decoration-thickness: 2px;
+  text-underline-offset: 4px;
+  cursor: pointer;
+}
+
+/* ---------- Loading screen ---------- */
+
 .boot {
   position: fixed;
   inset: 0;
@@ -7,138 +131,420 @@
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  gap: 10px;
+  gap: 14px;
   padding: 24px 16px;
+  overflow: hidden;
   text-align: center;
-  color: var(--boot-text);
-  background: linear-gradient(180deg, var(--boot-sky) 0%, var(--boot-low) 100%);
-  font:
-    500 15px/1.4 system-ui,
-    -apple-system,
-    'Segoe UI',
-    sans-serif;
-  transition: opacity 0.35s ease;
+  color: var(--text);
+  background:
+    radial-gradient(ellipse at 50% 38%, var(--accent-soft), transparent 60%),
+    var(--bg);
+  font: 500 15px/1.4 var(--font-body);
+  transition: opacity 0.35s ease 0.25s;
 }
 .boot[data-done='1'] {
   opacity: 0;
   pointer-events: none;
 }
-.boot-name {
-  margin: 0;
-  font-size: clamp(34px, 9vw, 56px);
-  font-weight: 800;
-  font-style: italic;
-  letter-spacing: -0.02em;
-  text-transform: uppercase;
+
+/* The wheel, spinning, with speed lines trailing it. */
+.boot-wheel {
+  position: relative;
+  width: 92px;
+  height: 92px;
 }
-.boot-tag {
-  margin: 0;
-  color: var(--boot-muted);
-}
-.boot-track {
-  width: min(280px, 70vw);
-  height: 6px;
-  margin-top: 14px;
-  border-radius: 3px;
-  overflow: hidden;
-  background: var(--boot-track);
-}
-.boot-bar {
+.boot-wheel svg {
   width: 100%;
   height: 100%;
-  background: var(--accent);
-  transform: scaleX(0.02);
-  transform-origin: left;
-  transition: transform 0.25s ease-out;
+  animation: spin 0.8s linear infinite;
+}
+.boot[data-ready='1'] .boot-wheel svg {
+  animation-duration: 0.25s;
+}
+.boot-wheel::before,
+.boot-wheel::after {
+  content: '';
+  position: absolute;
+  right: 100%;
+  margin-right: 8px;
+  height: 4px;
+  border-radius: 2px;
+  background: linear-gradient(90deg, transparent, var(--muted));
+  animation: streak 0.6s linear infinite;
+}
+.boot-wheel::before {
+  top: 34%;
+  width: 54px;
+}
+.boot-wheel::after {
+  top: 60%;
+  width: 34px;
+  animation-delay: -0.3s;
+}
+.w-tyre {
+  fill: #141821;
+}
+.w-tread {
+  fill: none;
+  stroke: #3a4152;
+  stroke-width: 4;
+  stroke-dasharray: 5 6;
+}
+.w-rim {
+  fill: #c9d0dc;
+}
+.w-well {
+  fill: #2a3040;
+}
+.w-spoke {
+  fill: #e3e8f0;
+}
+.w-hub {
+  fill: var(--accent);
+}
+.w-nut {
+  fill: #141821;
+}
+@keyframes spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+@keyframes streak {
+  from {
+    transform: translateX(10px);
+    opacity: 0;
+  }
+  40% {
+    opacity: 1;
+  }
+  to {
+    transform: translateX(-24px);
+    opacity: 0;
+  }
+}
+
+/* Progress is a lap of the circuit: the road fills in behind a car. */
+.boot-lap {
+  width: min(300px, 76vw);
+  margin-top: 6px;
+}
+.boot-lap svg {
+  display: block;
+  width: 100%;
+  overflow: visible;
+}
+.lap-road {
+  fill: none;
+  stroke: var(--panel-line);
+  stroke-width: 7;
+  stroke-linejoin: round;
+}
+.lap-done {
+  fill: none;
+  stroke: var(--accent);
+  stroke-width: 7;
+  stroke-linejoin: round;
+  stroke-linecap: round;
+  stroke-dasharray: 1 1;
+  stroke-dashoffset: 0.98;
+}
+.lap-car {
+  fill: var(--text);
+  stroke: var(--bg);
+  stroke-width: 2;
+}
+.ck-a {
+  fill: var(--check-a);
+}
+.ck-b {
+  fill: var(--check-b);
 }
 .boot-label {
   margin: 0;
   min-height: 1.4em;
-  font-size: 13px;
-  color: var(--boot-muted);
+  font: 600 15px var(--font-race);
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--muted);
 }
-.boot[data-failed='1'] .boot-bar {
-  background: var(--bad);
+.boot[data-failed='1'] .lap-done {
+  stroke: var(--bad);
 }
-/* Three dashes running toward you: the road in motion. */
-.boot-road {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 6px;
-  height: 44px;
-  overflow: hidden;
-}
-.boot-road i {
-  display: block;
-  width: 6px;
-  height: 10px;
-  border-radius: 2px;
-  background: var(--accent);
-  animation: boot-dash 0.9s linear infinite;
-}
-.boot-road i:nth-child(2) {
-  animation-delay: -0.3s;
-}
-.boot-road i:nth-child(3) {
-  animation-delay: -0.6s;
-}
-@keyframes boot-dash {
-  from {
-    transform: translateY(-30px) scaleY(0.6);
-    opacity: 0;
-  }
-  50% {
-    opacity: 1;
-  }
-  to {
-    transform: translateY(30px) scaleY(1.3);
-    opacity: 0;
-  }
-}
-@media (prefers-reduced-motion: reduce) {
-  .boot-road i {
-    animation: none;
-  }
-}
-:root {
-  --boot-sky: #cfe3f3;
-  --boot-low: #f4f7fa;
-  --boot-text: #1a2333;
-  --boot-muted: #4f5d73;
-  --boot-track: rgba(26, 35, 51, 0.14);
-}
-:root[data-theme='dark'] {
-  --boot-sky: #141a24;
-  --boot-low: #232c3d;
-  --boot-text: #eef2fb;
-  --boot-muted: #9aa7c4;
-  --boot-track: rgba(238, 242, 251, 0.16);
+.boot[data-failed='1'] .boot-label {
+  color: var(--bad);
+  text-transform: none;
+  letter-spacing: 0;
+  font-family: var(--font-body);
 }
 
-/* The feed card reuses the splash, in the flow of the post. */
-.boot.feed {
+/* The hand-over: a chequered band sweeps across as the splash fades. */
+.boot::after {
+  content: '';
   position: absolute;
+  top: -10%;
+  bottom: -10%;
+  left: 0;
+  width: 90px;
+  background: repeating-conic-gradient(
+      var(--check-a) 0 25%,
+      var(--check-b) 0 50%
+    )
+    0 0 / 30px 30px;
+  transform: translateX(-200px) skewX(var(--skew));
+  visibility: hidden;
+  pointer-events: none;
+}
+.boot[data-done='1']::after {
+  visibility: visible;
+  transition: transform 0.55s cubic-bezier(0.6, 0, 0.4, 1);
+  transform: translateX(calc(100vw + 200px)) skewX(var(--skew));
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .boot-wheel svg,
+  .boot-wheel::before,
+  .boot-wheel::after {
+    animation: none;
+  }
+  .boot::after {
+    display: none;
+  }
+}
+
+/* ---------- Feed card ---------- */
+
+.feed {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  grid-template-rows: auto 1fr auto;
+  justify-items: center;
+  align-items: center;
+  gap: 6px;
+  padding: 20px 16px 16px;
+  overflow: hidden;
+  text-align: center;
+  color: var(--text);
+  background:
+    radial-gradient(ellipse at 50% 30%, var(--accent-soft), transparent 65%),
+    var(--bg);
+  font: 500 15px/1.4 var(--font-body);
+}
+.feed-head {
+  position: relative;
+  display: grid;
+  justify-items: center;
+  gap: 8px;
+}
+.feed-map {
+  position: relative;
+  width: min(420px, 100%);
+  margin: 0;
+  align-self: stretch;
+  display: grid;
+  place-items: center;
+  min-height: 0;
+}
+.feed-map svg {
+  width: 100%;
+  max-height: 100%;
+  overflow: visible;
+}
+.map-verge {
+  fill: none;
+  stroke: var(--panel-line);
+  stroke-width: 14;
+  stroke-linejoin: round;
+}
+.map-road {
+  fill: none;
+  stroke: var(--text);
+  stroke-width: 8;
+  stroke-linejoin: round;
+  opacity: 0.85;
+}
+.map-mid {
+  fill: none;
+  stroke: var(--bg);
+  stroke-width: 0.8;
+  stroke-dasharray: 3 3;
+}
+.map-car {
+  stroke: var(--bg);
+  stroke-width: 1.2;
+}
+.feed-info {
+  position: relative;
+  display: grid;
+  justify-items: center;
+  gap: 4px;
 }
 .feed-line {
   margin: 0;
   max-width: 34em;
   font-size: 14px;
+  color: var(--muted);
 }
-.feed-go {
-  margin-top: 12px;
-  min-width: 160px;
-  padding: 12px 28px;
-  border: 0;
-  border-radius: 999px;
-  background: var(--accent);
-  color: var(--accent-text);
-  font: inherit;
-  font-size: 18px;
+.feed-line b {
+  color: var(--text);
+  font-family: var(--font-race);
   font-weight: 800;
-  text-transform: uppercase;
-  cursor: pointer;
+  font-style: italic;
+  font-size: 1.15em;
 }
-.feed-go:active {
-  transform: scale(0.97);
+.feed-me {
+  min-height: 1.4em;
+}
+.feed-info .btn-race {
+  margin: 8px 0 2px;
+}
+
+/* A wide post: the map on the left, the rest on the right. */
+@media (min-width: 640px) {
+  .feed {
+    grid-template-columns: 1.1fr 1fr;
+    grid-template-rows: 1fr auto;
+    gap: 10px 28px;
+    padding: 24px 32px;
+    text-align: left;
+  }
+  .feed-head {
+    grid-column: 2;
+    grid-row: 1;
+    align-self: end;
+    justify-items: start;
+  }
+  .feed-head .wordmark::after {
+    margin-left: 0;
+  }
+  .feed-map {
+    grid-column: 1;
+    grid-row: 1 / span 2;
+  }
+  .feed-info {
+    grid-column: 2;
+    grid-row: 2;
+    align-self: start;
+    justify-items: start;
+  }
+}
+
+/* ---------- How to play (feed card and game) ---------- */
+
+.howto {
+  position: absolute;
+  left: 12px;
+  right: 12px;
+  bottom: 12px;
+  z-index: 20;
+  max-width: 460px;
+  margin: 0 auto;
+  max-height: calc(100% - 24px);
+  overflow-y: auto;
+  padding: 16px 16px 12px;
+  border-radius: var(--radius);
+  background: var(--panel-solid);
+  border: 1px solid var(--panel-line);
+  box-shadow: var(--shadow);
+  color: var(--text);
+  text-align: left;
+  animation: rise 0.22s cubic-bezier(0.2, 0.9, 0.3, 1);
+}
+.howto[hidden] {
+  display: none;
+}
+.howto-title {
+  margin: 0 0 8px;
+  font: italic 800 24px/1 var(--font-race);
+  text-transform: uppercase;
+  letter-spacing: 0.02em;
+}
+.howto-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: grid;
+  gap: 10px;
+}
+.howto-list li {
+  display: grid;
+  grid-template-columns: 64px 1fr;
+  gap: 12px;
+  align-items: center;
+  font-size: 14px;
+  line-height: 1.35;
+  color: var(--muted);
+}
+.howto-list b {
+  display: block;
+  color: var(--text);
+  font: 600 16px/1.2 var(--font-race);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+.howto-art {
+  display: grid;
+  place-items: center;
+  height: 44px;
+  border-radius: 10px;
+  background: var(--accent-soft);
+}
+.howto-art svg {
+  width: 48px;
+  height: 32px;
+}
+.a-line,
+.a-ring,
+.a-wind {
+  fill: none;
+  stroke: var(--text);
+  stroke-width: 2.4;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.a-ring {
+  stroke-width: 1.6;
+  opacity: 0.45;
+}
+.a-wind {
+  stroke: var(--info);
+}
+.a-dot,
+.a-me {
+  fill: var(--accent);
+}
+.a-car {
+  fill: var(--muted);
+}
+.kcs {
+  display: inline-flex;
+  gap: 4px;
+}
+.kc {
+  display: inline-grid;
+  place-items: center;
+  min-width: 22px;
+  height: 24px;
+  padding: 0 5px;
+  border-radius: 5px;
+  border: 1px solid var(--panel-line);
+  border-bottom-width: 3px;
+  background: var(--panel-solid);
+  color: var(--text);
+  font: 700 13px var(--font-body);
+}
+.kc.wide {
+  min-width: 52px;
+  font-size: 11px;
+}
+.howto-ok {
+  display: block;
+  margin: 12px 0 0 auto;
+}
+@keyframes rise {
+  from {
+    opacity: 0;
+    transform: translateY(16px);
+  }
 }

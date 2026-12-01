@@ -65,6 +65,8 @@ const VERGE_M = 26;
 const VALLEY_Y = -5;
 const CAR_W = 1.9;
 const CAM_BACK = 8;
+/** Pixels drawn per frame at most (about a 1080p window at ratio 1.35): big screens draw softer. */
+const PIXEL_BUDGET = 3_600_000;
 const CAM_H = 6.2;
 const LOOK_M = 9;
 
@@ -1752,7 +1754,14 @@ export const createGlView = (
         : ex0;
     const dt = Math.max(0, Math.min(0.1, f.time - lastTime));
     lastTime = f.time;
-    // Size.
+    // Size. A pixel budget: a big desktop window draws at a lower ratio so the frame rate holds.
+    const budget = Math.sqrt(PIXEL_BUDGET / Math.max(1, w * h));
+    const wantPr = Math.max(
+      0.75,
+      Math.min(2, window.devicePixelRatio || 1, budget)
+    );
+    if (Math.abs(renderer.getPixelRatio() - wantPr) > 0.01)
+      renderer.setPixelRatio(wantPr);
     const pr = renderer.getPixelRatio();
     if (
       canvas.width !== Math.round(w * pr) ||
@@ -1788,12 +1797,29 @@ export const createGlView = (
       ? hd
       : camHead + turnTo(hd - camHead) * ease(0.12, dt);
     const base = wp(focus, camLat);
-    const want = new THREE.Vector3(
-      base.x - Math.sin(camHead) * CAM_BACK,
-      hill(focus) + CAM_H,
-      base.z + Math.cos(camHead) * CAM_BACK
+    // A wide screen sits the camera further back and higher, so the car isn't huge and the road
+    // ahead fills the width (portrait phones keep the tuned framing).
+    const wide = aspect > 1 ? Math.min(1.7, 1 + (aspect - 1) * 0.9) : 1;
+    let want = new THREE.Vector3(
+      base.x - Math.sin(camHead) * CAM_BACK * wide,
+      hill(focus) + CAM_H * wide,
+      base.z + Math.cos(camHead) * CAM_BACK * wide
     );
-    const look = wp(focus + LOOK_M, camLat * 0.6, 0);
+    let look = wp(focus + LOOK_M, camLat * 0.6, 0);
+    if (f.orbit >= 0 && meCar) {
+      // After the finish: a broadcast camera, low and to the side, slowly circling your car.
+      const carM = meCar.s / S_PER_M - carL / 2;
+      const at = wp(carM, latOf(meCar.x), 0);
+      const turn = 0.55 + Math.min(1.6, f.orbit * 0.16);
+      const ang = camHead + turn;
+      const r = 9 + Math.min(3, f.orbit * 0.5);
+      want = new THREE.Vector3(
+        at.x - Math.sin(ang) * r,
+        at.y + 2.4,
+        at.z + Math.cos(ang) * r
+      );
+      look = wp(carM + 1.5, latOf(meCar.x), 0.9);
+    }
     if (!camInit) {
       camPos.copy(want);
       camLook.copy(look);
@@ -1803,6 +1829,13 @@ export const createGlView = (
     camLook.lerp(look, ease(0.35, dt));
     camera.position.copy(camPos);
     camera.lookAt(camLook);
+    if (f.orbit >= 0) {
+      // Turn the view so your car sits in the part of the screen the finish panel leaves clear.
+      const k = Math.min(1, f.orbit / 1.2);
+      const tv = Math.tan((camera.fov * Math.PI) / 360);
+      camera.rotateY(-Math.atan((0.5 - f.clear.x) * 2 * tv * aspect) * k);
+      camera.rotateX(-Math.atan((0.5 - f.clear.y) * 2 * tv) * k);
+    }
     sky.position.copy(camPos);
 
     // What's near enough to draw.

@@ -1,50 +1,51 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import type { BoardView, DayPack, HintId, Hints } from '../shared/api';
+import { HINT_IDS, noHints } from '../shared/api';
 import { makeDriver } from '../shared/driver';
-import { LANES, LAPS, S_PER_M } from '../shared/physics';
-import type { DayPack, SubmitResult } from '../shared/api';
-import type { CarDayTally } from '../shared/verify';
+import { LANES, S_PER_M } from '../shared/physics';
 import type { Day } from '../shared/pool';
 import { asGhost, expertSkill, placeField, topRuns } from '../shared/pool';
 import type { InputKey, Placed, Recording } from '../shared/recording';
-import { formatGap, formatTime } from '../shared/recording';
+import { formatTime } from '../shared/recording';
 import type { Driver, Race } from '../shared/sim';
 import {
   createRace,
   finishPlace,
-  rivalTimeMs,
   runRace,
   step,
   toRecording,
 } from '../shared/sim';
-import { displayName, raceStory } from '../shared/story';
-import { corners, makeTrack, nextCorner } from '../shared/track';
-import type { Scene } from './frame';
+import { raceStory } from '../shared/story';
+import { makeTrack, nextCorner } from '../shared/track';
 import { lineup } from '../shared/lineup';
-import { sendRun, startRace } from './net';
+import type { Result } from './Finish';
+import { Finish } from './Finish';
+import type { Scene } from './frame';
+import { Leaderboard } from './Leaderboard';
+import { sendHint, sendRun, startRace } from './net';
+import type { Platform } from './platform';
+import { guessPlatform, watchPlatform } from './platform';
 import { isMuted, setMuted, sfx, unlock } from './sound';
+import type { HintCfg } from './Stage';
 import { Stage } from './Stage';
-import { colourFor, isMine } from './visuals';
+import { HelpIcon, HowToCard, Panel, SoundIcon } from './ui';
+import { isMine } from './visuals';
 
 const params = new URLSearchParams(window.location.search);
 const VIEW = params.get('view');
 const AUTO = params.get('drive') === 'bot';
 const AT = params.get('at');
 const MOMENT = params.get('moment');
+/** The race's environment. Day for every race today; `?theme=dark` shows the dusk scene. */
+const ENV =
+  params.get('env') === 'dusk' || params.get('theme') === 'dark'
+    ? 'dusk'
+    : 'day';
 
-type Result = {
-  race: Race;
-  rec: Recording;
-  place: number;
-  standings: { rec: Recording | null; ms: number; me: boolean }[];
-  story: string[];
-  dayBest: Recording | null;
-  /** The server's answer once the run is saved (null while sending, or in the local glimpse). */
-  saved: SubmitResult | null;
-  /** This run's rank by time on today's board, the rows shown, and the board's size. */
-  rank: number;
-  board: { rec: Recording; rank: number }[];
-  boardSize: number;
-};
+/** Five red lights, one every half second, then all out: go. */
+const LIGHTS = 5;
+const LIGHT_MS = 500;
+const HOLD_MS = 700;
 
 type Phase =
   | { k: 'grid' }
@@ -52,6 +53,8 @@ type Phase =
   | { k: 'race' }
   | { k: 'results'; result: Result }
   | { k: 'champions' };
+
+type Overlay = null | 'how' | 'board' | 'customize';
 
 const autopilot = (day: Day): Driver =>
   makeDriver(day.track, expertSkill(day.track, 'quick'), 'you-autopilot');
@@ -100,24 +103,79 @@ const findMoment = (
   return 600;
 };
 
+// Hints done, for players the server doesn't know (logged out, or the local glimpse).
+const HINTS_KEY = 'ss:hints';
+const PLATFORMS: readonly Platform[] = ['touch', 'keys'];
+const loadLocalHints = (): Hints => {
+  try {
+    const v: unknown = JSON.parse(localStorage.getItem(HINTS_KEY) ?? 'null');
+    const out = noHints();
+    if (typeof v !== 'object' || v === null) return out;
+    for (const p of PLATFORMS) {
+      const list: unknown = p in v ? Reflect.get(v, p) : null;
+      if (Array.isArray(list))
+        out[p] = HINT_IDS.filter((h) => list.includes(h));
+    }
+    return out;
+  } catch {
+    return noHints();
+  }
+};
+const saveLocalHints = (h: Hints): void => {
+  try {
+    localStorage.setItem(HINTS_KEY, JSON.stringify(h));
+  } catch {
+    // Private window or storage blocked: the hints show again next time.
+  }
+};
+
 export const App = ({ pack, online }: { pack: DayPack; online: boolean }) => {
   const SEED = pack.seed;
-  const [theme, setTheme] = useState<string>(params.get('theme') ?? 'light');
-  const [ghostsOn, setGhostsOn] = useState(params.get('ghosts') !== 'off');
   const [sound, setSound] = useState(!isMuted());
-  // Your runs: your best from earlier today (from the server), then this session's.
-  const [mine, setMine] = useState<Recording[]>(() =>
-    pack.me.best ? [pack.me.best] : []
+  const [platform, setPlatform] = useState<Platform>(guessPlatform);
+  useEffect(() => watchPlatform(setPlatform), []);
+
+  // Logged in on Reddit (or the local glimpse, which plays as if you were; nothing is saved).
+  const loggedIn = !online || pack.me.name !== null;
+  // Your ranked race today: the first that finishes. Every race after it is practice.
+  const [rankedRun, setRankedRun] = useState<Recording | null>(pack.me.ranked);
+  const [rankedRank, setRankedRank] = useState<number | null>(pack.me.rank);
+  // (`?view=practice` shows a practice result in the local glimpse.)
+  const [rankedDone, setRankedDone] = useState(
+    pack.me.ranked !== null || VIEW === 'practice'
   );
-  // Attempts today, across sessions: your next run's id is prefix + (attempts + 1).
+  const [saving, setSaving] = useState(false);
+  const nextRanked = loggedIn && !rankedDone;
+  // Races this session (for run ids and a fresh draw of strangers each time).
   const [attempts, setAttempts] = useState(pack.me.attempts);
   const [phase, setPhase] = useState<Phase>({ k: 'grid' });
+  const [overlay, setOverlay] = useState<Overlay>(null);
+  const [go, setGo] = useState(false);
   const [startLane, setStartLane] = useState(1);
   const [raceKey, setRaceKey] = useState(0);
 
+  // Hints done, per platform: from the server when logged in, else from this device.
+  const serverHints = online && pack.me.name !== null;
+  const [hints, setHints] = useState<Hints>(() =>
+    serverHints ? pack.me.hints : loadLocalHints()
+  );
+  const hintsRef = useRef(hints);
+  const hintDone = useCallback(
+    (id: HintId): void => {
+      const cur = hintsRef.current;
+      if (cur[platform].includes(id)) return;
+      const next = { ...cur, [platform]: [...cur[platform], id] };
+      hintsRef.current = next;
+      setHints(next);
+      if (serverHints) sendHint(platform, id);
+      else saveLocalHints(next);
+    },
+    [platform, serverHints]
+  );
+
   useEffect(() => {
-    document.documentElement.dataset.theme = theme;
-  }, [theme]);
+    document.documentElement.dataset.env = ENV;
+  }, []);
 
   // The day: real runs from the server, bots to fill the field. Nothing is simulated.
   const day = useMemo(
@@ -133,8 +191,9 @@ export const App = ({ pack, online }: { pack: DayPack; online: boolean }) => {
   const track = day.track;
   const scene = useMemo((): Scene => ({ track }), [track]);
 
+  // Your one run in the day's pool is your ranked race (practice races never join it).
+  const mine = useMemo(() => (rankedRun ? [rankedRun] : []), [rankedRun]);
   const pool = useMemo(() => [...day.pool, ...mine], [day, mine]);
-  // Traps spent today: by the day's drivers, then by your own earlier attempts.
   const spent = useMemo(
     () => [...day.spent, ...mine.flatMap((r) => r.hits)],
     [day, mine]
@@ -145,7 +204,6 @@ export const App = ({ pack, online }: { pack: DayPack; online: boolean }) => {
     () => lineup(day.pool, day.house, mine, `${SEED}:${attempts}`),
     [day, mine, attempts, SEED]
   );
-  // The field lines up on a grid around your start lane; the top-3 ghosts start on your spot.
   const placed = useMemo(
     () => placeField(field, startLane),
     [field, startLane]
@@ -155,72 +213,88 @@ export const App = ({ pack, online }: { pack: DayPack; online: boolean }) => {
     [ghostRecs, startLane]
   );
   const realInField = field.filter((r) => !r.house).length;
-  // Today's board: every run ranked by time.
+  const ranking = useMemo(() => topRuns(pool, pool.length), [pool]);
   const rankOf = useMemo(
-    () => new Map(topRuns(pool, pool.length).map((r, i) => [r.id, i + 1])),
-    [pool]
+    () => new Map(ranking.map((r, i) => [r.id, i + 1])),
+    [ranking]
   );
 
   const finish = useCallback(
     (r: Race): void => {
+      const ranked = nextRanked;
       const rec = toRecording(
         r,
         `${pack.me.prefix}${attempts + 1}`,
         pack.me.name ?? 'you',
         false
       );
-      const all = [
-        // Times in this race: a rival held up in traffic finishes later than its recording.
-        ...r.field.map((p, i) => ({
-          rec: p.rec,
-          ms: rivalTimeMs(r, i),
-          me: false,
-        })),
-        { rec: null, ms: rec.timeMs, me: true },
-      ].sort((a, b) => a.ms - b.ms);
-      const ranked = topRuns([...pool, rec], pool.length + 1);
-      const best = ranked[0] ?? null;
-      const rank = ranked.indexOf(rec) + 1;
+      // A ranked race joins the day's board; practice is compared with your ranked race.
+      const board = ranked ? topRuns([...pool, rec], pool.length + 1) : ranking;
+      const rank = ranked ? board.indexOf(rec) + 1 : (rankedRank ?? 0);
+      const leader = board[0] && board[0] !== rec ? board[0] : null;
       const result: Result = {
         race: r,
         rec,
+        ranked,
         place: finishPlace(r),
-        standings: all,
+        of: r.field.length + 1,
         story: raceStory(r),
-        dayBest: best,
-        saved: null,
         rank,
-        board: ranked
-          .map((x, i) => ({ rec: x, rank: i + 1 }))
-          .filter((x) => x.rank <= 3 || Math.abs(x.rank - rank) <= 2),
-        boardSize: ranked.length,
+        boardSize: ranked
+          ? board.length
+          : Math.max(pack.boardSize, board.length),
+        leader,
+        saved: null,
+        rankedRun,
+        top3: board.slice(0, 3),
       };
-      setMine((m) => [...m, rec]);
       setAttempts((n) => n + 1);
       setPhase({ k: 'results', result });
-      // Save the run: your car joins the next drivers' fields (if it's your best), and your traps
-      // and the traps you hit count for everyone after you.
-      if (online && !VIEW)
-        void sendRun(rec).then((saved) => {
-          if (!saved) return;
-          setPhase((p) =>
-            p.k === 'results' && p.result.rec === rec
-              ? {
-                  k: 'results',
-                  result: {
-                    ...p.result,
-                    saved,
-                    // The server's board is the whole day (the client may hold a sample).
-                    ...(saved.saved
-                      ? { rank: saved.rank, boardSize: saved.boardSize }
-                      : {}),
-                  },
-                }
-              : p
-          );
-        });
+      if (!ranked) return;
+      if (!online || VIEW) {
+        // The local glimpse: your first race plays as ranked, then practice (nothing is saved).
+        setRankedDone(true);
+        setRankedRun(rec);
+        setRankedRank(rank);
+        return;
+      }
+      setSaving(true);
+      void sendRun(rec).then((saved) => {
+        setSaving(false);
+        const already = saved?.reason?.includes('already') ?? false;
+        if (saved?.saved) {
+          setRankedDone(true);
+          setRankedRun(rec);
+          setRankedRank(saved.rank);
+        } else if (already) setRankedDone(true);
+        setPhase((p) =>
+          p.k === 'results' && p.result.rec === rec
+            ? {
+                k: 'results',
+                result: {
+                  ...p.result,
+                  saved,
+                  ...(saved?.saved
+                    ? { rank: saved.rank, boardSize: saved.boardSize }
+                    : {}),
+                },
+              }
+            : p
+        );
+      });
     },
-    [attempts, online, pack.me.name, pack.me.prefix, pool]
+    [
+      attempts,
+      nextRanked,
+      online,
+      pack.boardSize,
+      pack.me.name,
+      pack.me.prefix,
+      pool,
+      rankedRank,
+      rankedRun,
+      ranking,
+    ]
   );
 
   // The live race object for the current attempt.
@@ -236,7 +310,7 @@ export const App = ({ pack, online }: { pack: DayPack; online: boolean }) => {
   // Quick looks from the URL.
   const [frozen, setFrozen] = useState(false);
   const quickLook = (): void => {
-    if (VIEW === 'results' || VIEW === 'champions') {
+    if (VIEW === 'results' || VIEW === 'practice' || VIEW === 'champions') {
       const r = runRace(track, placed, autopilot(day), undefined, 1, spent);
       finish(r);
       if (VIEW === 'champions')
@@ -259,37 +333,57 @@ export const App = ({ pack, online }: { pack: DayPack; online: boolean }) => {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  const begin = (): void => {
+  const begin = useCallback((): void => {
     unlock();
-    if (online) startRace();
-    setPhase({ k: 'count', n: 3 });
-  };
+    setOverlay(null);
+    // Only a ranked race needs the server's clock (its real-time check).
+    if (online && nextRanked) startRace();
+    setPhase({ k: 'count', n: 1 });
+  }, [online, nextRanked]);
+
+  // The start lights: one more every half second, then all out and go.
   useEffect(() => {
     if (phase.k !== 'count') return;
-    sfx.beep(phase.n === 0);
+    sfx.beep(false);
     const id = window.setTimeout(
-      () =>
-        setPhase(
-          phase.n === 0 ? { k: 'race' } : { k: 'count', n: phase.n - 1 }
-        ),
-      phase.n === 0 ? 350 : 650
+      () => {
+        if (phase.n < LIGHTS) setPhase({ k: 'count', n: phase.n + 1 });
+        else {
+          sfx.beep(true);
+          setGo(true);
+          setPhase({ k: 'race' });
+        }
+      },
+      phase.n < LIGHTS ? LIGHT_MS : HOLD_MS
     );
     return () => window.clearTimeout(id);
   }, [phase]);
-
-  // Enter starts the race from the start card.
   useEffect(() => {
-    if (phase.k !== 'grid') return;
+    if (!go) return;
+    const id = window.setTimeout(() => setGo(false), 800);
+    return () => window.clearTimeout(id);
+  }, [go]);
+
+  const again = useCallback((): void => {
+    setRaceKey((n) => n + 1);
+    setOverlay(null);
+    setPhase({ k: 'grid' });
+  }, []);
+
+  // Enter starts from the grid. (On the results, the focused Practice button takes Enter or Space.)
+  useEffect(() => {
+    if (overlay) return;
+    if (phase.k !== 'grid' && phase.k !== 'results') return;
     const kd = (e: KeyboardEvent): void => {
-      if (e.key !== 'Enter' || e.repeat) return;
-      e.preventDefault();
-      unlock();
-      if (online) startRace();
-      setPhase({ k: 'count', n: 3 });
+      if (e.repeat) return;
+      if (phase.k === 'grid' && e.key === 'Enter') {
+        e.preventDefault();
+        begin();
+      }
     };
     window.addEventListener('keydown', kd);
     return () => window.removeEventListener('keydown', kd);
-  }, [phase.k, online]);
+  }, [phase.k, overlay, begin]);
 
   const preStart = (k: InputKey): void => {
     setStartLane((l) =>
@@ -298,15 +392,47 @@ export const App = ({ pack, online }: { pack: DayPack; online: boolean }) => {
     sfx.swipe();
   };
 
-  const again = (): void => {
-    setRaceKey((n) => n + 1);
-    setPhase({ k: 'grid' });
-  };
-
   const started = phase.k === 'race' || phase.k === 'results';
   const live = phase.k !== 'champions';
   const champField = useMemo(() => placeField(topRuns(pool, 5)), [pool]);
-  const hasRuns = pool.length > 0;
+
+  // The board as this client knows it (the local glimpse; on Reddit until the server answers).
+  const localBoard = useMemo((): BoardView => {
+    const rows = ranking.slice(0, 25).map((r, i) => ({
+      rank: i + 1,
+      name: r.name,
+      timeMs: r.timeMs,
+      me: isMine(r),
+    }));
+    const me = ranking.findIndex((r) => isMine(r));
+    return {
+      seed: SEED,
+      size: ranking.length,
+      top: rows,
+      around: [],
+      myRank: me >= 0 ? me + 1 : null,
+    };
+  }, [ranking, SEED]);
+
+  const hintCfg = useMemo(
+    (): HintCfg => ({
+      on: phase.k === 'race' && !AUTO && !frozen,
+      platform,
+      seen: new Set(hints[platform]),
+      onDone: hintDone,
+    }),
+    [phase.k, frozen, platform, hints, hintDone]
+  );
+
+  const gridNote = !loggedIn
+    ? 'Log in to race for the board. This one is practice.'
+    : !nextRanked
+      ? rankedRun
+        ? `Your race today is in: #${rankedRank ?? '?'} · ${formatTime(rankedRun.timeMs)}. This one is practice.`
+        : 'Your race today is in. This one is practice.'
+      : realInField === 0
+        ? "No one has raced today yet: you're up against bots. One race counts."
+        : `${realInField} of ${field.length} cars are redditors from earlier today. One race counts.`;
 
   return (
     <div className="app" data-phase={phase.k}>
@@ -314,10 +440,11 @@ export const App = ({ pack, online }: { pack: DayPack; online: boolean }) => {
         <Stage
           key={`live-${raceKey}-${startLane}`}
           scene={scene}
-          theme={theme}
+          env={ENV}
           ghosts={ghosts}
-          ghostsOn={ghostsOn}
+          ghostsOn
           rankOf={rankOf}
+          hints={hintCfg}
           onPreStart={preStart}
           mode={{
             k: 'live',
@@ -333,281 +460,150 @@ export const App = ({ pack, online }: { pack: DayPack; online: boolean }) => {
         <Stage
           key="champions"
           scene={scene}
-          theme={theme}
+          env={ENV}
           ghosts={[]}
           ghostsOn={false}
           rankOf={rankOf}
+          hints={{ ...hintCfg, on: false }}
           mode={{ k: 'champions', field: champField, onDone: () => {} }}
         />
       )}
 
       <div className="toolbar">
-        {live && ghosts.length > 0 && (
+        {(phase.k === 'grid' || phase.k === 'results') && (
           <button
             type="button"
-            className="chip"
-            data-on={ghostsOn ? 1 : 0}
-            onClick={() => setGhostsOn((g) => !g)}
-            aria-pressed={ghostsOn}
+            className="icon-btn"
+            aria-label="How to play"
+            onClick={() => setOverlay((o) => (o === 'how' ? null : 'how'))}
           >
-            Top 3 {ghostsOn ? 'on' : 'off'}
+            <HelpIcon />
           </button>
         )}
         <button
           type="button"
-          className="chip icon"
+          className="icon-btn"
           aria-label={sound ? 'Sound off' : 'Sound on'}
           onClick={() => {
             setMuted(sound);
             setSound(!sound);
           }}
         >
-          {sound ? '♪' : '×'}
-        </button>
-        <button
-          type="button"
-          className="chip icon"
-          aria-label="Switch colours"
-          onClick={() => setTheme((t) => (t === 'dark' ? 'light' : 'dark'))}
-        >
-          ◐
+          <SoundIcon on={sound} />
         </button>
       </div>
 
-      {phase.k === 'grid' && (
-        <div className="card start">
-          <h1>Slipstream</h1>
-          <p className="lede">
-            Today · {LAPS} laps ·{' '}
-            {[...new Set(corners(track).map((c) => c.name))].join(', ')}
-          </p>
-          <p>
-            {realInField === 0 ? (
-              <>
-                No one has raced today yet: the grid is <b>bots</b>. Your run
-                becomes a <b>solid car</b> in the next drivers' races.
-              </>
-            ) : (
-              <>
-                {realInField} of the {field.length} cars on the grid drove
-                earlier today
-                {realInField < field.length ? ', bots fill the rest' : ''}.{' '}
-                <b>They're solid</b>: they hold you up, and you can ride their
-                slipstream.
-              </>
-            )}
-            {ghosts.length > 0 &&
-              ` The see-through ghost${ghosts.length === 1 ? ' is' : 's are'} today's top ${ghosts.length === 1 ? 'run' : ghosts.length}, starting with you.`}
-          </p>
-          {pack.me.yesterday && (
-            <p className="carday-line">
-              <b>Yesterday</b> #{pack.me.yesterday.rank} of{' '}
-              {pack.me.yesterday.boardSize} ·{' '}
-              {formatTime(pack.me.yesterday.bestMs)}.{' '}
-              {tallyText(pack.me.yesterday.carDay, 'Your car')}
-            </p>
-          )}
-          {pack.me.carDay && (
-            <p className="carday-line">
-              <b>Today so far</b> {tallyText(pack.me.carDay, 'Your car')}
-            </p>
-          )}
-          <p className="how">
-            <span>Swipe ← → to change lane, slide on for more</span>
-            <span>Hold to brake to your lane's number</span>
-            <span>
-              Drive through a gold crate for a trap, swipe ↓ to drop it
+      {phase.k === 'grid' && overlay === null && (
+        <div className="grid-bar">
+          <p className="grid-note">
+            <span
+              className="badge"
+              data-kind={nextRanked ? 'ranked' : 'practice'}
+            >
+              {nextRanked ? "Today's race" : 'Practice'}
             </span>
-            <span>
-              Keys: ← → lane (Shift: across) · Space brake · Enter trap
-            </span>
+            {gridNote}
           </p>
-          <div className="row center">
-            <button type="button" className="go" onClick={begin}>
-              Start
+          <div className="grid-row">
+            <div className="lane-pick" aria-label="Start lane">
+              <button
+                type="button"
+                className="icon-btn"
+                aria-label="Start one lane left"
+                disabled={startLane === 0}
+                onClick={() => preStart('L')}
+              >
+                ‹
+              </button>
+              <span>
+                <small>Lane</small>
+                <b>{startLane + 1}</b>
+                <span className="hud-of">/{LANES}</span>
+              </span>
+              <button
+                type="button"
+                className="icon-btn"
+                aria-label="Start one lane right"
+                disabled={startLane === LANES - 1}
+                onClick={() => preStart('R')}
+              >
+                ›
+              </button>
+            </div>
+            <button type="button" className="btn-race" onClick={begin}>
+              <span>Start</span>
             </button>
-            <span className="small">
-              Swipe (or ← →) to pick your start lane: {startLane + 1} of {LANES}{' '}
-              · Enter to start
-            </span>
           </div>
         </div>
       )}
-      {phase.k === 'count' && (
-        <div className="count">{phase.n === 0 ? 'Go' : phase.n}</div>
+
+      {(phase.k === 'count' || go) && (
+        <div className="lights" data-go={go ? 1 : 0} aria-live="assertive">
+          <div className="lights-row">
+            {Array.from({ length: LIGHTS }, (_, i) => (
+              <i key={i} data-on={phase.k === 'count' && i < phase.n ? 1 : 0} />
+            ))}
+          </div>
+          {go && <b className="go">Go!</b>}
+        </div>
       )}
-      {phase.k === 'results' && (
-        <Results
+
+      {phase.k === 'results' && overlay === null && (
+        <Finish
           result={phase.result}
-          onAgain={again}
-          onChampions={() => setPhase({ k: 'champions' })}
-          poolSize={day.pool.length}
           online={online}
+          loggedIn={loggedIn}
+          saving={saving}
+          nextRanked={nextRanked}
           carDay={pack.me.carDay}
+          onAgain={again}
+          onBoard={() => setOverlay('board')}
+          onCustomize={() => setOverlay('customize')}
         />
       )}
+
+      {overlay === 'how' && (
+        <HowToCard platform={platform} onClose={() => setOverlay(null)} />
+      )}
+      {overlay === 'board' && (
+        <Leaderboard
+          online={online}
+          localToday={localBoard}
+          onClose={() => setOverlay(null)}
+        />
+      )}
+      {overlay === 'customize' && (
+        <Panel
+          title="Your car"
+          kind="customize"
+          onClose={() => setOverlay(null)}
+        >
+          <p className="cz-lead">
+            This is the car other redditors will race against.
+          </p>
+          <p className="cz-text">
+            Your look goes with your race into their grids, today and every day
+            after. On their screens your car is solid: it can tow them, or hold
+            them up.
+          </p>
+          <div className="cz-car" aria-hidden="true">
+            <i />
+          </div>
+          <p className="cz-soon">
+            Choosing your car and its colours comes next.
+          </p>
+        </Panel>
+      )}
+
       {phase.k === 'champions' && (
         <div className="champ-head">
           <b>Race of Champions</b>
           <span>Today's 5 fastest runs, together</span>
-          <button type="button" className="chip" onClick={again}>
-            Race again
+          <button type="button" className="btn-ghost" onClick={again}>
+            Back
           </button>
         </div>
       )}
-      {phase.k === 'champions' && !hasRuns && (
-        <div className="card">No runs yet today.</div>
-      )}
     </div>
   );
-};
-
-const Results = ({
-  result,
-  onAgain,
-  onChampions,
-  poolSize,
-  online,
-  carDay,
-}: {
-  result: Result;
-  onAgain: () => void;
-  onChampions: () => void;
-  poolSize: number;
-  online: boolean;
-  carDay: CarDayTally | null;
-}) => {
-  const {
-    rec,
-    place,
-    standings,
-    story,
-    dayBest,
-    saved,
-    rank,
-    board,
-    boardSize,
-  } = result;
-  const n = standings.length;
-  const best = dayBest && dayBest.id !== rec.id ? dayBest : null;
-  const ord = (k: number): string => ['st', 'nd', 'rd'][k - 1] ?? 'th';
-  return (
-    <div className="card results">
-      <div className="res-head">
-        <div className="place">
-          <small>#</small>
-          {rank}
-          <small> of {boardSize} today</small>
-        </div>
-        <div className="res-time">
-          <b>{formatTime(rec.timeMs)}</b>
-          <span>
-            {best && isMine(best)
-              ? `${formatGap(rec.timeMs - best.timeMs)} to your best today`
-              : best
-                ? `${formatGap(rec.timeMs - best.timeMs)} to #1 (${displayName(best.name, best.house)})`
-                : poolSize === 0
-                  ? 'First run of the day: yours is the time to beat'
-                  : 'Fastest run of the day!'}
-          </span>
-          <span>
-            Race: {place}
-            {ord(place)} of {n}
-          </span>
-        </div>
-      </div>
-      {story.length > 0 && (
-        <ul className="story">
-          {story.map((s) => (
-            <li key={s}>{s}</li>
-          ))}
-        </ul>
-      )}
-      <ol className="day-board">
-        {board.map((b, i) => (
-          <li
-            key={b.rec.id}
-            data-me={b.rec === rec ? 1 : 0}
-            data-gap={i > 0 && b.rank - (board[i - 1]?.rank ?? 0) > 1 ? 1 : 0}
-          >
-            <span className="rk">#{b.rank}</span>
-            <i
-              style={{
-                background: isMine(b.rec)
-                  ? 'var(--c-me)'
-                  : colourFor(b.rec.name),
-              }}
-            />
-            <span className="nm">
-              {b.rec === rec
-                ? 'You'
-                : isMine(b.rec)
-                  ? 'You (earlier)'
-                  : displayName(b.rec.name, b.rec.house)}
-            </span>
-            <time>{formatTime(b.rec.timeMs)}</time>
-          </li>
-        ))}
-      </ol>
-      <div className="carday">
-        <b>Your car's day</b>
-        {carDay && <span>So far: {tallyText(carDay, 'Your car')}</span>}
-        {!online ? (
-          <span>
-            Local glimpse: nothing is saved. On Reddit, your run joins the next
-            drivers' fields at your pace.
-          </span>
-        ) : saved === null ? (
-          <span>Saving your run…</span>
-        ) : !saved.saved ? (
-          <span>{saved.reason ?? 'Your run was not saved.'}</span>
-        ) : saved.improved ? (
-          <span>
-            Saved. Your car joins the next drivers' fields at your pace: it can
-            tow them, or hold them up. Check back later today, or tomorrow, for
-            how it did.
-          </span>
-        ) : (
-          <span>
-            Saved. Your best run today stays your car in other drivers' fields.
-          </span>
-        )}
-        {rec.traps.length > 0 && (
-          <span className="traps-line">
-            You dropped {rec.traps.length} trap
-            {rec.traps.length === 1 ? '' : 's'}: lying in wait for the drivers
-            after you.
-          </span>
-        )}
-      </div>
-      <div className="row">
-        <button type="button" className="go" onClick={onAgain}>
-          Race again
-        </button>
-        <button type="button" className="ghost-btn" onClick={onChampions}>
-          Race of Champions
-        </button>
-      </div>
-      <small className="inputs">
-        {rec.inputs.filter((i) => i.k !== 'b').length} inputs
-      </small>
-    </div>
-  );
-};
-
-/** "Your car raced 7 times: won 2, podium 5, towed others for 4.1 s … It beat u/a. Its traps spun u/c." */
-const tallyText = (t: CarDayTally | null, who: string): string => {
-  if (!t || t.raced === 0) return `${who} hasn't been in anyone's race yet.`;
-  const parts = [
-    `${who} raced ${t.raced} time${t.raced === 1 ? '' : 's'}: won ${t.won}, podium ${t.podiums}, towed others for ${(t.towedMs / 1000).toFixed(1)} s and held them up for ${(t.heldMs / 1000).toFixed(1)} s.`,
-  ];
-  if (t.beat.length)
-    parts.push(
-      `It beat ${t.beat.map((n) => displayName(n, false)).join(', ')}.`
-    );
-  if (t.trapped.length)
-    parts.push(
-      `Its traps spun ${t.trapped.map((n) => displayName(n, false)).join(', ')}.`
-    );
-  return parts.join(' ');
 };

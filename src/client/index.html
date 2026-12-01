@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="en" data-theme="light">
+<html lang="en" data-env="day">
   <head>
     <meta charset="UTF-8" />
     <meta
@@ -7,17 +7,69 @@
       content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover"
     />
     <title>Slipstream</title>
+    <link rel="stylesheet" href="./styles/fonts.css" />
     <link rel="stylesheet" href="./styles/tokens.css" />
     <link rel="stylesheet" href="./styles/boot.css" />
     <link rel="stylesheet" href="./styles/app.css" />
   </head>
   <body>
-    <!-- Static first paint: shown before any script runs; boot.ts moves the bar and removes it. -->
+    <!-- Static first paint: shown before any script runs; boot.ts drives the lap and removes it. -->
     <div id="boot" class="boot" role="status" aria-live="polite">
-      <div class="boot-road" aria-hidden="true"><i></i><i></i><i></i></div>
-      <h1 class="boot-name">Slipstream</h1>
-      <p class="boot-tag">Race today's drivers. Their cars are solid.</p>
-      <div class="boot-track" aria-hidden="true"><div id="boot-bar" class="boot-bar"></div></div>
+      <div class="floor" aria-hidden="true"></div>
+      <div class="boot-wheel" aria-hidden="true">
+        <svg viewBox="-50 -50 100 100">
+          <circle class="w-tyre" r="48" />
+          <circle class="w-tread" r="44" />
+          <circle class="w-rim" r="31" />
+          <circle class="w-well" r="27" />
+          <g>
+            <path class="w-spoke" d="M-4 -8 L-3 -28 L3 -28 L4 -8 Z" />
+            <path
+              class="w-spoke"
+              d="M-4 -8 L-3 -28 L3 -28 L4 -8 Z"
+              transform="rotate(72)"
+            />
+            <path
+              class="w-spoke"
+              d="M-4 -8 L-3 -28 L3 -28 L4 -8 Z"
+              transform="rotate(144)"
+            />
+            <path
+              class="w-spoke"
+              d="M-4 -8 L-3 -28 L3 -28 L4 -8 Z"
+              transform="rotate(216)"
+            />
+            <path
+              class="w-spoke"
+              d="M-4 -8 L-3 -28 L3 -28 L4 -8 Z"
+              transform="rotate(288)"
+            />
+          </g>
+          <circle class="w-hub" r="10" />
+          <circle class="w-nut" r="3.5" />
+        </svg>
+      </div>
+      <h1 class="wordmark"><span>Slip</span><span>stream</span></h1>
+      <p class="tagline">
+        Today's redditors are already on the grid. Catch them.
+      </p>
+      <div class="boot-lap" aria-hidden="true">
+        <svg viewBox="0 0 200 100">
+          <path
+            id="boot-road"
+            class="lap-road"
+            d="M52 22 H148 A28 28 0 0 1 148 78 H52 A28 28 0 0 1 52 22 Z"
+          />
+          <path
+            id="boot-done"
+            class="lap-done"
+            pathLength="1"
+            d="M52 22 H148 A28 28 0 0 1 148 78 H52 A28 28 0 0 1 52 22 Z"
+          />
+          <g id="boot-flag" class="lap-flag"></g>
+          <circle id="boot-car" class="lap-car" r="5" cx="52" cy="22" />
+        </svg>
+      </div>
       <p id="boot-label" class="boot-label">Loading…</p>
     </div>
     <div id="root"></div>

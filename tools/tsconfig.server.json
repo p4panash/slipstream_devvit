@@ -11,6 +11,9 @@
   "include": [
     "../src/server/**/*"
   ],
+  "exclude": [
+    "../src/server/**/*.test.ts"
+  ],
   "references": [
     {
       "path": "./tsconfig.shared.json"

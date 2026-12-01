@@ -1,6 +1,7 @@
 // Screenshots with headless Chromium (dev tool, not shipped). Needs playwright@1.57.0 installed
 // outside the repo; run with PW pointing at that folder while `npm run dev` is up:
 //   PW=/path/to/scratch node tools/shoot.mjs <outDir> '[["name","query",390,844,1500,"step;step"]]'
+// SCHEME=dark shoots in dark mode (prefers-color-scheme), as Reddit's dark theme would.
 // Steps: "click:Text" clicks a button by name, "wait:ms", "key:ArrowLeft", "hold:ms" holds Space.
 import { createRequire } from 'node:module';
 const { chromium } = createRequire(`${process.env.PW}/`)('playwright');
@@ -9,7 +10,11 @@ const [outDir, spec] = process.argv.slice(2);
 const shots = JSON.parse(spec);
 const browser = await chromium.launch({ executablePath: exe });
 for (const [name, q, w, h, wait, steps = ''] of shots) {
-  const page = await browser.newPage({ viewport: { width: w, height: h }, deviceScaleFactor: 2 });
+  const page = await browser.newPage({
+    viewport: { width: w, height: h },
+    deviceScaleFactor: w > 900 ? 1 : 2,
+    colorScheme: process.env.SCHEME === 'dark' ? 'dark' : 'light',
+  });
   const errs = [];
   page.on('pageerror', (e) => errs.push(String(e)));
   page.on('console', (m) => { if (m.type() === 'error') errs.push(m.text()); });

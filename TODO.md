@@ -50,7 +50,20 @@
 - **Pick your car.** Ask the player to choose a car (the ten in `src/client/cars.ts`) and a
   styling (colour, maybe a stripe or roof colour), store both with each run, and draw recordings
   and ghosts in their driver's car and styling. Today rivals get a model from their name and
-  yours comes from `?car=`.
+  yours comes from `?car=`. Now part of the UI overhaul (`plans/ui-overhaul.md` §11): only after
+  a race, only when logged in, explaining that your look is what others race against.
+
+- **Dusk and night environments.** The ◐ button is going (1 Dec): the menus follow Reddit's
+  light or dark mode, and dusk and night become environments of new races (by day or circuit),
+  not a colour switch. The dusk tokens (`--a-*` under dark) are the starting point.
+
+## Later
+
+- **Race of Champions** (dropped from the UI for now, the user, 1 Dec). Today's top 5 runs race
+  each other as solid traffic and you watch (camera on the leader). The code stays
+  (`?view=champions`); its button leaves the results. Ideas for when it comes back: a TV-style
+  broadcast (timing tower, podium), "Race the champions" (you start behind the top 5), and a post
+  at day rollover with yesterday's champions.
 
 ## Open
 

@@ -1,7 +1,9 @@
 import { Hono } from 'hono';
 import {
+  getBoard,
   getDay,
   getSummary,
+  saveHint,
   seedForPost,
   startRun,
   submitRun,
@@ -52,5 +54,32 @@ api.post('/run', async (c) => {
   } catch (error) {
     console.error('run failed:', error);
     return c.json({ error: 'Could not save the run' }, 500);
+  }
+});
+
+/** A day's board: `?day=today` (default) or `yesterday`. */
+api.get('/board', async (c) => {
+  try {
+    const which = c.req.query('day') === 'yesterday' ? 'yesterday' : 'today';
+    return c.json(await getBoard(seedForPost(), which));
+  } catch (error) {
+    console.error('board failed:', error);
+    return c.json({ error: 'Could not load the board' }, 500);
+  }
+});
+
+/** A hint's action was done on a platform: `{ platform, hint }`. */
+api.post('/hint', async (c) => {
+  let body: unknown;
+  try {
+    body = await c.req.json();
+  } catch {
+    return c.json({ ok: false }, 400);
+  }
+  try {
+    return c.json({ ok: await saveHint(body) });
+  } catch (error) {
+    console.error('hint failed:', error);
+    return c.json({ ok: false }, 500);
   }
 });

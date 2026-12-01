@@ -1,92 +1,69 @@
-/* Slipstream colour tokens. Winter dusk (dark) is the home look; a snowy afternoon is the light scheme.
-   The 3D view (gl.ts) reads the --a-* tokens, so the road redraws in either scheme. */
-:root,
-:root[data-theme='dark'] {
-  --bg: #0f1424;
-  --panel: rgba(20, 27, 48, 0.94);
-  --panel-line: rgba(140, 160, 210, 0.22);
-  --text: #eef2fb;
-  --muted: #9aa7c4;
-  --accent: #ffb347;
-  --accent-text: #22160a;
-  --good: #7fe0b0;
-  --bad: #ff6b6b;
-  --radius: 14px;
+/* Slipstream colour tokens, in two layers.
+   - UI (menus, HUD, cards): follow Reddit's light or dark mode (prefers-color-scheme).
+   - Scene (--a-*, read by the 3D view in gl.ts): belong to the race's environment
+     (data-env on <html>: "day" today; "dusk" kept for later night and dusk races). */
 
-  --c-wind-hot: #7cf3ff;
-  --c-me: #ff8a2a;
-  /* The 3D view (gl.ts): a vivid dusk. */
-  --a-sky-top: #2a1f5c;
-  --a-sky-low: #ff8a6b;
-  --a-haze: rgba(255, 170, 150, 0.55);
-  --a-ridge-far: #5a4a8f;
-  --a-ridge-near: #3b3470;
-  --a-ridge-snow: #f3d9e6;
-  --a-snow-a: #c9c6ea;
-  --a-snow-b: #b6b2de;
-  --a-road-a: #3a3756;
-  --a-road-b: #34314f;
-  --a-kerb-a: #ff3e4d;
-  --a-kerb-b: #f6f3ff;
-  --a-edge: #f6f3ff;
-  --a-lane: rgba(246, 243, 255, 0.8);
-  --a-line: rgba(46, 230, 106, 0.8);
-  --a-line-warn: #ffd60a;
-  --a-line-brake: #ff2a2a;
-  --a-pine: #1f5a5a;
-  --a-pine-hi: #27706a;
-  --a-pine-snow: #eef0ff;
-  --a-trunk: #5a3828;
-  --a-post: #2a2840;
-  --a-lamp-head: #ffe9a8;
-  --a-lamp-glow: rgba(255, 214, 130, 0.28);
-  --a-chevron: #ff3e4d;
-  --a-chevron-arrow: #ffffff;
-  --a-chalet: #8a4a2f;
-  --a-chalet-roof: #f6f3ff;
-  --a-window: #ffd27a;
-  --a-shadow: rgba(20, 10, 40, 0.35);
-  --a-glass: #2b3150;
-  --a-tail: #a0202c;
-  --a-brake: #ff2a2a;
-  --a-me: #ff7a1a;
-  --a-headlight: #fff6d8;
-  --a-oil: #141220;
-  --a-cone: #ff7a1a;
-  --a-trap: #ff2fa8;
-  --a-trap-hi: #ffe0f3;
-  --a-crate: #f2a516;
-  --a-crate-hi: #ffd76a;
-  --a-draft: #23e0ff;
-  --a-sling: #7df7ff;
-  --a-ghost-gold: #ffcf3f;
-  --a-ghost-silver: #d9dee8;
-  --a-ghost-bronze: #d98a4a;
-  --a-ghost-text: #1c1a24;
-  --a-brake-band: #ff2a2a;
-  --a-tag-bg: rgba(20, 16, 40, 0.82);
-  --a-tag-text: #ffffff;
-  --a-tag-alert: #ff2a4a;
-  --a-check-a: #ffffff;
-  --a-check-b: #1b1830;
-  --a-banner: #ff3e4d;
-  --a-banner-text: #ffffff;
-  color-scheme: dark;
+:root {
+  --bg: #e9eef6;
+  --panel: rgba(255, 255, 255, 0.9);
+  --panel-solid: #ffffff;
+  --panel-line: rgba(23, 32, 58, 0.14);
+  --text: #121a2e;
+  --muted: #56627c;
+  --accent: #ff6a00;
+  --accent-text: #ffffff;
+  --accent-soft: rgba(255, 106, 0, 0.14);
+  --good: #12925a;
+  --bad: #e0262f;
+  --info: #0a8fc2;
+  --wind: #00a6d6;
+  --me: #ff6a00;
+  --gold: #f2b705;
+  --silver: #aab4c3;
+  --bronze: #c9773a;
+  --plate-text: #121a2e;
+  --shadow: 0 10px 30px rgba(18, 26, 46, 0.18);
+  --hud-shadow: 0 2px 10px rgba(18, 26, 46, 0.18);
+  --check-a: #121a2e;
+  --check-b: #ffffff;
+  --radius: 14px;
+  --skew: -10deg;
+  --font-race: 'Barlow Condensed', 'Arial Narrow', system-ui, sans-serif;
+  --font-body: system-ui, -apple-system, 'Segoe UI', sans-serif;
+  color-scheme: light;
 }
 
-:root[data-theme='light'] {
-  --bg: #e9eef6;
-  --panel: rgba(255, 255, 255, 0.95);
-  --panel-line: #cfd8e6;
-  --text: #17203a;
-  --muted: #5a6783;
-  --accent: #e8741c;
-  --accent-text: #ffffff;
-  --good: #1f8a5b;
-  --bad: #c73a3a;
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #0c1120;
+    --panel: rgba(14, 20, 38, 0.86);
+    --panel-solid: #121a30;
+    --panel-line: rgba(160, 180, 230, 0.18);
+    --text: #f1f4fb;
+    --muted: #97a3bf;
+    --accent: #ff7a1a;
+    --accent-text: #1a0d02;
+    --accent-soft: rgba(255, 122, 26, 0.18);
+    --good: #5be39f;
+    --bad: #ff5a5f;
+    --info: #5fd4ff;
+    --wind: #7cf3ff;
+    --me: #ff8a2a;
+    --gold: #ffcf3f;
+    --silver: #cfd6e2;
+    --bronze: #e08f52;
+    --plate-text: #121a2e;
+    --shadow: 0 12px 34px rgba(0, 0, 0, 0.45);
+    --hud-shadow: 0 2px 12px rgba(0, 0, 0, 0.35);
+    --check-a: #f1f4fb;
+    --check-b: #0c1120;
+    color-scheme: dark;
+  }
+}
 
-  --c-wind-hot: #00a6d6;
-  --c-me: #f06a12;
+/* The race scene: a bright alpine afternoon. */
+:root,
+:root[data-env='day'] {
   /* The 3D view (gl.ts): a bright alpine afternoon. */
   --a-sky-top: #1f7bff;
   --a-sky-low: #a9e4ff;
@@ -143,5 +120,64 @@
   --a-check-b: #1a1c24;
   --a-banner: #ff2e3e;
   --a-banner-text: #ffffff;
-  color-scheme: light;
+}
+
+/* The race scene at dusk (kept for dusk and night races to come; ?theme=dark shows it). */
+:root[data-env='dusk'] {
+  /* The 3D view (gl.ts): a vivid dusk. */
+  --a-sky-top: #2a1f5c;
+  --a-sky-low: #ff8a6b;
+  --a-haze: rgba(255, 170, 150, 0.55);
+  --a-ridge-far: #5a4a8f;
+  --a-ridge-near: #3b3470;
+  --a-ridge-snow: #f3d9e6;
+  --a-snow-a: #c9c6ea;
+  --a-snow-b: #b6b2de;
+  --a-road-a: #3a3756;
+  --a-road-b: #34314f;
+  --a-kerb-a: #ff3e4d;
+  --a-kerb-b: #f6f3ff;
+  --a-edge: #f6f3ff;
+  --a-lane: rgba(246, 243, 255, 0.8);
+  --a-line: rgba(46, 230, 106, 0.8);
+  --a-line-warn: #ffd60a;
+  --a-line-brake: #ff2a2a;
+  --a-pine: #1f5a5a;
+  --a-pine-hi: #27706a;
+  --a-pine-snow: #eef0ff;
+  --a-trunk: #5a3828;
+  --a-post: #2a2840;
+  --a-lamp-head: #ffe9a8;
+  --a-lamp-glow: rgba(255, 214, 130, 0.28);
+  --a-chevron: #ff3e4d;
+  --a-chevron-arrow: #ffffff;
+  --a-chalet: #8a4a2f;
+  --a-chalet-roof: #f6f3ff;
+  --a-window: #ffd27a;
+  --a-shadow: rgba(20, 10, 40, 0.35);
+  --a-glass: #2b3150;
+  --a-tail: #a0202c;
+  --a-brake: #ff2a2a;
+  --a-me: #ff7a1a;
+  --a-headlight: #fff6d8;
+  --a-oil: #141220;
+  --a-cone: #ff7a1a;
+  --a-trap: #ff2fa8;
+  --a-trap-hi: #ffe0f3;
+  --a-crate: #f2a516;
+  --a-crate-hi: #ffd76a;
+  --a-draft: #23e0ff;
+  --a-sling: #7df7ff;
+  --a-ghost-gold: #ffcf3f;
+  --a-ghost-silver: #d9dee8;
+  --a-ghost-bronze: #d98a4a;
+  --a-ghost-text: #1c1a24;
+  --a-brake-band: #ff2a2a;
+  --a-tag-bg: rgba(20, 16, 40, 0.82);
+  --a-tag-text: #ffffff;
+  --a-tag-alert: #ff2a4a;
+  --a-check-a: #ffffff;
+  --a-check-b: #1b1830;
+  --a-banner: #ff3e4d;
+  --a-banner-text: #ffffff;
 }

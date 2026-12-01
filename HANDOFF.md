@@ -15,6 +15,24 @@ A daily lane racer for Reddit's Game of the Day Hackathon (Devvit Web). The dead
 
 Today it is a **local prototype only**: a Vite page, with no Devvit server, Redis or upload. The user played it on a phone, liked it ("I can see it having a good chance"), and has more feedback coming.
 
+## UI overhaul, first pass (1 Dec)
+
+Plan and the user's decisions: `plans/ui-overhaul.md`. Done in this pass:
+
+- **Identity:** "Winter Grand Prix": Barlow Condensed (self-hosted, OFL), orange accent, chequered strips, slanted buttons, race-number plates (gold, silver, bronze). Tokens split in two: the **UI follows Reddit's light or dark mode** (`prefers-color-scheme`); the **scene** colours (`--a-*`) belong to the race's environment (`data-env="day"`; the dusk scheme is kept for dusk and night races later, `?theme=dark` shows it). The ◐ and Top 3 buttons are gone (ghosts always show when there are any).
+- **Loading screen:** spinning wheel, wordmark, tagline "Today's redditors are already on the grid. Catch them.", progress as a car going round a lap of today's circuit (`circuit.ts`), chequered wipe into the grid.
+- **Feed card (start screen):** today's circuit with four cars lapping it (SVG `animateMotion`, paused off screen), the board line, RACE (PRACTICE once your race is in), How to play (a card in the post, worded for touch or keys: `howto.ts`, `platform.ts`). No circuit/laps text line.
+- **Grid:** no rules card. A bar with a "Today's race" or "Practice" badge, one line, a lane picker and START. **Start lights:** five red lights, then all out and GO (about 3.2 s).
+- **HUD:** POS (big, flashes green or red on a place gained or lost), LAP with pips and a FINAL LAP banner, TIME with the lap split under it, a rally-style pace note (arrow, corner, distance, BRAKE), segmented slipstream meter, race-control toasts.
+- **Hints** (`hints.ts`, 6 tests): lane (the racing line's lane before the first corner), brake (the first braking point on lap 1; it takes over from any other hint), slingshot, trap, boxed in. Never pause, one at a time, gone when done, at most twice a session if ignored. Done hints are saved **per platform** on the server (`POST /api/hint`, `ss:user:{id}` `hint:{touch|keys}:{id}`), on the device when logged out.
+- **One ranked race a day** (server, 6 tests in `src/server/core/day.test.ts` with an in-memory Redis): the first race that arrives and checks out is ranked; the server refuses a second (`hSetNX`). It's used up at the finish, not at the lights (the user's call; quitting a bad start gives another try, accepted for the hackathon). Practice races are never sent. `me.best` became `me.ranked` (+ `me.rank`, `me.hints`); `Summary` has `loggedIn`, `myTimeMs`, `myRank`; `SubmitResult.improved` is gone.
+- **Finish screen** (`Finish.tsx`): a chequered FINISH band, then a panel (bottom sheet on a phone, side panel on a wide screen) with the race place plate, time, rank today and gap to #1 (practice: against your ranked race), one story line, a leaderboard row, your car's day, PRACTICE (or RACE AGAIN if your ranked race didn't save) and Customize car (logged in only). Behind it the race keeps going under a **broadcast camera** circling your car (`Frame.orbit`, framed into the space the panel leaves: `Frame.clear`).
+- **Leaderboard** (`Leaderboard.tsx`, `GET /api/board`): Today and Yesterday, top 25 plus the rows around yours.
+- **Customize car:** a panel with the explanation only ("This is the car other redditors will race against…"); the picker is still to define.
+- **Desktop:** the 520 px column is gone; the chase camera sits further back on wide screens; a pixel budget (3.6 MP) for the 3D and tags canvases.
+- **Race of Champions:** dropped from the UI (TODO "Later"); `?view=champions` still works.
+- **Not done yet:** your ranked run as a ghost in practice; avatars on the leaderboard (colour discs for now); a phone check of all of it; `docs/screens` are from before the overhaul.
+
 ## Devvit packaging (1 Dec)
 
 The user asked for the Devvit packaging before a UI overhaul, with three things: (1) loading took up to 9 s, so a loading screen plus real speed-ups; (2) with no players yet, rivals must be bots, with names that are obviously not Reddit names; (3) no ghosts unless there are real top runs.

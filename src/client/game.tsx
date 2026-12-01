@@ -12,9 +12,9 @@ import { myModel, recModel, setMyPrefix } from './visuals';
 /** Past this, the race starts anyway; a late model pops in when it arrives. */
 const MODELS_WAIT_MS = 8_000;
 
-/** Your earlier best today starts your session's runs. */
+/** Your ranked race today (if it's in) is your only run in the day's pool. */
 export const startingMine = (pack: DayPack) =>
-  pack.me.best ? [pack.me.best] : [];
+  pack.me.ranked ? [pack.me.ranked] : [];
 
 /** Primes the day's lines and loads the models the first race needs (its cars, ghosts, props). */
 export const preload = async (

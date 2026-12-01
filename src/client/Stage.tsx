@@ -36,6 +36,10 @@ import type {
   Skid,
 } from './frame';
 import { readPalette } from './frame';
+import type { HintId } from '../shared/api';
+import type { HintState } from './hints';
+import { hintHtml, newHintState, stepHints } from './hints';
+import type { Platform } from './platform';
 import { sfx, updateLoops } from './sound';
 import {
   colourFor,
@@ -69,12 +73,31 @@ type Props = {
   ghostsOn: boolean;
   /** Called with a key the player pressed before the start (to pick a lane). */
   onPreStart?: (k: InputKey) => void;
-  theme: string;
+  /** The race's environment: the scene's colours ("day"; "dusk" for later races). */
+  env: string;
+  /** In-race hints: on for live races, worded for the platform, minus those already done. */
+  hints: HintCfg;
   /** Day rank by time of each run (pool runs only; house drivers have none). */
   rankOf: Map<string, number>;
 };
 
+export type HintCfg = {
+  on: boolean;
+  platform: Platform;
+  seen: ReadonlySet<HintId>;
+  onDone: (id: HintId) => void;
+};
+
 const kmh = (mmps: number): number => Math.round((mmps * 3.6) / 1000);
+
+/** The slipstream meter's segments. */
+const METER_SEGS = 10;
+
+/** A small arrow for the pace note: which way the corner turns. */
+const ARROW = {
+  L: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M18 20V11a3 3 0 0 0-3-3H7M11 4 7 8l4 4"/></svg>',
+  R: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 20V11a3 3 0 0 1 3-3h8M13 4l4 4-4 4"/></svg>',
+};
 
 export const Stage = ({
   scene,
@@ -82,18 +105,25 @@ export const Stage = ({
   ghosts,
   ghostsOn,
   onPreStart,
-  theme,
+  env,
+  hints,
   rankOf,
 }: Props) => {
   const [noGl, setNoGl] = useState(false);
   const wrap = useRef<HTMLDivElement>(null);
   const canvas = useRef<HTMLCanvasElement>(null);
   const tagCanvas = useRef<HTMLCanvasElement>(null);
-  const hudLap = useRef<HTMLSpanElement>(null);
-  const hudPos = useRef<HTMLSpanElement>(null);
-  const hudTime = useRef<HTMLSpanElement>(null);
+  const hudLap = useRef<HTMLElement>(null);
+  const hudPips = useRef<HTMLDivElement>(null);
+  const hudPos = useRef<HTMLElement>(null);
+  const hudPosOf = useRef<HTMLSpanElement>(null);
+  const hudPosBox = useRef<HTMLDivElement>(null);
+  const hudTime = useRef<HTMLElement>(null);
+  const hudSplit = useRef<HTMLSpanElement>(null);
+  const bannerEl = useRef<HTMLDivElement>(null);
+  const hintEl = useRef<HTMLDivElement>(null);
   const callout = useRef<HTMLDivElement>(null);
-  const speedEl = useRef<HTMLDivElement>(null);
+  const speedEl = useRef<HTMLElement>(null);
   const meterEl = useRef<HTMLDivElement>(null);
   const meterLabel = useRef<HTMLDivElement>(null);
   const trapEl = useRef<HTMLDivElement>(null);
@@ -103,10 +133,12 @@ export const Stage = ({
   const modeRef = useRef(mode);
   const ghostRef = useRef({ ghosts, ghostsOn, rankOf });
   const preStart = useRef(onPreStart);
+  const hintRef = useRef(hints);
   useEffect(() => {
     modeRef.current = mode;
     ghostRef.current = { ghosts, ghostsOn, rankOf };
     preStart.current = onPreStart;
+    hintRef.current = hints;
   });
 
   // Input: swipe = lane change (fires as soon as the finger has moved 22 px sideways; sliding on
@@ -245,7 +277,7 @@ export const Stage = ({
       cv,
       scene.track,
       readPalette(el),
-      theme === 'dark'
+      env === 'dusk'
     );
     // The game is drawn with WebGL only.
     setNoGl(!gl);
@@ -269,6 +301,24 @@ export const Stage = ({
     let doneAt = 0;
     const preOff = -7 * S_PER_M;
     let camOff = preOff;
+    // HUD state between frames.
+    let lastPlace = 0;
+    let flashUntil = 0;
+    let lapStartTick = 0;
+    let splitUntil = 0;
+    let bannerUntil = 0;
+    let shownLap = 0;
+    let finishedAt = 0;
+    const hintSt: HintState = newHintState();
+    let hintShown: HintId | null = null;
+    let hintDir: -1 | 1 = 1;
+    const banner = (text: string, ms: number): void => {
+      const b = bannerEl.current;
+      if (!b) return;
+      b.textContent = text;
+      b.classList.add('show');
+      bannerUntil = performance.now() + ms;
+    };
 
     const toast = (text: string, kind: string): void => {
       const t = toastEl.current;
@@ -290,7 +340,15 @@ export const Stage = ({
       last = now;
       const w = el.clientWidth;
       const h = el.clientHeight;
-      const tdpr = Math.min(2, window.devicePixelRatio || 1);
+      // The tags canvas keeps to the same pixel budget as the 3D view (gl.ts).
+      const tdpr = Math.max(
+        0.75,
+        Math.min(
+          2,
+          window.devicePixelRatio || 1,
+          Math.sqrt(3_600_000 / Math.max(1, w * h))
+        )
+      );
       if (
         tcv &&
         (tcv.width !== Math.round(w * tdpr) ||
@@ -396,15 +454,20 @@ export const Stage = ({
             else if (e.k === 'passedBy') sfx.passed();
             else if (e.k === 'lap') {
               sfx.lap();
-              toast(
-                `Lap ${Math.min(LAPS, Math.floor(r.me.s / r.track.lapLen) + 1)} of ${LAPS}`,
-                'info'
-              );
+              // The lap just done, under the timer.
+              const split = Math.floor(((e.t - lapStartTick) * 1000) / TICK_HZ);
+              const done = Math.floor(r.me.s / r.track.lapLen);
+              lapStartTick = e.t;
+              if (hudSplit.current && done >= 1 && done <= LAPS) {
+                hudSplit.current.textContent = `L${done} ${formatTime(split)}`;
+                splitUntil = now + 3500;
+              }
+              if (done + 1 === LAPS) banner('Final lap', 1600);
             } else if (e.k === 'crate') {
               sfx.crate();
-              toast('Trap! Swipe ↓ to drop it', 'good');
+              toast('Trap picked up', 'good');
             } else if (e.k === 'drop') {
-              toast('Trap dropped: it waits for later drivers', 'good');
+              toast('Trap dropped for later drivers', 'good');
             } else if (e.k === 'trap') {
               sfx.trap();
               toast(`Spun on ${who}'s trap!`, 'bad');
@@ -416,6 +479,7 @@ export const Stage = ({
           finishedSent = true;
           if (!m.frozen) sfx.finish();
           doneAt = now;
+          finishedAt = now;
         }
         if (
           finishedSent &&
@@ -560,6 +624,17 @@ export const Stage = ({
           time: now / 1000,
           showTags: true,
           brakeLine,
+          // After the line: the broadcast camera (not in frozen quick looks of the race).
+          orbit:
+            r.me.finishTick >= 0 && finishedAt > 0 && !m.frozen
+              ? (now - finishedAt) / 1000
+              : -1,
+          // The finish panel: a side panel on a wide screen (the car in the space to its left),
+          // a bottom sheet on a phone (the car in the top part).
+          clear:
+            w >= 900 && w >= h
+              ? { x: Math.max(0.25, (w - 500) / 2 / w), y: 0.55 }
+              : { x: 0.5, y: 0.3 },
         };
 
         // HUD.
@@ -567,13 +642,57 @@ export const Stage = ({
           LAPS,
           Math.floor(Math.max(0, r.me.s) / r.track.lapLen) + 1
         );
-        if (hudLap.current) hudLap.current.textContent = `Lap ${lap}/${LAPS}`;
+        if (lap !== shownLap) {
+          shownLap = lap;
+          if (hudLap.current) hudLap.current.textContent = String(lap);
+          hudPips.current
+            ?.querySelectorAll('i')
+            .forEach((p, i) => (p.dataset.on = i < lap ? '1' : '0'));
+        }
         const place =
           r.me.finishTick >= 0
             ? finishPlace(r)
             : 1 + r.pos.filter((p) => p.s > r.me.s).length;
-        if (hudPos.current)
-          hudPos.current.textContent = `P${place}/${r.field.length + 1}`;
+        if (place !== lastPlace) {
+          // Flash green on a place gained, red on one lost (not at the start).
+          if (lastPlace > 0 && m.started && hudPosBox.current) {
+            hudPosBox.current.dataset.flash = place < lastPlace ? 'up' : 'down';
+            flashUntil = now + 700;
+          }
+          lastPlace = place;
+          if (hudPos.current) hudPos.current.textContent = String(place);
+          if (hudPosOf.current)
+            hudPosOf.current.textContent = `/${r.field.length + 1}`;
+        }
+        if (flashUntil && now > flashUntil && hudPosBox.current) {
+          flashUntil = 0;
+          hudPosBox.current.dataset.flash = '';
+        }
+        if (splitUntil && now > splitUntil && hudSplit.current) {
+          splitUntil = 0;
+          hudSplit.current.textContent = '';
+        }
+        // Hints: one at a time, at their moment, gone when done.
+        const hc = hintRef.current;
+        if (hc.on && m.started && !m.frozen && !m.driver) {
+          const hs = stepHints(hintSt, r, hc.seen);
+          if (hs.done) hc.onDone(hs.done);
+          if (hs.show !== hintShown || (hs.show && hintSt.dir !== hintDir)) {
+            hintShown = hs.show;
+            hintDir = hintSt.dir;
+            const el = hintEl.current;
+            if (el) {
+              if (hs.show) {
+                el.innerHTML = hintHtml(hs.show, hc.platform, hintSt.dir);
+                el.dataset.hint = hs.show;
+                el.classList.add('show');
+              } else el.classList.remove('show');
+            }
+          }
+        } else if (hintShown) {
+          hintShown = null;
+          hintEl.current?.classList.remove('show');
+        }
         if (hudTime.current)
           hudTime.current.textContent = formatTime(
             r.me.finishTick >= 0
@@ -582,15 +701,19 @@ export const Stage = ({
           );
         if (speedEl.current) speedEl.current.textContent = String(kmh(r.me.v));
         const meter = r.me.meter / METER_MAX;
-        if (meterEl.current)
-          meterEl.current.style.transform = `scaleX(${meter})`;
+        if (meterEl.current) {
+          const lit = Math.round(meter * METER_SEGS);
+          meterEl.current
+            .querySelectorAll('i')
+            .forEach((seg, i) => (seg.dataset.on = i < lit ? '1' : '0'));
+        }
         if (meterLabel.current) {
           const ready = r.me.meter >= SLING_MIN;
           meterLabel.current.textContent =
             r.me.boostT > 0
               ? 'Slingshot!'
               : ready
-                ? 'Swipe to slingshot'
+                ? 'Change lane to slingshot!'
                 : r.me.draftOf >= 0
                   ? 'Drafting…'
                   : 'Slipstream';
@@ -620,7 +743,7 @@ export const Stage = ({
               : warn
                 ? 'warn'
                 : 'ok';
-          co.innerHTML = `<span class="co-name">${nc.corner.name}</span><span class="co-dist">${inCorner ? 'now' : `${distM} m`}</span>${urgent ? '<span class="co-brake">BRAKE</span>' : ''}`;
+          co.innerHTML = `<span class="pn-arrow">${ARROW[nc.corner.dir]}</span><span class="pn-name">${nc.corner.name}</span><span class="pn-dist">${inCorner ? 'now' : `${distM} m`}</span>${urgent ? '<span class="pn-brake">Brake</span>' : ''}`;
         }
       } else {
         // Race of Champions: replay the top runs together; the camera follows the leader.
@@ -696,18 +819,19 @@ export const Stage = ({
           time: now / 1000,
           showTags: true,
           brakeLine: null,
+          orbit: -1,
+          clear: { x: 0.5, y: 0.5 },
         };
         const lapNow = Math.min(
           LAPS,
           Math.max(1, Math.floor(camS / scene.track.lapLen) + 1)
         );
-        if (hudLap.current)
-          hudLap.current.textContent = `Lap ${lapNow}/${LAPS}`;
+        if (hudLap.current) hudLap.current.textContent = String(lapNow);
         if (hudTime.current)
           hudTime.current.textContent = formatTime(
             Math.floor((champTick * 1000) / TICK_HZ)
           );
-        if (hudPos.current) hudPos.current.textContent = `Top ${field.length}`;
+        if (hudPos.current) hudPos.current.textContent = String(field.length);
         const b = board.current;
         if (b) {
           b.innerHTML = order
@@ -729,6 +853,10 @@ export const Stage = ({
       }
       if (toastEl.current && now > toastUntil)
         toastEl.current.classList.remove('show');
+      if (bannerUntil && now > bannerUntil) {
+        bannerUntil = 0;
+        bannerEl.current?.classList.remove('show');
+      }
       for (const s of f.skids) s.age += dt;
       gl.render(f, { traps, carrying, spin }, w, h, tctx);
       if (!drawn) {
@@ -756,8 +884,8 @@ export const Stage = ({
       updateLoops(0, false, false);
       gl?.dispose();
     };
-    // The loop reads the latest mode from a ref; restart only for a new scene or theme.
-  }, [scene, theme]);
+    // The loop reads the latest mode from a ref; restart only for a new scene or environment.
+  }, [scene, env]);
 
   const champions = mode.k === 'champions';
   return (
@@ -769,27 +897,50 @@ export const Stage = ({
         </p>
       )}
       <canvas ref={tagCanvas} className="tags" />
-      <div className="hud-top">
-        <span ref={hudLap}>Lap 1/3</span>
-        <span ref={hudPos} className="pos">
-          P8/8
-        </span>
-        <span ref={hudTime} className="time">
-          0:00.00
-        </span>
+      <div className="hud">
+        <div className="hud-box hud-pos" ref={hudPosBox}>
+          <small>Pos</small>
+          <span className="hud-big">
+            <b ref={hudPos}>1</b>
+            <span ref={hudPosOf} className="hud-of">
+              /1
+            </span>
+          </span>
+        </div>
+        <div className="hud-box hud-lap">
+          <small>Lap</small>
+          <span className="hud-big">
+            <b ref={hudLap}>1</b>
+            <span className="hud-of">/{LAPS}</span>
+          </span>
+          <div className="pips" ref={hudPips} aria-hidden="true">
+            {Array.from({ length: LAPS }, (_, i) => (
+              <i key={i} data-on={i === 0 ? '1' : '0'} />
+            ))}
+          </div>
+        </div>
+        <div className="hud-box hud-time">
+          <small>Time</small>
+          <b ref={hudTime}>0:00.00</b>
+          <span ref={hudSplit} className="hud-split" />
+        </div>
       </div>
-      {!champions && <div className="callout" ref={callout} />}
+      {!champions && <div className="pacenote" ref={callout} />}
       {champions && <ol className="board" ref={board} />}
       <div className="toast" ref={toastEl} />
+      <div className="banner" ref={bannerEl} />
+      <div className="hint" ref={hintEl} aria-live="polite" />
       {!champions && (
         <div className="hud-bottom">
           <div className="speed">
-            <div ref={speedEl}>0</div>
+            <b ref={speedEl}>0</b>
             <small>km/h</small>
           </div>
           <div className="meter">
-            <div className="meter-bar">
-              <div className="meter-fill" ref={meterEl} />
+            <div className="meter-bar" ref={meterEl}>
+              {Array.from({ length: METER_SEGS }, (_, i) => (
+                <i key={i} data-on="0" />
+              ))}
             </div>
             <div className="meter-label" ref={meterLabel}>
               Slipstream
@@ -797,7 +948,7 @@ export const Stage = ({
           </div>
           <div className="trap-slot" ref={trapEl} data-on="0">
             <span>✸</span>
-            <small>Swipe ↓</small>
+            <small>Trap</small>
           </div>
         </div>
       )}

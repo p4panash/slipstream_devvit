@@ -27,19 +27,36 @@ export type DayPack = {
 };
 
 export type Me = {
-  /** Null when logged out: you can race, but the run isn't saved. */
+  /** Null when logged out: you can race, but every race is practice. */
   name: string | null;
   /** Your run ids start with this, so traps stay unique across sessions. */
   prefix: string;
-  /** Attempts so far today (your next run id is prefix + (attempts + 1)). */
+  /** Races the server has counted today (0 or 1: one ranked race a day). */
   attempts: number;
-  /** Your best run today, if any. */
-  best: Recording | null;
+  /** Your ranked race today, once it's in (every race after it is practice). */
+  ranked: Recording | null;
+  /** That race's rank on today's board. */
+  rank: number | null;
   /** Your car's day so far: its races in other players' fields today (null before any). */
   carDay: CarDayTally | null;
   /** How yesterday went, if you raced it. */
   yesterday: Yesterday | null;
+  /** The in-race hints you've already acted on, per platform. */
+  hints: Hints;
 };
+
+/** Touch and keys have different controls, so each has its own hints. */
+export type HintPlatform = 'touch' | 'keys';
+export type HintId = 'lane' | 'brake' | 'sling' | 'trap' | 'boxed';
+export const HINT_IDS: readonly HintId[] = [
+  'lane',
+  'brake',
+  'sling',
+  'trap',
+  'boxed',
+];
+export type Hints = Record<HintPlatform, HintId[]>;
+export const noHints = (): Hints => ({ touch: [], keys: [] });
 
 export type Yesterday = {
   seed: string;
@@ -54,17 +71,39 @@ export type Summary = {
   seed: string;
   boardSize: number;
   leader: { name: string; timeMs: number } | null;
-  myBestMs: number | null;
+  /** Logged in (can race for the board). */
+  loggedIn: boolean;
+  /** Your ranked race today, if it's in. */
+  myTimeMs: number | null;
+  myRank: number | null;
 };
 
 export type SubmitResult = {
+  /** True when this was your ranked race and it's on the board. */
   saved: boolean;
-  /** Your rank by best time today, and the board's size (after this run). */
+  /** Your rank today, and the board's size (after this run). */
   rank: number;
   boardSize: number;
-  /** True when this run beat your earlier best (it's now your car in others' fields). */
-  improved: boolean;
+  /** Why it wasn't saved (logged out, already raced today, didn't check out…). */
   reason?: string;
+};
+
+/** One row of a day's board. */
+export type BoardRow = {
+  rank: number;
+  name: string;
+  timeMs: number;
+  me: boolean;
+};
+
+/** A day's board: the top rows, and the rows around yours. */
+export type BoardView = {
+  seed: string;
+  size: number;
+  top: BoardRow[];
+  /** The rows around yours when you're below the top (empty otherwise). */
+  around: BoardRow[];
+  myRank: number | null;
 };
 
 // --- Parsing a submitted run (the body is untrusted) ---

@@ -1,6 +1,7 @@
 // The local glimpse (no Devvit server): builds the day in the browser. Bots only, unless
 // `?pool=N` asks for a simulated pool of N stand-in players (for testing ghosts and busy days).
 import type { DayPack } from '../shared/api';
+import { noHints } from '../shared/api';
 import { racingLines } from '../shared/line';
 import { houseDrivers, simulateDay } from '../shared/pool';
 import { makeTrack } from '../shared/track';
@@ -34,9 +35,11 @@ export const localPack = async (
       name: null,
       prefix: 'me-',
       attempts: 0,
-      best: null,
+      ranked: null,
+      rank: null,
       carDay: null,
       yesterday: null,
+      hints: noHints(),
     },
   };
 };

@@ -1,12 +1,17 @@
 import { context, redis, reddit } from '@devvit/web/server';
 import type {
+  BoardRow,
+  BoardView,
   DayPack,
+  HintId,
+  HintPlatform,
+  Hints,
   Me,
   SubmitResult,
   Summary,
   Yesterday,
 } from '../../shared/api';
-import { parseRecording, seedOf } from '../../shared/api';
+import { HINT_IDS, noHints, parseRecording, seedOf } from '../../shared/api';
 import type { RacingLines } from '../../shared/line';
 import { racingLines } from '../../shared/line';
 import { houseDrivers } from '../../shared/pool';
@@ -24,15 +29,15 @@ import {
 const keys = {
   /** The day's precomputed parts (racing lines and the bots' runs). */
   parts: (seed: string) => `ss:parts:${seed}`,
-  /** userId → that player's best run today (JSON). */
+  /** userId → that player's ranked run today (JSON): their first finished race. */
   runs: (seed: string) => `ss:runs:${seed}`,
-  /** Board: userId scored by best time (ms). */
+  /** Board: userId scored by their ranked race's time (ms). */
   board: (seed: string) => `ss:board:${seed}`,
   /** userId → attempts today. */
   tries: (seed: string) => `ss:tries:${seed}`,
   /** trap id → 1, for every trap hit today. */
   spent: (seed: string) => `ss:spent:${seed}`,
-  /** run id → every run that was ever someone's best today (fields name runs by id). */
+  /** run id → every ranked run today (fields name runs by id). */
   recs: (seed: string) => `ss:recs:${seed}`,
   /** userId → when their latest race started (ms), for the real-time check. */
   start: (seed: string) => `ss:start:${seed}`,
@@ -40,6 +45,8 @@ const keys = {
   carday: (seed: string) => `ss:carday:${seed}`,
   /** seed → post id. */
   posts: 'ss:posts',
+  /** A player's lasting flags: `hint:{platform}:{id}` once they've done a hint's action. */
+  user: (userId: string) => `ss:user:${userId}`,
 };
 
 /** A day's data lives a week (a post can still be opened and raced a few days later). */
@@ -139,6 +146,34 @@ const yesterdayOf = async (
   };
 };
 
+/** The hints a player has done, per platform, from their `ss:user` flags. */
+export const hintsOf = (flags: Record<string, string>): Hints => {
+  const out = noHints();
+  for (const k of Object.keys(flags)) {
+    const [kind, platform, id] = k.split(':');
+    const p = platformOf(platform);
+    const h = hintOf(id);
+    if (kind === 'hint' && p && h) out[p].push(h);
+  }
+  return out;
+};
+
+const platformOf = (v: unknown): HintPlatform | null =>
+  v === 'touch' || v === 'keys' ? v : null;
+const hintOf = (v: unknown): HintId | null =>
+  HINT_IDS.find((h) => h === v) ?? null;
+
+/** A hint's action done on a platform: it isn't shown there again. */
+export const saveHint = async (body: unknown): Promise<boolean> => {
+  const { userId } = context;
+  if (!userId || typeof body !== 'object' || body === null) return false;
+  const p = 'platform' in body ? platformOf(body.platform) : null;
+  const h = 'hint' in body ? hintOf(body.hint) : null;
+  if (!p || !h) return false;
+  await redis.hSet(keys.user(userId), { [`hint:${p}:${h}`]: '1' });
+  return true;
+};
+
 const prefixOf = (userId: string | undefined): string =>
   userId ? `${userId}.` : 'guest.';
 
@@ -149,23 +184,30 @@ const myInfo = async (seed: string): Promise<Me> => {
       name: null,
       prefix: prefixOf(undefined),
       attempts: 0,
-      best: null,
+      ranked: null,
+      rank: null,
       carDay: null,
       yesterday: null,
+      hints: noHints(),
     };
-  const [tries, raw, tally, yesterday] = await Promise.all([
+  const [tries, raw, rank, tally, yesterday, flags] = await Promise.all([
     redis.hGet(keys.tries(seed), userId),
     redis.hGet(keys.runs(seed), userId),
+    redis.zRank(keys.board(seed), userId),
     redis.hGet(keys.carday(seed), userId),
     yesterdayOf(seed, userId),
+    redis.hGetAll(keys.user(userId)),
   ]);
+  const ranked = parseRecording(readJson(raw));
   return {
     name: username ?? null,
     prefix: prefixOf(userId),
     attempts: Number(tries ?? '0') || 0,
-    best: parseRecording(readJson(raw)),
+    ranked,
+    rank: ranked && typeof rank === 'number' ? rank + 1 : null,
     carDay: parseTally(tally),
     yesterday,
+    hints: hintsOf(flags ?? {}),
   };
 };
 
@@ -211,12 +253,13 @@ export const getDay = async (seed: string): Promise<DayPack> => {
 
 export const getSummary = async (seed: string): Promise<Summary> => {
   const { userId } = context;
-  const [size, top, mine] = await Promise.all([
+  const [size, top, mine, myRank] = await Promise.all([
     redis.zCard(keys.board(seed)),
     redis.zRange(keys.board(seed), 0, 0, { by: 'rank' }),
     userId
       ? redis.zScore(keys.board(seed), userId)
       : Promise.resolve(undefined),
+    userId ? redis.zRank(keys.board(seed), userId) : Promise.resolve(undefined),
   ]);
   const first = top[0];
   let leader: Summary['leader'] = null;
@@ -230,7 +273,71 @@ export const getSummary = async (seed: string): Promise<Summary> => {
     seed,
     boardSize: size,
     leader,
-    myBestMs: typeof mine === 'number' ? mine : null,
+    loggedIn: Boolean(userId),
+    myTimeMs: typeof mine === 'number' ? mine : null,
+    myRank:
+      typeof mine === 'number' && typeof myRank === 'number'
+        ? myRank + 1
+        : null,
+  };
+};
+
+/** How many rows a board shows from the top, and either side of yours further down. */
+const BOARD_TOP = 25;
+const BOARD_AROUND = 2;
+
+const nameOf = (raw: string | undefined | null): string => {
+  const v = readJson(raw);
+  return typeof v === 'object' &&
+    v !== null &&
+    'name' in v &&
+    typeof v.name === 'string'
+    ? v.name
+    : '?';
+};
+
+/** Today's board (or yesterday's): the top rows and the rows around yours. */
+export const getBoard = async (
+  seed: string,
+  which: 'today' | 'yesterday'
+): Promise<BoardView> => {
+  const { userId } = context;
+  const day = which === 'today' ? seed : dayBefore(seed);
+  const [size, top, mine] = await Promise.all([
+    redis.zCard(keys.board(day)),
+    redis.zRange(keys.board(day), 0, BOARD_TOP - 1, { by: 'rank' }),
+    userId ? redis.zRank(keys.board(day), userId) : Promise.resolve(undefined),
+  ]);
+  const myRank = typeof mine === 'number' ? mine + 1 : null;
+  const near =
+    myRank !== null && myRank > BOARD_TOP
+      ? await redis.zRange(
+          keys.board(day),
+          myRank - 1 - BOARD_AROUND,
+          myRank - 1 + BOARD_AROUND,
+          { by: 'rank' }
+        )
+      : [];
+  const ids = [...top, ...near].map((r) => r.member);
+  const raws = ids.length ? await redis.hMGet(keys.runs(day), ids) : [];
+  const names = new Map(ids.map((id, i) => [id, nameOf(raws[i])]));
+  const rows = (
+    list: { member: string; score: number }[],
+    from: number
+  ): BoardRow[] =>
+    list.map((r, i) => ({
+      rank: from + i,
+      name: names.get(r.member) ?? '?',
+      timeMs: r.score,
+      me: r.member === userId,
+    }));
+  return {
+    seed: day,
+    size,
+    top: rows(top, 1),
+    around:
+      myRank !== null && near.length ? rows(near, myRank - BOARD_AROUND) : [],
+    myRank,
   };
 };
 
@@ -257,14 +364,15 @@ const ALL_KEYS = [
 ];
 
 /**
- * Saves a finished run, if it checks out:
+ * Saves your ranked race (your first finished race of the day), if it checks out:
  * - it's on this post's day, carries your id, and arrives no sooner after its race started
  *   (`startRun`) than the race itself takes: a run can't be computed offline and posted at once;
  * - every car in its field is a run the server knows (a bot, or someone's best today);
  * - replayed from its inputs against that field, the server gets the same finish to the tick.
  *   The server keeps its own replay, so nothing else the client says about the run is trusted.
- * Then: its trap hits are spent for everyone; it becomes your car in others' fields if it's your
- * best; and each real car in its field gets this race added to its owner's car's day.
+ * Then: it goes on the board and becomes your car in others' fields; its trap hits are spent for
+ * everyone; and each real car in its field gets this race added to its owner's car's day.
+ * Races after it are practice: the client doesn't send them, and the server refuses them.
  */
 export const submitRun = async (
   seed: string,
@@ -276,9 +384,10 @@ export const submitRun = async (
     saved: false,
     rank: 0,
     boardSize: size0,
-    improved: false,
     reason,
   });
+  const already = (): SubmitResult =>
+    refuse('Your race today is already in: this one was practice');
   if (!userId || !username)
     return refuse('Log in to put your time on the board');
   const claimed = parseRecording(body);
@@ -286,6 +395,8 @@ export const submitRun = async (
   if (claimed.seed !== seed) return refuse('That run was on another day');
   if (!claimed.id.startsWith(prefixOf(userId)) || claimed.house)
     return refuse('That run is not yours');
+  if (typeof (await redis.zScore(keys.board(seed), userId)) === 'number')
+    return already();
 
   // Real time: the race must have taken as long as it says.
   const startedRaw = await redis.hGet(keys.start(seed), userId);
@@ -332,20 +443,17 @@ export const submitRun = async (
   }
   const run = verdict.rec;
 
+  // One ranked race: the first to get here wins, even if two arrive together.
+  const json = JSON.stringify(run);
+  if (!(await redis.hSetNX(keys.runs(seed), userId, json))) return already();
+  await redis.hSet(keys.recs(seed), { [run.id]: json });
+  await redis.zAdd(keys.board(seed), { member: userId, score: run.timeMs });
   await redis.hIncrBy(keys.tries(seed), userId, 1);
   if (run.hits.length)
     await redis.hSet(
       keys.spent(seed),
       Object.fromEntries(run.hits.map((h) => [h, '1']))
     );
-  const prev = await redis.zScore(keys.board(seed), userId);
-  const improved = typeof prev !== 'number' || run.timeMs < prev;
-  if (improved) {
-    const json = JSON.stringify(run);
-    await redis.hSet(keys.runs(seed), { [userId]: json });
-    await redis.hSet(keys.recs(seed), { [run.id]: json });
-    await redis.zAdd(keys.board(seed), { member: userId, score: run.timeMs });
-  }
 
   // Each real car in the field: this race joins its owner's car's day.
   for (const c of carRaces(verdict.race)) {
@@ -363,7 +471,7 @@ export const submitRun = async (
     redis.zRank(keys.board(seed), userId),
     redis.zCard(keys.board(seed)),
   ]);
-  return { saved: true, rank: (rank ?? 0) + 1, boardSize: size, improved };
+  return { saved: true, rank: (rank ?? 0) + 1, boardSize: size };
 };
 
 export const postTitle = (seed: string): string => {

@@ -1,0 +1,198 @@
+// The ranked race rule on the server, against an in-memory Redis: one ranked race a day (the first
+// that finishes and checks out); races after it are practice and are refused.
+import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
+import { lineup } from '../../shared/lineup';
+import { expertSkill, houseDrivers, placeField } from '../../shared/pool';
+import { makeDriver } from '../../shared/driver';
+import type { Recording } from '../../shared/recording';
+import { DEFAULT_OPTS, runRace, toRecording } from '../../shared/sim';
+import { makeTrack } from '../../shared/track';
+
+type Z = { member: string; score: number };
+
+const fake = vi.hoisted(() => {
+  const str = new Map<string, string>();
+  const hashes = new Map<string, Map<string, string>>();
+  const zsets = new Map<string, Map<string, number>>();
+  const hash = (k: string): Map<string, string> => {
+    const h = hashes.get(k) ?? new Map<string, string>();
+    hashes.set(k, h);
+    return h;
+  };
+  const zset = (k: string): Map<string, number> => {
+    const z = zsets.get(k) ?? new Map<string, number>();
+    zsets.set(k, z);
+    return z;
+  };
+  const sorted = (k: string): Z[] =>
+    [...zset(k)]
+      .map(([member, score]) => ({ member, score }))
+      .sort((a, b) => a.score - b.score);
+  const redis = {
+    get: async (k: string) => str.get(k),
+    set: async (k: string, v: string) => void str.set(k, v),
+    expire: async () => {},
+    hGet: async (k: string, f: string) => hash(k).get(f),
+    hSet: async (k: string, o: Record<string, string>) => {
+      for (const [f, v] of Object.entries(o)) hash(k).set(f, v);
+      return Object.keys(o).length;
+    },
+    hSetNX: async (k: string, f: string, v: string) => {
+      if (hash(k).has(f)) return 0;
+      hash(k).set(f, v);
+      return 1;
+    },
+    hGetAll: async (k: string) => Object.fromEntries(hash(k)),
+    hMGet: async (k: string, fs: string[]) =>
+      fs.map((f) => hash(k).get(f) ?? null),
+    hDel: async (k: string, fs: string[]) => {
+      for (const f of fs) hash(k).delete(f);
+      return fs.length;
+    },
+    hIncrBy: async (k: string, f: string, n: number) => {
+      const v = Number(hash(k).get(f) ?? '0') + n;
+      hash(k).set(f, String(v));
+      return v;
+    },
+    zAdd: async (k: string, ...ms: Z[]) => {
+      for (const m of ms) zset(k).set(m.member, m.score);
+      return ms.length;
+    },
+    zScore: async (k: string, m: string) => zset(k).get(m),
+    zRank: async (k: string, m: string) => {
+      const i = sorted(k).findIndex((r) => r.member === m);
+      return i < 0 ? undefined : i;
+    },
+    zCard: async (k: string) => zset(k).size,
+    zRange: async (k: string, a: number, b: number) => {
+      const all = sorted(k);
+      return all.slice(Math.max(0, a), b < 0 ? all.length + b + 1 : b + 1);
+    },
+  };
+  const context: {
+    userId?: string | undefined;
+    username?: string | undefined;
+    postData?: unknown;
+  } = {};
+  const reset = (): void => {
+    str.clear();
+    hashes.clear();
+    zsets.clear();
+  };
+  return { redis, context, reset };
+});
+
+vi.mock('@devvit/web/server', () => ({
+  redis: fake.redis,
+  context: fake.context,
+  reddit: {},
+}));
+
+const { getBoard, getDay, getSummary, saveHint, startRun, submitRun } =
+  await import('./day');
+
+const SEED = '2026-12-01';
+const track = makeTrack(SEED);
+const house = houseDrivers(track);
+
+/** An honest race against the bots, as the client would send it. */
+const honestRun = (id: string, lane: number): Recording => {
+  const field = lineup([], house, [], id).field;
+  const race = runRace(
+    track,
+    placeField(field, lane),
+    makeDriver(track, expertSkill(track, 'quick'), id),
+    DEFAULT_OPTS,
+    lane,
+    []
+  );
+  return JSON.parse(JSON.stringify(toRecording(race, id, 'me', false)));
+};
+
+/** Starts a race on the server, lets real time pass, and sends the run. */
+const raceAndSend = async (rec: Recording) => {
+  await startRun(SEED);
+  vi.setSystemTime(Date.now() + rec.timeMs + 1000);
+  return submitRun(SEED, rec);
+};
+
+beforeEach(() => {
+  fake.reset();
+  vi.useFakeTimers();
+  vi.setSystemTime(Date.parse(`${SEED}T15:00:00Z`));
+  fake.context.userId = 't2_me';
+  fake.context.username = 'racer';
+  fake.context.postData = { seed: SEED };
+});
+afterEach(() => {
+  vi.useRealTimers();
+});
+
+describe('one ranked race a day', () => {
+  test('the first finished race goes on the board', async () => {
+    const res = await raceAndSend(honestRun('t2_me.1', 1));
+    expect(res.saved).toBe(true);
+    expect(res.rank).toBe(1);
+    const day = await getDay(SEED);
+    expect(day.me.ranked?.id).toBe('t2_me.1');
+    expect(day.me.rank).toBe(1);
+    const sum = await getSummary(SEED);
+    expect(sum.myRank).toBe(1);
+    expect(sum.loggedIn).toBe(true);
+  });
+
+  test('a second race is refused, and the first stays as it was', async () => {
+    const first = honestRun('t2_me.1', 1);
+    await raceAndSend(first);
+    const second = honestRun('t2_me.2', 3);
+    const res = await raceAndSend(second);
+    expect(res.saved).toBe(false);
+    expect(res.reason).toMatch(/already in/);
+    const day = await getDay(SEED);
+    expect(day.me.ranked?.id).toBe('t2_me.1');
+    const sum = await getSummary(SEED);
+    expect(sum.myTimeMs).toBe(day.me.ranked?.timeMs);
+  });
+
+  test('a race started and never sent leaves the ranked race open', async () => {
+    await startRun(SEED);
+    const res = await raceAndSend(honestRun('t2_me.1', 2));
+    expect(res.saved).toBe(true);
+  });
+
+  test('logged out: nothing is saved', async () => {
+    fake.context.userId = undefined;
+    fake.context.username = undefined;
+    const res = await submitRun(SEED, honestRun('guest.1', 1));
+    expect(res.saved).toBe(false);
+    expect((await getSummary(SEED)).loggedIn).toBe(false);
+  });
+});
+
+describe('board', () => {
+  test('rows by time, yours marked; yesterday is empty', async () => {
+    await raceAndSend(honestRun('t2_me.1', 1));
+    fake.context.userId = 't2_other';
+    fake.context.username = 'other';
+    await raceAndSend(honestRun('t2_other.1', 2));
+    const b = await getBoard(SEED, 'today');
+    expect(b.size).toBe(2);
+    expect(b.top.map((r) => r.name).sort()).toEqual(['other', 'racer']);
+    expect(b.top.filter((r) => r.me).map((r) => r.name)).toEqual(['other']);
+    expect(b.top[0]!.timeMs).toBeLessThanOrEqual(b.top[1]!.timeMs);
+    const y = await getBoard(SEED, 'yesterday');
+    expect(y.size).toBe(0);
+    expect(y.seed).toBe('2026-11-30');
+  });
+});
+
+describe('hints', () => {
+  test('saved per platform; junk refused', async () => {
+    expect(await saveHint({ platform: 'touch', hint: 'brake' })).toBe(true);
+    expect(await saveHint({ platform: 'keys', hint: 'lane' })).toBe(true);
+    expect(await saveHint({ platform: 'tv', hint: 'lane' })).toBe(false);
+    expect(await saveHint({ platform: 'keys', hint: 'nope' })).toBe(false);
+    const day = await getDay(SEED);
+    expect(day.me.hints).toEqual({ touch: ['brake'], keys: ['lane'] });
+  });
+});
