@@ -4,8 +4,8 @@
 // passes. Never a pause, never a button. One at a time: a hint never cuts another off. One due while
 // another is up waits in a queue, and shows after it (if it still makes sense then), with a quiet gap
 // between them. A hint done on a platform isn't shown there again
-// (saved by the caller); one not acted on shows at most twice a session. The brake hint comes back,
-// done or not, when you keep sliding wide: every second slide in a race.
+// (saved by the caller); one not acted on shows at most twice a session. The brake hint is for lap 1
+// only, and once it has shown, it's saved as done when lap 1 ends, braked or not.
 // Pure over the race state, so it's tested without a screen.
 import type { HintId } from '../shared/api';
 import { brakeTarget } from '../shared/line';
@@ -42,12 +42,8 @@ const LANES_AT = 120;
 const LANES_FOR = 300;
 /** Held behind a car this long, the lane hint shows (again) (ticks). */
 const HELD = 45;
-/** Slides wide (or into the snow) in a race that bring the brake hint back. */
-const SLIDES_AGAIN = 2;
-
-/** Why a hint showed: the lane hint on the start straight or stuck behind a car; the brake hint
- *  again after sliding wide. */
-export type HintWhy = 'start' | 'held' | 'slid';
+/** Why a hint showed: the lane hint on the start straight or stuck behind a car. */
+export type HintWhy = 'start' | 'held';
 
 export type HintState = {
   active: HintId | null;
@@ -70,11 +66,9 @@ export type HintState = {
   /** Ticks you've been held up in a row. */
   heldFor: number;
   lastTick: number;
-  /** Corners you slid wide at this race (lap:segment), and how many had been when the brake
-   *  hint last came back. */
-  slid: Set<string>;
-  slidAtRearm: number;
-  logSeen: number;
+  /** The brake hint showed this race; and it has been saved as done (at the end of lap 1). */
+  brakeShown: boolean;
+  brakeSaved: boolean;
 };
 
 export const newHintState = (
@@ -92,14 +86,9 @@ export const newHintState = (
   quietUntil: 0,
   heldFor: 0,
   lastTick: 0,
-  slid: new Set(),
-  slidAtRearm: 0,
-  logSeen: 0,
+  brakeShown: false,
+  brakeSaved: false,
 });
-
-/** You keep sliding wide: the brake hint is due again, done or not. */
-const brakeAgain = (st: HintState): boolean =>
-  st.slid.size - st.slidAtRearm >= SLIDES_AGAIN;
 
 export type HintStep = {
   /** The hint to show now (null: none). */
@@ -141,12 +130,9 @@ type Due = { why: HintWhy; untilS: number };
 /** Whether a hint's moment is now (and why), without changing anything. */
 const dueNow = (st: HintState, r: Race, id: HintId): Due | null => {
   if (id === 'brake') {
-    const again = brakeAgain(st);
-    if ((r.me.s >= r.track.lapLen && !again) || r.me.brake) return null;
+    if (r.me.s >= r.track.lapLen || r.me.brake) return null;
     const b = brakeDue(r);
-    return b.due && !b.late
-      ? { why: again ? 'slid' : 'start', untilS: b.at }
-      : null;
+    return b.due && !b.late ? { why: 'start', untilS: b.at } : null;
   }
   if (r.tick < (st.restUntil[id] ?? 0)) return null;
   const yes: Due = { why: 'start', untilS: 0 };
@@ -165,9 +151,7 @@ const canShow = (
   st: HintState,
   seen: ReadonlySet<HintId>,
   id: HintId
-): boolean =>
-  (id === 'brake' && brakeAgain(st)) ||
-  (!seen.has(id) && (st.shown[id] ?? 0) < MAX_SHOWS);
+): boolean => !seen.has(id) && (st.shown[id] ?? 0) < MAX_SHOWS;
 
 /** The brake hint is still to come and its braking point is near: other hints hold back. */
 const brakeComing = (
@@ -176,7 +160,7 @@ const brakeComing = (
   seen: ReadonlySet<HintId>
 ): boolean =>
   canShow(st, seen, 'brake') &&
-  (r.me.s < r.track.lapLen || brakeAgain(st)) &&
+  r.me.s < r.track.lapLen &&
   !r.me.brake &&
   brakeWithin(r, Math.max(r.me.v, VMAX), BRAKE_SOON_S).due;
 
@@ -207,8 +191,8 @@ const show = (st: HintState, r: Race, id: HintId, d: Due): HintStep => {
   st.lane0 = r.me.lane;
   st.why = d.why;
   st.untilS = d.untilS;
-  if (id === 'brake' && brakeAgain(st)) st.slidAtRearm = st.slid.size;
-  else st.shown[id] = (st.shown[id] ?? 0) + 1;
+  st.shown[id] = (st.shown[id] ?? 0) + 1;
+  if (id === 'brake') st.brakeShown = true;
   return { show: id, ok: false, done: null };
 };
 
@@ -220,21 +204,33 @@ const end = (st: HintState, r: Race): HintStep => {
   return NONE;
 };
 
-/** One frame: what to show, and whether a hint's action was just done. */
+/** One frame: what to show, and whether a hint's action was just done (or the brake hint is over
+ *  for good: shown, and lap 1 is done). */
 export const stepHints = (
   st: HintState,
   r: Race,
   seen: ReadonlySet<HintId>
 ): HintStep => {
+  const out = step(st, r, seen);
+  if (
+    out.done === null &&
+    st.brakeShown &&
+    !st.brakeSaved &&
+    !seen.has('brake') &&
+    r.me.s >= r.track.lapLen &&
+    st.active !== 'brake'
+  ) {
+    st.brakeSaved = true;
+    return { ...out, done: 'brake' };
+  }
+  if (out.done === 'brake') st.brakeSaved = true;
+  return out;
+};
+
+const step = (st: HintState, r: Race, seen: ReadonlySet<HintId>): HintStep => {
   const dt = Math.max(0, r.tick - st.lastTick);
   st.lastTick = r.tick;
   st.heldFor = r.me.blockedBy >= 0 ? st.heldFor + dt : 0;
-  // Your slides wide and into the snow, one per corner.
-  for (; st.logSeen < r.log.length; st.logSeen++) {
-    const e = r.log[st.logSeen];
-    if (e && (e.k === 'slide' || e.k === 'verge'))
-      st.slid.add(`${e.lap}:${e.seg}`);
-  }
   const finished = r.me.finishTick >= 0;
   // Busy (a hint up, or the quiet after one): what comes due waits in the queue (braking first).
   if (st.active || r.tick < st.quietUntil)
@@ -330,9 +326,7 @@ export const hintHtml = (
       ? [
           touch ? hand('hold') : keys(['Space'], true),
           touch ? 'Hold to brake' : 'Hold Space to brake',
-          why === 'slid'
-            ? 'You slid wide: brake earlier, before the red band'
-            : 'Corner ahead: slow down before the red band',
+          'Corner ahead: slow down before the red band',
         ]
       : id === 'sling'
         ? [

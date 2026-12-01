@@ -33,10 +33,10 @@ describe('bots', () => {
     expect(field.every((r) => r.house)).toBe(true);
   });
 
-  test('real runs come first; bots fill the rest', () => {
+  test('a few raced: one redditor on the grid, bots fill the rest', () => {
     const { field } = lineup(real.slice(0, 2), house, [], 'x');
-    expect(field.filter((r) => !r.house)).toHaveLength(2);
-    expect(field.filter((r) => r.house)).toHaveLength(3);
+    expect(field.filter((r) => !r.house)).toHaveLength(1);
+    expect(field.filter((r) => r.house)).toHaveLength(4);
   });
 });
 
@@ -45,16 +45,21 @@ describe('ghosts', () => {
     expect(lineup([], house, [], 'x').ghosts).toEqual([]);
   });
 
-  test('a quiet day: real runs race as rivals, not ghosts', () => {
+  test('a quiet day: one redditor races; the other two are ghosts', () => {
     const { field, ghosts } = lineup(real.slice(0, 3), house, [], 'x');
     for (const g of ghosts) expect(field).not.toContain(g);
-    expect(ghosts).toEqual([]);
+    expect(field.filter((r) => !r.house)).toHaveLength(1);
+    expect(ghosts).toHaveLength(2);
   });
 
-  test('a busy day: the grid is all redditors; the top 3 not on it are ghosts', () => {
+  test('a busy day: 3 redditors on the grid (12 raced), at most one from the top 5; the top 3 not on it are ghosts', () => {
+    const top5 = [...real].sort((x, y) => x.timeMs - y.timeMs).slice(0, 5);
     for (const seed of ['a', 'b', 'c', 'd']) {
       const { field, ghosts } = lineup(real, house, [], seed);
-      expect(field.every((r) => !r.house)).toBe(true);
+      expect(field.filter((r) => !r.house)).toHaveLength(3);
+      expect(field.filter((r) => top5.includes(r)).length).toBeLessThanOrEqual(
+        1
+      );
       const top = [...real].sort((x, y) => x.timeMs - y.timeMs).slice(0, 3);
       expect(ghosts.map((g) => g.id)).toEqual(
         top.filter((t) => !field.includes(t)).map((t) => t.id)

@@ -1,9 +1,14 @@
 import { describe, expect, test } from 'vitest';
 import type { HintId } from '../shared/api';
 import type { InputKey } from '../shared/recording';
-import { lineup } from '../shared/lineup';
 import { makeDriver } from '../shared/driver';
-import { expertSkill, houseDrivers, placeField } from '../shared/pool';
+import {
+  chooseField,
+  expertSkill,
+  houseDrivers,
+  medianTime,
+  placeField,
+} from '../shared/pool';
 import { createRace, step } from '../shared/sim';
 import { makeTrack } from '../shared/track';
 import { hintHtml, newHintState, stepHints } from './hints';
@@ -11,7 +16,8 @@ import { hintHtml, newHintState, stepHints } from './hints';
 const track = makeTrack('2026-12-01');
 
 /** Drives with no inputs (flat out) unless `act` says otherwise, until it says stop. */
-const field = placeField(lineup([], houseDrivers(track), [], 'h').field, 1);
+const house = houseDrivers(track);
+const field = placeField(chooseField([], house, medianTime(house)), 1);
 
 const drive = (
   seen: HintId[],
@@ -119,7 +125,6 @@ describe('hints', () => {
   });
 
   test('hints already done on this platform never show', () => {
-    // Braking normally (so no slides bring the brake hint back).
     const { seq } = drive(['brake', 'lanes', 'trap', 'sling'], (_s, tick) =>
       tick > 60 * 4 ? 'stop' : []
     );
@@ -151,17 +156,23 @@ describe('hints', () => {
     expect(done).toBe(true);
   });
 
-  test('the brake hint comes back, done or not, after sliding wide twice in a race', () => {
-    // Flat out, never braking: the car slides wide at corners.
-    const { r, seq } = drive(['lanes', 'brake', 'trap', 'sling'], () => []);
-    const slides = new Set(
-      r.log
-        .filter((e) => e.k === 'slide' || e.k === 'verge')
-        .map((e) => `${e.lap}:${e.seg}`)
-    );
-    expect(slides.size).toBeGreaterThanOrEqual(2);
-    expect(seq).toContain('brake');
-    expect(hintHtml('brake', 'touch', 'slid')).toContain('slid wide');
+  test('the brake hint is for lap 1 only; shown, it is saved as done when lap 1 ends, braked or not', () => {
+    // Flat out, never braking.
+    const r = createRace(track, [], undefined, 1);
+    const st = newHintState();
+    const seen = new Set<HintId>(['lanes', 'trap', 'sling']);
+    const shownAt: number[] = [];
+    const doneAt: number[] = [];
+    while (r.me.finishTick < 0) {
+      step(r, []);
+      const h = stepHints(st, r, seen);
+      if (h.show === 'brake') shownAt.push(r.me.s);
+      if (h.done === 'brake') doneAt.push(r.me.s);
+    }
+    expect(shownAt.length).toBeGreaterThan(0);
+    expect(shownAt.every((s) => s < track.lapLen)).toBe(true);
+    expect(doneAt).toHaveLength(1);
+    expect(doneAt[0]).toBeGreaterThanOrEqual(track.lapLen);
   });
 
   test('wording follows the platform', () => {

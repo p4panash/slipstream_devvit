@@ -31,6 +31,9 @@ import {
   cachedExpertPlan,
   chooseField,
   houseDrivers,
+  pickRivals,
+  rivalSlots,
+  topRuns,
   placeField,
   simulateDay,
 } from './pool';
@@ -816,34 +819,42 @@ describe('choosing the field', () => {
     expect(day.pool.every((rec) => rec.s[0] === -START_BACK)).toBe(true);
   });
 
-  test('with a mix seed, the field is drawn at random from the whole board, the same for the same seed', () => {
-    const pace = 63_500;
-    const a = chooseField(day.pool, day.house, pace, [], 'attempt-1');
-    const b = chooseField(day.pool, day.house, pace, [], 'attempt-1');
-    expect(a.map((r) => r.id)).toEqual(b.map((r) => r.id));
-    expect(a).toHaveLength(FIELD_SIZE);
-    expect(a.every((r) => !r.house)).toBe(true);
-    expect(new Set(a.map((r) => r.id)).size).toBe(FIELD_SIZE);
-    // Over a few attempts, the grids differ, and the leader gets drawn.
-    const leader = [...day.pool].sort((x, y) => x.timeMs - y.timeMs)[0];
-    const draws = Array.from({ length: 12 }, (_, i) =>
-      chooseField(day.pool, day.house, pace, [], `attempt-${i}`).map(
-        (r) => r.id
-      )
+  test('rivals: one for every 4 who raced, near your pace, at most one from the top 5', () => {
+    expect([0, 1, 4, 5, 8, 9, 16, 17, 40].map(rivalSlots)).toEqual([
+      0, 1, 1, 2, 2, 3, 4, 5, 5,
+    ]);
+    const pool = day.pool;
+    const pace = 66_000;
+    const top5 = new Set(topRuns(pool, 5).map((r) => r.id));
+    for (const seed of ['a', 'b', 'c', 'd', 'e']) {
+      const r = pickRivals(pool, pace, seed);
+      expect(r).toHaveLength(rivalSlots(pool.length));
+      expect(r.filter((x) => top5.has(x.id)).length).toBeLessThanOrEqual(1);
+      expect(new Set(r.map((x) => x.id)).size).toBe(r.length);
+    }
+    // The same seed, the same rivals; different attempts, different ones (at least once).
+    const ids = (s: string) =>
+      pickRivals(pool, pace, s)
+        .map((x) => x.id)
+        .join();
+    expect(ids('a')).toBe(ids('a'));
+    expect(
+      new Set(['a', 'b', 'c', 'd', 'e', 'f'].map(ids)).size
+    ).toBeGreaterThan(1);
+    // Near your pace: never the 5 runs furthest from it.
+    const far = [...pool]
+      .sort((a, b) => Math.abs(b.timeMs - pace) - Math.abs(a.timeMs - pace))
+      .slice(0, 5)
+      .map((x) => x.id);
+    expect(pickRivals(pool, pace, 'a').some((x) => far.includes(x.id))).toBe(
+      false
     );
-    expect(new Set(draws.map((d) => d.join())).size).toBeGreaterThan(1);
-    expect(draws.some((d) => leader && d.includes(leader.id))).toBe(true);
   });
 
-  test('5 or fewer real runs: all of them race, bots fill', () => {
+  test('few raced: one rival, bots fill the rest', () => {
     const few = day.pool.slice(0, 4);
-    const f = chooseField(few, day.house, 63_500, [], 'attempt-1');
-    expect(
-      f
-        .filter((r) => !r.house)
-        .map((r) => r.id)
-        .sort()
-    ).toEqual(few.map((r) => r.id).sort());
+    const f = chooseField(pickRivals(few, 63_500, 'x'), day.house, 63_500);
+    expect(f.filter((r) => !r.house)).toHaveLength(1);
     expect(f).toHaveLength(FIELD_SIZE);
   });
 });
@@ -1069,11 +1080,9 @@ describe('rivals are solid traffic', () => {
       for (let lane = 0; lane < LANES; lane++) {
         const tier = tiers[lane] ?? 'club';
         const recs = chooseField(
-          day.pool,
+          pickRivals(day.pool, 63_000, `${seed}-${lane}`),
           day.house,
-          63_000,
-          [],
-          `${seed}-${lane}`
+          63_000
         );
         const r = createRace(track, placeField(recs, lane), undefined, lane);
         const driver = makeDriver(

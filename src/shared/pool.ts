@@ -210,32 +210,19 @@ export const asGhost = (rec: Recording, startLane = -1): Placed => ({
 export const FIELD_SPACING_MS = 250;
 
 /**
- * The field: FIELD_SIZE runs from the pool, then house drivers to fill. With FIELD_SIZE runs or
- * fewer, all of them race. With more: without `mixSeed`, the runs closest to `paceMs` (bots' days);
- * with it (a player's race), FIELD_SIZE drawn at random from the whole board, the leader included
- * (seeded, so a run's field can be stored by id and replayed). Runs within FIELD_SPACING_MS of one
- * already chosen are passed over while others are left.
+ * The field: FIELD_SIZE runs from the pool, closest to `paceMs`, then house drivers to fill. Runs
+ * within FIELD_SPACING_MS of one already chosen are passed over while others are left.
  */
 export const chooseField = (
   pool: Recording[],
   house: Recording[],
   paceMs: number,
-  exclude: string[] = [],
-  mixSeed?: string
+  exclude: string[] = []
 ): Recording[] => {
   const byPace = (a: Recording, b: Recording): number =>
     Math.abs(a.timeMs - paceMs) - Math.abs(b.timeMs - paceMs) ||
     a.id.localeCompare(b.id);
   const cands = pool.filter((r) => !exclude.includes(r.id)).sort(byPace);
-  if (mixSeed !== undefined && cands.length > FIELD_SIZE) {
-    const rng = makeRng(`field:${mixSeed}`);
-    for (let i = cands.length - 1; i > 0; i--) {
-      const j = rng.int(i + 1);
-      const a = cands[i];
-      const b = cands[j];
-      if (a && b) [cands[i], cands[j]] = [b, a];
-    }
-  }
   const fromPool: Recording[] = [];
   for (const r of cands) {
     if (fromPool.length >= FIELD_SIZE) break;
@@ -252,6 +239,64 @@ export const chooseField = (
     .sort(byPace)
     .slice(0, FIELD_SIZE - fromPool.length);
   return [...fromPool, ...fill];
+};
+
+/** How many redditors get a place on your grid, from how many raced today: one for every 4 (at
+ *  least one, at most the whole grid): 1-4 → 1, 5-8 → 2, 9-12 → 3, 13-16 → 4, 17+ → 5. */
+export const rivalSlots = (n: number): number =>
+  n <= 0 ? 0 : Math.min(FIELD_SIZE, Math.ceil(n / 4));
+
+/** Today's top runs, of which at most one is on a grid (so a newcomer isn't up against the best). */
+export const TOP_FEW = 5;
+/** At most this many of the grid's redditors from the top. */
+const TOP_MAX = 1;
+
+/**
+ * The redditors on your grid: `rivalSlots` of them, drawn at random (seeded per attempt, so a
+ * field can be stored by id and replayed) from the runs closest to your pace (a window twice the
+ * size), at most one of them from today's top 5, near-duplicates (within FIELD_SPACING_MS) passed
+ * over while others are left. Short of runs in the window, the next closest.
+ */
+export const pickRivals = (
+  others: Recording[],
+  paceMs: number,
+  seed: string
+): Recording[] => {
+  const k = rivalSlots(others.length);
+  const top = new Set(topRuns(others, TOP_FEW).map((r) => r.id));
+  const byPace = [...others].sort(
+    (a, b) =>
+      Math.abs(a.timeMs - paceMs) - Math.abs(b.timeMs - paceMs) ||
+      a.id.localeCompare(b.id)
+  );
+  // The closest 2k, shuffled; then the rest, closest first.
+  const window = byPace.slice(0, 2 * k);
+  const rng = makeRng(`rivals:${seed}`);
+  for (let i = window.length - 1; i > 0; i--) {
+    const j = rng.int(i + 1);
+    const a = window[i];
+    const b = window[j];
+    if (a && b) [window[i], window[j]] = [b, a];
+  }
+  const order = [...window, ...byPace.slice(2 * k)];
+  const picked: Recording[] = [];
+  const fits = (r: Recording, spaced: boolean): boolean =>
+    !picked.includes(r) &&
+    (!top.has(r.id) || picked.filter((p) => top.has(p.id)).length < TOP_MAX) &&
+    (!spaced ||
+      !picked.some((p) => Math.abs(p.timeMs - r.timeMs) < FIELD_SPACING_MS));
+  for (const spaced of [true, false])
+    for (const r of order) {
+      if (picked.length >= k) break;
+      if (fits(r, spaced)) picked.push(r);
+    }
+  return picked;
+};
+
+/** A newcomer's pace (no ranked run yet): the slow end of the day's bots (their 75th percentile). */
+export const newcomerPace = (house: Recording[]): number => {
+  const ts = house.map((r) => r.timeMs).sort((a, b) => a - b);
+  return ts[Math.floor(ts.length * 0.75)] ?? 70_000;
 };
 
 export type Bot = { id: string; name: string; house: boolean; skill: Skill };

@@ -41,7 +41,7 @@ Testers found the hints unclear, and on desktop the racing-line hint ("← for t
 - **Brake**: the first braking point on lap 1 (the pace note's amber warning). Not within 1 s of the corner (it would only flash).
 - **Drop a trap**: when you pick one up.
 - **Slingshot** (`sling`, added back 2 Dec at the user's request): when you're drafting and the slingshot is ready ("Change lane to slingshot"); firing it is done.
-- **Brake, again:** every second corner you slide wide at (or into the snow) in a race brings the brake hint back at the next braking point, on any lap, even if it's done ("You slid wide: brake earlier, before the red band"). These don't count toward the twice-a-session cap.
+- **Brake, lap 1 only:** once it has shown in a race, it's saved as done when lap 1 ends, braked or not, so it never comes back on that platform. (Briefly it came back after sliding wide twice; the user found it showed too much, 2 Dec.)
 - **A queue, never a cut-off** (user feedback 2 Dec: hints overlapped and dismissed each other): a hint due while another is up (or in the 1 s quiet after one) waits in `HintState.queue`, in the order it came due (braking first), and shows after, if it still makes sense then (re-checked). While the brake hint is still to come, no other hint starts if a braking point is within about 3 s at full speed, so the brake hint isn't stuck behind one.
 - **Done stays a moment:** when you do the action, the card stays 1.5 s, green with a tick and a well done ("Nice braking: do it before every red band"; `HintStep.ok`, `data-ok` on `.hint`), then goes. A hint that goes without being done rests 10 s before it can come back.
 - Gone: the racing-line and boxed-in hints. A hint not acted on shows at most twice a **session** (was per race). Phone: the card is under your car; a wide screen: beside the road on the right.
@@ -306,9 +306,11 @@ Contest rules (saved copy: `~/Personal Projects/culori_devvit/.claude/worktrees/
 
 ### The solid field
 
-- **5 recorded runs** share the race: always other redditors first (never you).
-  - **5 or fewer on the board:** all of them race.
-  - **More:** 5 drawn at random from the whole board, the leader included, seeded per attempt (`chooseField(pool, house, pace, exclude, mixSeed)`), skipping near-duplicates within 0.25 s while others are left. (Was 3 closest to your pace + 2 at random, with the top 3 kept off the grid on a busy day; changed 2 Dec at the user's request.)
+- **5 cars on the grid:** a few redditors, then bots (never you). `lineup` → `pickRivals` + `chooseField`.
+  - **How many redditors** (`rivalSlots`): one for every 4 who raced today: 1-4 → 1, 5-8 → 2, 9-12 → 3, 13-16 → 4, 17+ → 5. A newcomer stands a chance; the grid fills with real cars as the day gets busy.
+  - **Which:** drawn at random (seeded per attempt) from the runs closest to your pace (a window of twice the slots), **at most one from today's top 5**, near-duplicates (within 0.25 s) passed over while others are left.
+  - **Your pace:** your ranked time; a newcomer's is the slow end of the day's bots (their 75th percentile, `newcomerPace`). Bots fill the rest, closest to that pace.
+  - History (2 Dec): first 3 by pace + 2 random with the top 3 kept off busy grids; then briefly all 5 at random from the whole board; now this (the user: "a newbie player wouldn't stand a chance").
   - **Ghosts:** today's top 3 real runs (yours too) that aren't on the grid; one of them on the grid, the other two are ghosts, and so on. Leading, you're never on your own grid in practice, but your ghost is.
   - **House drivers** fill the field when the pool is small. They are labelled bots ("Pace car", "Rookie" …), 7 in all.
 - **Recorded cars** follow their recording exactly and never react. They pass through each other; overlapping ones are drawn see-through.
