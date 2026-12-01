@@ -62,6 +62,7 @@ export type StageMode =
       race: Race;
       started: boolean;
       frozen: boolean;
+      finishScreen: boolean;
       driver: Driver | null;
       onFinish: (r: Race) => void;
     }
@@ -636,6 +637,7 @@ export const Stage = ({
             r.me.finishTick >= 0 && finishedAt > 0 && !m.frozen
               ? (now - finishedAt) / 1000
               : -1,
+          finishScreen: m.finishScreen,
           // The finish panel: a side panel on a wide screen (the car in the space to its left),
           // a bottom sheet on a phone (the car in the top part).
           clear:
@@ -838,6 +840,7 @@ export const Stage = ({
           showTags: true,
           brakeLine: null,
           orbit: -1,
+          finishScreen: false,
           clear: { x: 0.5, y: 0.5 },
         };
         const lapNow = Math.min(

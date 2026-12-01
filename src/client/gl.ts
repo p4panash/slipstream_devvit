@@ -1447,6 +1447,7 @@ export const createGlView = (
   type CarObj = {
     g: THREE.Group;
     body: THREE.MeshPhongMaterial;
+    head: THREE.MeshBasicMaterial;
     tail: THREE.MeshBasicMaterial;
     /** Every material of the car, faded together when it's see-through. */
     fade: THREE.Material[];
@@ -1503,6 +1504,10 @@ export const createGlView = (
   lensMap.needsUpdate = true;
   const runningLight = colour(pal.tail).multiplyScalar(1.54);
   const brakeLight = colour(pal.brake);
+  const finishHeadlight = headMat.color.clone().multiplyScalar(0.45);
+  const flashHeadlight = headMat.color.clone().multiplyScalar(1.8);
+  const flashTailLight = brakeLight.clone().multiplyScalar(3);
+  const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
   const makeWheel = (
     car: THREE.Group,
     wheel: CarGeos['wheels'][number],
@@ -1582,6 +1587,7 @@ export const createGlView = (
     return {
       g,
       body,
+      head,
       tail,
       fade,
       parts,
@@ -1932,6 +1938,15 @@ export const createGlView = (
     }
 
     // Cars.
+    const finishLights =
+      f.finishScreen && f.orbit >= 0 && !reducedMotion.matches;
+    // Two quick flashes, with a pause between them, every five seconds.
+    const flashPhase = (f.orbit - 2.5) % 5;
+    const pulseTime = flashPhase < 0.32 ? flashPhase : flashPhase - 0.32;
+    const lightFlash =
+      finishLights && flashPhase >= 0
+        ? 1 - THREE.MathUtils.smoothstep(pulseTime, 0.1, 0.18)
+        : 0;
     const seen = new Set<string>();
     for (const c of f.cars) {
       if (c.done && !c.me) continue;
@@ -1965,7 +1980,13 @@ export const createGlView = (
       }
       for (const d of o.depth) d.visible = op < 1;
       for (const m of o.parts) m.renderOrder = op < 1 ? FADE_COLOUR : 0;
-      o.tail.color.copy(c.braking ? brakeLight : runningLight);
+      const carFlash = c.me ? lightFlash : 0;
+      o.head.color
+        .copy(c.me && finishLights ? finishHeadlight : headMat.color)
+        .lerp(flashHeadlight, carFlash);
+      o.tail.color
+        .copy(c.braking ? brakeLight : runningLight)
+        .lerp(flashTailLight, carFlash);
       o.g.visible = true;
       const p = poseOf(c, dt);
       const mid = c.s / S_PER_M - carL / 2;

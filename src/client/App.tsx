@@ -461,6 +461,7 @@ export const App = ({ pack, online }: { pack: DayPack; online: boolean }) => {
             race: phase.k === 'results' ? phase.result.race : race,
             started,
             frozen,
+            finishScreen: phase.k === 'results' && overlay === null,
             driver: AUTO ? autopilot(day) : null,
             onFinish: phase.k === 'race' ? finish : () => {},
           }}
