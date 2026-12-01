@@ -331,6 +331,7 @@ export const Stage = ({
     };
 
     const offRoad = sceneLook(place, false).offRoad;
+    const seaside = place === 'coast';
     const toast = (text: string, kind: string): void => {
       const t = toastEl.current;
       if (!t) return;
@@ -528,7 +529,8 @@ export const Stage = ({
           Math.min(1, r.me.v / VMAX),
           r.me.draftOf >= 0,
           m.started && !m.frozen && r.me.finishTick < 0,
-          gl.tunnel()
+          gl.tunnel(),
+          seaside
         );
 
         const x = lerp(prevMeX, lateral(r.me));

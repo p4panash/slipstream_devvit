@@ -9,6 +9,8 @@ let engine: {
   echo: GainNode;
 } | null = null;
 let wind: { gain: GainNode; filter: BiquadFilterNode } | null = null;
+/** Coast days: surf under the engine (low noise, swelling slowly like waves). */
+let surf: { gain: GainNode } | null = null;
 
 export const setMuted = (m: boolean): void => {
   muted = m;
@@ -163,7 +165,8 @@ export const updateLoops = (
   speed01: number,
   drafting: boolean,
   on: boolean,
-  echo01 = 0
+  echo01 = 0,
+  sea = false
 ): void => {
   const a = audio();
   if (!a || !on) {
@@ -210,7 +213,30 @@ export const updateLoops = (
     src.start();
     wind = { gain, filter };
   }
+  if (sea && !surf) {
+    const src = a.createBufferSource();
+    src.buffer = noiseBuffer(a);
+    src.loop = true;
+    const lp = a.createBiquadFilter();
+    lp.type = 'lowpass';
+    lp.frequency.value = 520;
+    const swell = a.createGain();
+    swell.gain.value = 0.5;
+    // A wave every 6–7 s: a slow oscillator nods the level up and down.
+    const lfo = a.createOscillator();
+    lfo.frequency.value = 0.15;
+    const depth = a.createGain();
+    depth.gain.value = 0.45;
+    lfo.connect(depth).connect(swell.gain);
+    const gain = a.createGain();
+    gain.gain.value = 0.0001;
+    src.connect(lp).connect(swell).connect(gain).connect(a.destination);
+    src.start();
+    lfo.start();
+    surf = { gain };
+  }
   const t = a.currentTime;
+  surf?.gain.gain.setTargetAtTime(sea ? 0.05 : 0.0001, t, 0.4);
   engine.osc.frequency.setTargetAtTime(55 + speed01 * 95, t, 0.05);
   engine.osc2.frequency.setTargetAtTime(27 + speed01 * 48, t, 0.05);
   engine.gain.gain.setTargetAtTime(0.018 + speed01 * 0.022, t, 0.08);
@@ -228,4 +254,5 @@ export const stopLoops = (): void => {
   const t = ctx.currentTime;
   engine?.gain.gain.setTargetAtTime(0.0001, t, 0.05);
   wind?.gain.gain.setTargetAtTime(0.0001, t, 0.05);
+  surf?.gain.gain.setTargetAtTime(0.0001, t, 0.2);
 };

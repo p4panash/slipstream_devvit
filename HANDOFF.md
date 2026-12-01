@@ -47,7 +47,8 @@ Plans: `plans/env-coast.md`, `plans/env-city.md` (the user's ask: a tropical pla
 - **The City tunnel** (`tunnelOf`, own stream `tunnel:`): 24–60 m over a straight other than the start straight, 4 m in, 6 m before its end, 10 m clear of lane changes; most days have one (more than 40 of 60). Concrete walls and ceiling past the barriers, portals, two rows of ceiling lights, buildings on top. Inside, the light dims (hemisphere ×0.45, sun ×0.15) and the camera comes down to 4.8 m under the 7.2 m ceiling (it eases down 16 m before the entrance); the engine gets a short echo (`updateLoops`' `echo01`, from `GlView.tunnel()`). Lamps and planters skip the tunnel.
 - **Feed card:** "Today: Alpine / Coast / City streets" under the tagline.
 - **Tests:** `src/shared/scene.test.ts` (rotation, non-date seeds, names), `src/client/scenes.test.ts` (tunnel placement over 60 days, looks).
-- **Not done:** surf and gull sounds for Coast; a harbour with boats for City (the sea is there, no boats); tyre marks on the off-road ground.
+- **Sound:** Coast days have a gentle surf under the engine (low noise swelling every 6–7 s).
+- **Not done:** gulls for Coast; a harbour with boats for City (the sea is there, no boats); tyre marks on the off-road ground.
 
 ## Tyre marks (2–3 Dec)
 

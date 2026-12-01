@@ -6,7 +6,7 @@ rotate. City follows in `plans/env-city.md`.
 **Done 3 Dec** (see HANDOFF "Three places"). Changes: the palette keys weren't renamed (scene
 colours live in `src/client/scenes.ts` instead: less risk); the Coast is an island circuit (sea
 all round, low islands far off) rather than a sea on one side; 8 Dec is a Coast day
-(`SCENE_OFFSET`, easy to change). Not done: surf and gull sounds.
+(`SCENE_OFFSET`, easy to change). Surf is in; gulls aren't (they'd get annoying).
 
 ## Decisions to confirm
 
