@@ -1,13 +1,24 @@
-# Slipstream (prototype)
+# Slipstream
 
-A daily lane racer against other players' recorded runs. The 5 cars in your field are **solid**: they hold you up, and you can draft them. This is a local glimpse only: no Devvit server, Redis or upload yet. See [REPORT.md](REPORT.md) for the findings and the go/no-go.
+A daily lane racer against other players' recorded runs, as a Devvit Web app. The 5 cars in your field are **solid**: they hold you up, and you can draft them. Real players' runs come from the server; when there aren't 5, clearly named bots (PaceBot, BrakeBot, …) fill the grid. See [REPORT.md](REPORT.md) for the prototype's findings.
 
 ```sh
 npm install
-npm run dev        # http://localhost:5320/
-npm test           # engine tests (50)
+npm run dev        # local glimpse, no Reddit: http://localhost:5320/ (bots only; ?pool=N fakes N players)
+npm test           # engine + app tests
 npm run tune       # bot tuning report → docs/tuning/tune.txt (about 15 s)
+npm run build      # Devvit build → dist/client, dist/server
+npm run login      # once: devvit login
+npm run playtest   # devvit playtest (set "dev": { "subreddit": "…" } in devvit.json first)
+npm run deploy     # checks, build, devvit upload
 ```
+
+Devvit layout:
+
+- `devvit.json`: the feed card `inline.html` (default, light: no React or three.js) and the game `game.html` (expanded, opened by the card's Race button); a mod menu item "Post today's race" (and "Repost"); a post at 00:01 UTC every day; a post on install.
+- `src/server/`: Hono. `GET /api/day` sends the day's seed, its racing lines and bots (computed once per day and kept in Redis, so a phone never runs the line search), today's real runs (everyone, or the top 8 plus a spread by rank on a busy day), the spent traps, and you. `POST /api/run` saves a run: its trap hits count for everyone; it becomes your car in others' fields only if it's your best. `GET /api/summary` is the feed card's numbers. Keys are `ss:*`, kept 8 days.
+- `src/client/boot.ts`: the loading screen. The page paints a static splash at once, fetches the day and the game chunk side by side, loads the first race's car models, and fades out when the 3D view has drawn its first frame.
+- The day's seed is the UTC date (stored in each post's `postData`), so everyone races the same circuit.
 
 Controls: swipe left/right (or ← →, A/D) to change lane; hold anywhere (or Space/S) to brake; swipe down (or Enter, ↓, X) to drop the trap you carry. Enter also starts the race from the start card.
 
@@ -20,8 +31,8 @@ URL parameters for quick looks:
 | Parameter   | Values                                                                                                                                                         |
 | ----------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `seed`      | any string; defaults to today's date (`2026-11-29`)                                                                                                            |
-| `pool`      | `0`, `3`, `40` (any 0–40): how many other runs exist today                                                                                                     |
-| `ghosts`    | `on` / `off`: the top-3 see-through layer                                                                                                                      |
+| `pool`      | local glimpse only: `0` (default), `3`, `40` (any 0–40): simulated stand-in players today (their names are fake)                                              |
+| `ghosts`    | `on` / `off`: the top-3 see-through layer (real runs only; none until someone has raced)                                                                                                                      |
 | `theme`     | `light` (bright alpine afternoon, the default) / `dark` (dusk)                                                                                                 |
 | `view`      | `results` (an autopilot run, then the results) / `champions` (Race of Champions)                                                                               |
 | `moment`    | `draft` / `block` / `slide` / `trap` / `carry`: freeze the autopilot race at the first such moment (try `seed=nov-13&moment=trap`, `seed=nov-14&moment=draft`) |

@@ -438,6 +438,10 @@ const loadModel = (id: CarModelId, race: boolean): Promise<CarGeos | null> => {
 export const loadCar = (id: CarModelId): Promise<CarGeos | null> =>
   loadModel(id, false);
 
+/** Loads a race model ahead of time (the loading screen waits for the first race's cars). */
+export const preloadCar = (id: CarModelId): Promise<CarGeos | null> =>
+  loadModel(id, true);
+
 /** The race model if it has loaded; otherwise starts loading it and returns null. */
 export const carGeos = (id: CarModelId): CarGeos | null => {
   const g = raceCars.get(id);

@@ -40,10 +40,16 @@ import { sfx, updateLoops } from './sound';
 import {
   colourFor,
   decelerating,
+  isMine,
   myModel,
   recModel,
   recVisual,
 } from './visuals';
+
+/** Fired once the 3D view has drawn its first frame. */
+export const FIRST_FRAME = 'slipstream:first-frame';
+/** The longest the race waits for its shaders before drawing anyway. */
+const WARM_CAP_MS = 4000;
 
 export type StageMode =
   | {
@@ -667,7 +673,7 @@ export const Stage = ({
             colour: colourFor(p.rec.name),
             label: labelOf(p.rec),
             bot: p.rec.house,
-            me: p.rec.id.startsWith('me-'),
+            me: isMine(p.rec),
             wind: segmentAt(scene.track, pos.s).kind === 'straight',
             drafted: false,
             holding: false,
@@ -708,7 +714,7 @@ export const Stage = ({
             .map((o) => {
               const rec = field[o.i]?.rec;
               if (!rec) return '';
-              return `<li data-me="${rec.id.startsWith('me-') ? 1 : 0}"><i style="background:${colourFor(rec.name)}"></i>${labelOf(rec)}${o.done ? `<em>${formatTime(o.t)}</em>` : ''}</li>`;
+              return `<li data-me="${isMine(rec) ? 1 : 0}"><i style="background:${colourFor(rec.name)}"></i>${labelOf(rec)}${o.done ? `<em>${formatTime(o.t)}</em>` : ''}</li>`;
             })
             .join('');
         }
@@ -725,10 +731,27 @@ export const Stage = ({
         toastEl.current.classList.remove('show');
       for (const s of f.skids) s.age += dt;
       gl.render(f, { traps, carrying, spin }, w, h, tctx);
+      if (!drawn) {
+        drawn = true;
+        // The loading screen (boot.ts) waits for this before it fades out.
+        window.dispatchEvent(new Event(FIRST_FRAME));
+      }
       raf = requestAnimationFrame(frame);
     };
-    raf = requestAnimationFrame(frame);
+    let drawn = false;
+    let gone = false;
+    // Shaders first (capped, so a slow compile never holds the race back), then the frame loop.
+    void Promise.race([
+      gl.warm(),
+      new Promise((r) => window.setTimeout(r, WARM_CAP_MS)),
+    ]).then(() => {
+      if (!gone) {
+        last = performance.now();
+        raf = requestAnimationFrame(frame);
+      }
+    });
     return () => {
+      gone = true;
       cancelAnimationFrame(raf);
       updateLoops(0, false, false);
       gl?.dispose();

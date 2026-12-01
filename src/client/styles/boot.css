@@ -1,0 +1,144 @@
+/* The loading screen (game.html) and the feed card (inline.html): static, no script needed. */
+.boot {
+  position: fixed;
+  inset: 0;
+  z-index: 50;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  padding: 24px 16px;
+  text-align: center;
+  color: var(--boot-text);
+  background: linear-gradient(180deg, var(--boot-sky) 0%, var(--boot-low) 100%);
+  font:
+    500 15px/1.4 system-ui,
+    -apple-system,
+    'Segoe UI',
+    sans-serif;
+  transition: opacity 0.35s ease;
+}
+.boot[data-done='1'] {
+  opacity: 0;
+  pointer-events: none;
+}
+.boot-name {
+  margin: 0;
+  font-size: clamp(34px, 9vw, 56px);
+  font-weight: 800;
+  font-style: italic;
+  letter-spacing: -0.02em;
+  text-transform: uppercase;
+}
+.boot-tag {
+  margin: 0;
+  color: var(--boot-muted);
+}
+.boot-track {
+  width: min(280px, 70vw);
+  height: 6px;
+  margin-top: 14px;
+  border-radius: 3px;
+  overflow: hidden;
+  background: var(--boot-track);
+}
+.boot-bar {
+  width: 100%;
+  height: 100%;
+  background: var(--accent);
+  transform: scaleX(0.02);
+  transform-origin: left;
+  transition: transform 0.25s ease-out;
+}
+.boot-label {
+  margin: 0;
+  min-height: 1.4em;
+  font-size: 13px;
+  color: var(--boot-muted);
+}
+.boot[data-failed='1'] .boot-bar {
+  background: var(--bad);
+}
+/* Three dashes running toward you: the road in motion. */
+.boot-road {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  height: 44px;
+  overflow: hidden;
+}
+.boot-road i {
+  display: block;
+  width: 6px;
+  height: 10px;
+  border-radius: 2px;
+  background: var(--accent);
+  animation: boot-dash 0.9s linear infinite;
+}
+.boot-road i:nth-child(2) {
+  animation-delay: -0.3s;
+}
+.boot-road i:nth-child(3) {
+  animation-delay: -0.6s;
+}
+@keyframes boot-dash {
+  from {
+    transform: translateY(-30px) scaleY(0.6);
+    opacity: 0;
+  }
+  50% {
+    opacity: 1;
+  }
+  to {
+    transform: translateY(30px) scaleY(1.3);
+    opacity: 0;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .boot-road i {
+    animation: none;
+  }
+}
+:root {
+  --boot-sky: #cfe3f3;
+  --boot-low: #f4f7fa;
+  --boot-text: #1a2333;
+  --boot-muted: #4f5d73;
+  --boot-track: rgba(26, 35, 51, 0.14);
+}
+:root[data-theme='dark'] {
+  --boot-sky: #141a24;
+  --boot-low: #232c3d;
+  --boot-text: #eef2fb;
+  --boot-muted: #9aa7c4;
+  --boot-track: rgba(238, 242, 251, 0.16);
+}
+
+/* The feed card reuses the splash, in the flow of the post. */
+.boot.feed {
+  position: absolute;
+}
+.feed-line {
+  margin: 0;
+  max-width: 34em;
+  font-size: 14px;
+}
+.feed-go {
+  margin-top: 12px;
+  min-width: 160px;
+  padding: 12px 28px;
+  border: 0;
+  border-radius: 999px;
+  background: var(--accent);
+  color: var(--accent-text);
+  font: inherit;
+  font-size: 18px;
+  font-weight: 800;
+  text-transform: uppercase;
+  cursor: pointer;
+}
+.feed-go:active {
+  transform: scale(0.97);
+}

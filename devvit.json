@@ -1,0 +1,65 @@
+{
+  "$schema": "https://developers.reddit.com/schema/config-file.v1.json",
+  "name": "slipstream-race",
+  "post": {
+    "dir": "dist/client",
+    "entrypoints": {
+      "default": {
+        "entry": "inline.html",
+        "height": "tall",
+        "styles": {
+          "backgroundColor": "#DCE6EEFF",
+          "backgroundColorDark": "#141A24FF"
+        }
+      },
+      "game": {
+        "entry": "game.html",
+        "styles": {
+          "backgroundColor": "#DCE6EEFF",
+          "backgroundColorDark": "#141A24FF"
+        }
+      }
+    }
+  },
+  "server": {
+    "dir": "dist/server",
+    "entry": "index.cjs"
+  },
+  "permissions": {
+    "redis": true,
+    "reddit": { "enable": true }
+  },
+  "menu": {
+    "items": [
+      {
+        "label": "Post today's race",
+        "description": "Slipstream: create today's race post if it is missing",
+        "location": "subreddit",
+        "forUserType": "moderator",
+        "endpoint": "/internal/menu/post-race"
+      },
+      {
+        "label": "Repost today's race",
+        "description": "Slipstream: a new post for today's circuit, even if it has one (runs are shared)",
+        "location": "subreddit",
+        "forUserType": "moderator",
+        "endpoint": "/internal/menu/repost-race"
+      }
+    ]
+  },
+  "triggers": {
+    "onAppInstall": "/internal/triggers/on-app-install"
+  },
+  "scheduler": {
+    "tasks": {
+      "daily-post": {
+        "endpoint": "/internal/scheduler/daily-post",
+        "cron": "1 0 * * *"
+      }
+    }
+  },
+  "scripts": {
+    "dev": "vite build --watch",
+    "build": "vite build"
+  }
+}

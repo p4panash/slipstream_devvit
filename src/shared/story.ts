@@ -4,6 +4,7 @@ import { TICK_HZ } from './physics';
 const ORD = ['1', '2', '3'];
 
 /** Display name of a field car: u/name for runs, the bot name for house drivers. */
+/** Players are u/name; bots carry a robot-style name (see HOUSE in pool.ts) and are never u/. */
 export const displayName = (name: string, house: boolean): string =>
   house ? name : `u/${name}`;
 

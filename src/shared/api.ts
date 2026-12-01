@@ -1,0 +1,157 @@
+// The client–server contract for the Devvit app.
+import type { RacingLines } from './line';
+import type {
+  DroppedTrap,
+  Fx,
+  FxKind,
+  Input,
+  InputKey,
+  Recording,
+} from './recording';
+
+/** What the game needs to start: the day's circuit seed, its precomputed parts, and today's runs. */
+export type DayPack = {
+  seed: string;
+  /** The day's racing lines (found once on the server). */
+  lines: RacingLines;
+  /** The bots that fill the field: house drivers, raced solo on the day's circuit. */
+  house: Recording[];
+  /** Real players' runs today (their best each), excluding yours; may be a sample on a busy day. */
+  runs: Recording[];
+  /** Real runs on today's board in all (runs may be a sample of them). */
+  boardSize: number;
+  /** Ids of every trap hit so far today. */
+  spent: string[];
+  me: Me;
+};
+
+export type Me = {
+  /** Null when logged out: you can race, but the run isn't saved. */
+  name: string | null;
+  /** Your run ids start with this, so traps stay unique across sessions. */
+  prefix: string;
+  /** Attempts so far today (your next run id is prefix + (attempts + 1)). */
+  attempts: number;
+  /** Your best run today, if any. */
+  best: Recording | null;
+};
+
+/** The feed card's light summary (no recordings). */
+export type Summary = {
+  seed: string;
+  boardSize: number;
+  leader: { name: string; timeMs: number } | null;
+  myBestMs: number | null;
+};
+
+export type SubmitResult = {
+  saved: boolean;
+  /** Your rank by best time today, and the board's size (after this run). */
+  rank: number;
+  boardSize: number;
+  /** True when this run beat your earlier best (it's now your car in others' fields). */
+  improved: boolean;
+  reason?: string;
+};
+
+// --- Parsing a submitted run (the body is untrusted) ---
+
+const INPUT_KEYS: readonly InputKey[] = ['L', 'R', 'l', 'r', 'B', 'b', 'T'];
+const FX_KINDS: readonly FxKind[] = [
+  'slide',
+  'verge',
+  'bump',
+  'oil',
+  'cone',
+  'sling',
+  'refused',
+  'crate',
+  'drop',
+  'trap',
+];
+
+const isObj = (v: unknown): v is Record<string, unknown> =>
+  typeof v === 'object' && v !== null && !Array.isArray(v);
+const isInt = (v: unknown): v is number =>
+  typeof v === 'number' && Number.isInteger(v);
+const isStr = (v: unknown, max = 80): v is string =>
+  typeof v === 'string' && v.length <= max;
+
+const ints = (v: unknown, max: number): number[] | null =>
+  Array.isArray(v) && v.length <= max && v.every(isInt)
+    ? v.filter(isInt)
+    : null;
+const strs = (v: unknown, max: number): string[] | null =>
+  Array.isArray(v) && v.length <= max && v.every((x) => isStr(x))
+    ? v.filter((x): x is string => isStr(x))
+    : null;
+
+const inputKeyOf = (v: unknown): InputKey | null =>
+  INPUT_KEYS.find((k) => k === v) ?? null;
+const fxKindOf = (v: unknown): FxKind | null =>
+  FX_KINDS.find((k) => k === v) ?? null;
+
+/** Upper bounds that a real race (about a minute at 60 Hz) never gets near. */
+const MAX_TICKS = 60 * 300;
+const MAX_SAMPLES = MAX_TICKS / 6 + 2;
+const MAX_EVENTS = 4000;
+
+/** A Recording from untrusted JSON, or null if anything is off. */
+export const parseRecording = (v: unknown): Recording | null => {
+  if (!isObj(v)) return null;
+  const { id, name, house, seed, finishTick, timeMs } = v;
+  if (!isStr(id) || !isStr(name) || !isStr(seed, 32)) return null;
+  if (typeof house !== 'boolean') return null;
+  if (!isInt(finishTick) || finishTick <= 0 || finishTick > MAX_TICKS)
+    return null;
+  if (!isInt(timeMs) || timeMs <= 0) return null;
+  const s = ints(v.s, MAX_SAMPLES);
+  const x = ints(v.x, MAX_SAMPLES);
+  if (!s || !x || s.length !== x.length || s.length < 2) return null;
+  const field = strs(v.field, 40);
+  const hits = strs(v.hits, 200);
+  const spent = strs(v.spent, 2000);
+  if (!field || !hits || !spent) return null;
+  if (!Array.isArray(v.inputs) || v.inputs.length > MAX_EVENTS) return null;
+  const inputs: Input[] = [];
+  for (const e of v.inputs) {
+    if (!isObj(e) || !isInt(e.t)) return null;
+    const k = inputKeyOf(e.k);
+    if (k === null) return null;
+    inputs.push({ t: e.t, k });
+  }
+  if (!Array.isArray(v.fx) || v.fx.length > MAX_EVENTS) return null;
+  const fx: Fx[] = [];
+  for (const e of v.fx) {
+    if (!isObj(e) || !isInt(e.t)) return null;
+    const k = fxKindOf(e.k);
+    if (k === null) return null;
+    fx.push({ t: e.t, k });
+  }
+  if (!Array.isArray(v.traps) || v.traps.length > 50) return null;
+  const traps: DroppedTrap[] = [];
+  for (const e of v.traps) {
+    if (!isObj(e) || !isInt(e.t) || !isInt(e.s) || !isInt(e.lane)) return null;
+    traps.push({ t: e.t, s: e.s, lane: e.lane });
+  }
+  return {
+    id,
+    name,
+    house,
+    seed,
+    inputs,
+    fx,
+    s,
+    x,
+    finishTick,
+    timeMs,
+    field,
+    traps,
+    hits,
+    spent,
+  };
+};
+
+/** Today's seed: the UTC date, so every player in every timezone races the same circuit. */
+export const seedOf = (ms: number): string =>
+  new Date(ms).toISOString().slice(0, 10);

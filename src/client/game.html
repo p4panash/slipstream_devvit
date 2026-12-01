@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="en" data-theme="light">
+  <head>
+    <meta charset="UTF-8" />
+    <meta
+      name="viewport"
+      content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover"
+    />
+    <title>Slipstream</title>
+    <link rel="stylesheet" href="./styles/tokens.css" />
+    <link rel="stylesheet" href="./styles/boot.css" />
+    <link rel="stylesheet" href="./styles/app.css" />
+  </head>
+  <body>
+    <!-- Static first paint: shown before any script runs; boot.ts moves the bar and removes it. -->
+    <div id="boot" class="boot" role="status" aria-live="polite">
+      <div class="boot-road" aria-hidden="true"><i></i><i></i><i></i></div>
+      <h1 class="boot-name">Slipstream</h1>
+      <p class="boot-tag">Race today's drivers. Their cars are solid.</p>
+      <div class="boot-track" aria-hidden="true"><div id="boot-bar" class="boot-bar"></div></div>
+      <p id="boot-label" class="boot-label">Loading…</p>
+    </div>
+    <div id="root"></div>
+    <script type="module" src="./boot.ts"></script>
+  </body>
+</html>

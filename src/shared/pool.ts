@@ -21,6 +21,7 @@ export const FIELD_SIZE = 5;
 /** How many of the field are chosen by pace; the rest are drawn at random from the day's board. */
 export const FIELD_BY_PACE = 3;
 
+/** Stand-in names for the simulated pool (tests and tuning only; never shown in the game). */
 const USERNAMES = [
   'pebble',
   'marrow',
@@ -71,15 +72,19 @@ export type HouseSpec = {
   tier: SkillTier;
   line: 'expert' | 'inside' | 'middle' | 'outside';
 };
-/** House drivers: clearly labelled bots that fill the field when the pool is small. */
+/**
+ * House drivers: the bots that fill the field when there aren't enough real runs today. Their
+ * names are deliberately robot names (never u/…, no underscores or digits) so nobody takes one
+ * for a redditor.
+ */
 export const HOUSE: HouseSpec[] = [
-  { name: 'Pace car', tier: 'expert', line: 'expert' },
-  { name: 'Late braker', tier: 'quick', line: 'inside' },
-  { name: 'Steady', tier: 'club', line: 'expert' },
-  { name: 'Lane hopper', tier: 'club', line: 'inside' },
-  { name: 'Wide line', tier: 'club', line: 'outside' },
-  { name: 'Sunday driver', tier: 'rookie', line: 'middle' },
-  { name: 'Rookie', tier: 'rookie', line: 'inside' },
+  { name: 'PaceBot', tier: 'expert', line: 'expert' },
+  { name: 'BrakeBot', tier: 'quick', line: 'inside' },
+  { name: 'SteadyBot', tier: 'club', line: 'expert' },
+  { name: 'HopBot', tier: 'club', line: 'inside' },
+  { name: 'WideBot', tier: 'club', line: 'outside' },
+  { name: 'SundayBot', tier: 'rookie', line: 'middle' },
+  { name: 'RookieBot', tier: 'rookie', line: 'inside' },
 ];
 
 /** The day's racing line: the lane each corner of the lap is entered from, for 3 laps. */

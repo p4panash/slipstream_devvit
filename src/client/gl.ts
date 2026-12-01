@@ -26,6 +26,11 @@ export type GlView = {
     h: number,
     tags: CanvasRenderingContext2D | null
   ) => void;
+  /**
+   * Compiles the scene's shaders before the first frame. Where the browser compiles in parallel
+   * (KHR_parallel_shader_compile) this keeps the page responsive instead of one long freeze.
+   */
+  warm: () => Promise<void>;
   dispose: () => void;
 };
 
@@ -2091,7 +2096,8 @@ export const createGlView = (
     ): void => {
       if (y < 64 || y > h - 70 || x < 0 || x > w) return;
       ctx.font = `${ghost ? 600 : 700} ${ghost ? 10 : 11}px system-ui, sans-serif`;
-      const label = bot ? `${text}  BOT` : text;
+      // Bots are named …Bot (pool.ts HOUSE); the tag adds BOT only to a bot not named so.
+      const label = bot && !/bot$/i.test(text) ? `${text}  BOT` : text;
       const tw = ctx.measureText(label).width + 12;
       const box = { x0: x - tw / 2, x1: x + tw / 2, y0: y - 9, y1: y + 9 };
       if (
@@ -2151,6 +2157,13 @@ export const createGlView = (
 
   return {
     render,
+    warm: async () => {
+      try {
+        await renderer.compileAsync(scene, camera);
+      } catch (e) {
+        console.warn('shader warm-up skipped', e);
+      }
+    },
     dispose: () => {
       for (const d of disposables) d.dispose();
       renderer.dispose();

@@ -3,9 +3,15 @@
   "compilerOptions": {
     "outDir": "../dist/types/tools",
     "tsBuildInfoFile": "../dist/types/tools/tsconfig.vite.tsbuildinfo",
-    "types": ["node"],
+    "types": [
+      "node"
+    ],
     "rootDir": ".."
   },
-  "include": ["../vite.config.ts", "../vitest.config.ts"],
+  "include": [
+    "../vite.config.ts",
+    "../vite.local.config.ts",
+    "../vitest.config.ts"
+  ],
   "exclude": []
 }

@@ -270,6 +270,13 @@ const guidesOf = (track: Track, lines: CornerLine[]): LineGuide[] => {
 };
 
 const cache = new Map<string, RacingLines>();
+/**
+ * Seeds the cache with lines found elsewhere (the server finds them once a day and sends them
+ * with the day, so a phone doesn't spend seconds on the search at load).
+ */
+export const primeLines = (seed: string, lines: RacingLines): void => {
+  cache.set(seed, lines);
+};
 /** The day's racing lines (found once per circuit). */
 export const racingLines = (track: Track): RacingLines => {
   const known = cache.get(track.seed);

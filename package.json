@@ -6,7 +6,11 @@
   "type": "module",
   "scripts": {
     "build": "vite build",
-    "dev": "vite",
+    "dev": "vite --config vite.local.config.ts",
+    "playtest": "devvit playtest",
+    "deploy": "npm run type-check && npm run lint && npm run test && vite build && devvit upload",
+    "launch": "npm run deploy && devvit publish",
+    "login": "devvit login",
     "lint": "eslint 'src/**/*.{ts,tsx}'",
     "prettier": "prettier --write .",
     "test": "vitest run",
@@ -17,6 +21,11 @@
     "node": ">=24.0.0"
   },
   "dependencies": {
+    "@devvit/start": "0.15.6",
+    "@devvit/web": "0.15.6",
+    "@hono/node-server": "2.1.11",
+    "devvit": "0.15.6",
+    "hono": "4.13.21",
     "react": "19.3.1",
     "react-dom": "19.3.1",
     "three": "0.170.0"

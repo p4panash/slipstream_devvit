@@ -24,6 +24,14 @@ export const colourFor = (name: string): string => {
   return CAR_COLOURS[Math.abs(h) % CAR_COLOURS.length] ?? '#3b6fd8';
 };
 
+/** Your run ids start with this (from the server; 'me-' in the local glimpse). */
+let myPrefix = 'me-';
+export const setMyPrefix = (prefix: string): void => {
+  myPrefix = prefix;
+};
+/** Is this one of your runs (this session or earlier today)? */
+export const isMine = (rec: Recording): boolean => rec.id.startsWith(myPrefix);
+
 /** Your car (`?car=` for now; later a choice stored with your runs). */
 export const myModel = (): CarModelId => {
   const q = new URLSearchParams(window.location.search).get('car');
@@ -32,7 +40,7 @@ export const myModel = (): CarModelId => {
 
 /** The car a run is drawn as: yours for your runs, otherwise picked from the driver's name. */
 export const recModel = (rec: Recording): CarModelId => {
-  if (rec.id.startsWith('me-')) return myModel();
+  if (isMine(rec)) return myModel();
   let h = 7;
   for (let i = 0; i < rec.name.length; i++)
     h = (h * 17 + rec.name.charCodeAt(i)) | 0;

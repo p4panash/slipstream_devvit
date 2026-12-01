@@ -15,6 +15,19 @@ A daily lane racer for Reddit's Game of the Day Hackathon (Devvit Web). The dead
 
 Today it is a **local prototype only**: a Vite page, with no Devvit server, Redis or upload. The user played it on a phone, liked it ("I can see it having a good chance"), and has more feedback coming.
 
+## Devvit packaging (1 Dec)
+
+The user asked for the Devvit packaging before a UI overhaul, with three things: (1) loading took up to 9 s, so a loading screen plus real speed-ups; (2) with no players yet, rivals must be bots, with names that are obviously not Reddit names; (3) no ghosts unless there are real top runs.
+
+- **Devvit Web app** (`devvit.json`, name `slipstream-race`; no dev subreddit set yet). Server in `src/server/` (Hono, Redis); see README "Devvit layout". Feed card `inline.html` (about 8 KB gzip) → Race → `game.html` in expanded mode. `npm run dev` stays the local glimpse (`vite.local.config.ts`, port 5320), so `tools/shoot.mjs` and `play.mjs` still work.
+- **Why it was slow:** the client simulated a whole fake day at load (`simulateDay` with 40 Reddit-named bots: 0.7 s on a laptop, about 3 s on a phone), plus the racing-line search (0.3 s / about 1.2 s), all before the first paint, then the car models popped in. Now: no fake day; the server finds the lines and races the bots once a day and sends them (`primeLines`); the splash paints in about 60 ms; the first race's car models load behind the bar; shaders compile with `compileAsync` before the first frame; the splash fades on the first real frame. Measured with Chromium at 4× CPU throttle on the production build: playable at 3.3–3.9 s (was 6.2–6.6 s on the old dev page), of which about 2 s is one native task right after the first render (shader compile and upload on headless software GL; a real phone GPU should be much quicker). **Not yet measured on a phone.**
+- **Bots:** `HOUSE` in `pool.ts` is now PaceBot, BrakeBot, SteadyBot, HopBot, WideBot, SundayBot, RookieBot (house: true, never `u/`). They fill the field after real runs (`src/shared/lineup.ts`). The fake usernames (`USERNAMES`) only appear in tests, tuning and `?pool=N` on the local glimpse.
+- **Ghosts:** only real runs (others' and your own); none at all until someone has raced. The quiet-day rule still holds: a real run in your field isn't also a ghost, so with fewer than 8 runs there are often no ghosts. The Top 3 toggle hides when there are none.
+- **Results card:** "Your car's day" no longer simulates; it says whether the run was saved (or why not: logged out, other day), and that your car joins later fields.
+- **Runs:** best per player per day (`ss:runs:{seed}`, board `ss:board:{seed}`); every attempt's trap hits are spent for all (`ss:spent:{seed}`); run ids are `{userId}.{attempt}` so trap ids stay unique. Sanity checks only (shape, seed, owner, not faster than 80% of PaceBot); no server re-simulation yet.
+- **Tests:** `src/shared/devvit.test.ts` (bot names, all-bot field, ghosts real-only, parse round trip). 66 pass.
+- **Next:** user: pick a dev subreddit, `npm run login`, `npm run playtest`, phone check of load time and feel. Then the UI overhaul.
+
 ## Latest session (29 Nov, late): arcade chase view and traps
 
 The user asked for (1) a 3D arcade vibe in the spirit of a modern arcade racer (behind-the-car, curvy road, kerbs; no sun or skyline needed; "the way we handle the race is good", so the rules stay) and (2) traps you leave behind, which carry into later players' runs while nobody has hit them.

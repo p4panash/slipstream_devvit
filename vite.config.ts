@@ -1,10 +1,9 @@
 import { defineConfig } from 'vite';
 import react from '@vitejs/plugin-react';
+import { devvit } from '@devvit/start/vite';
 
-// Local glimpse only: no Devvit plugin yet. The page lives in src/client.
+// The Devvit build: client entries come from devvit.json (src/client/*.html), the server from
+// src/server/index.ts. For the local glimpse without Reddit, see vite.local.config.ts.
 export default defineConfig({
-  root: 'src/client',
-  plugins: [react()],
-  server: { port: 5320, strictPort: true, host: true },
-  build: { outDir: '../../dist/client', emptyOutDir: true },
+  plugins: [react(), devvit()],
 });
