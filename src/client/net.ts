@@ -8,6 +8,7 @@ import type {
   SubmitResult,
   Summary,
 } from '../shared/api';
+import type { Look } from '../shared/looks';
 import type { Recording } from '../shared/recording';
 
 const getJson = async (url: string, timeoutMs: number): Promise<unknown> => {
@@ -99,4 +100,19 @@ export const sendHint = (platform: HintPlatform, hint: HintId): void => {
     headers: { 'content-type': 'application/json' },
     body: JSON.stringify({ platform, hint }),
   }).catch(() => {});
+};
+
+/** Saves your car. True once the server has it. */
+export const saveLook = async (look: Look): Promise<boolean> => {
+  try {
+    const res = await fetch('/api/look', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify(look),
+    });
+    const v: unknown = await res.json();
+    return hasKeys(v, ['ok']) && v.ok === true;
+  } catch {
+    return false;
+  }
 };

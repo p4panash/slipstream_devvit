@@ -20,6 +20,7 @@ import { makeTrack, nextCorner } from '../shared/track';
 import { lineup } from '../shared/lineup';
 import type { Result } from './Finish';
 import { Finish } from './Finish';
+import { CustomizeCar } from './CustomizeCar';
 import type { Scene } from './frame';
 import { Leaderboard } from './Leaderboard';
 import { sendHint, sendRun, startRace } from './net';
@@ -28,7 +29,7 @@ import { guessPlatform, watchPlatform } from './platform';
 import { isMuted, setMuted, sfx, unlock } from './sound';
 import type { HintCfg } from './Stage';
 import { Stage } from './Stage';
-import { HelpIcon, HowToCard, Panel, SoundIcon } from './ui';
+import { HelpIcon, HowToCard, SoundIcon } from './ui';
 import { avatarUrl } from './avatars';
 import { isMine } from './visuals';
 
@@ -459,6 +460,7 @@ export const App = ({ pack, online }: { pack: DayPack; online: boolean }) => {
             started,
             frozen,
             finishScreen: phase.k === 'results' && overlay === null,
+            garage: overlay === 'customize',
             driver: AUTO ? autopilot(day) : null,
             onFinish: phase.k === 'race' ? finish : () => {},
           }}
@@ -592,26 +594,7 @@ export const App = ({ pack, online }: { pack: DayPack; online: boolean }) => {
         />
       )}
       {overlay === 'customize' && (
-        <Panel
-          title="Your car"
-          kind="customize"
-          onClose={() => setOverlay(null)}
-        >
-          <p className="cz-lead">
-            This is the car other redditors will race against.
-          </p>
-          <p className="cz-text">
-            Your look goes with your race into their grids, today and every day
-            after. On their screens your car is solid: it can tow them, or hold
-            them up.
-          </p>
-          <div className="cz-car" aria-hidden="true">
-            <i />
-          </div>
-          <p className="cz-soon">
-            Choosing your car and its colours comes next.
-          </p>
-        </Panel>
+        <CustomizeCar online={online} onClose={() => setOverlay(null)} />
       )}
 
       {phase.k === 'champions' && (

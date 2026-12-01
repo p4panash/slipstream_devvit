@@ -11,6 +11,8 @@ import type { Geo } from './geometry';
 import { ROAD_HALF_M, buildGeo, latOf, pointAt } from './geometry';
 import { racingLines } from '../shared/line';
 import type { CarGeos, CarModelId } from './cars';
+import type { DecalUniforms } from './decals';
+import { setDecal, withDecals } from './decals';
 import { carGeos } from './cars';
 import { alpineRidges, alpineSky, alpineSnow } from './alpine';
 import { coneGeometry, crateGeometry, paintOil, trapGeometry } from './hazards';
@@ -1447,6 +1449,8 @@ export const createGlView = (
   type CarObj = {
     g: THREE.Group;
     body: THREE.MeshPhongMaterial;
+    decal: DecalUniforms;
+    geos: CarGeos;
     head: THREE.MeshBasicMaterial;
     tail: THREE.MeshBasicMaterial;
     /** Every material of the car, faded together when it's see-through. */
@@ -1542,6 +1546,7 @@ export const createGlView = (
         transparent: true,
       })
     );
+    const decal = withDecals(body);
     const tail = keep(
       new THREE.MeshBasicMaterial({
         color: runningLight,
@@ -1587,6 +1592,8 @@ export const createGlView = (
     return {
       g,
       body,
+      decal,
+      geos,
       head,
       tail,
       fade,
@@ -1950,20 +1957,23 @@ export const createGlView = (
     const seen = new Set<string>();
     for (const c of f.cars) {
       if (c.done && !c.me) continue;
-      // Not drawn until its model has loaded (a moment, the first time).
+      // Not drawn until its model has loaded (a moment, the first time). A car changing model
+      // (your car on the Customize screen) keeps the old one until the new one is in.
       const geos = geosOf(c.model);
-      if (!geos) continue;
-      seen.add(c.key);
       let o = cars.get(c.key);
-      if (!o || o.model !== c.model) {
+      if (!geos && !o) continue;
+      seen.add(c.key);
+      if (geos && (!o || o.model !== c.model)) {
         if (o) scene.remove(o.g);
         o = makeCar(c.model, geos);
         cars.set(c.key, o);
       }
-      const col = c.me ? pal.me : c.colour;
-      if (o.colourKey !== col) {
-        o.body.color.copy(colour(col));
-        o.colourKey = col;
+      if (!o) continue;
+      const paintKey = `${o.model}|${c.colour}|${c.decal}|${c.decalColour}`;
+      if (o.colourKey !== paintKey) {
+        o.body.color.copy(colour(c.colour));
+        setDecal(o.decal, o.geos, c.decal, colour(c.decalColour));
+        o.colourKey = paintKey;
       }
       // Cars just behind you would hide your car: see-through.
       // Only a car between the camera and yours, in your line, would hide it: that one alone fades.

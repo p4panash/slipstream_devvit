@@ -1,9 +1,13 @@
-// Dev page: every car model from a few angles (`/garage.html`, `?angle=back|side|front|three|all`).
+// Dev page: every car model from a few angles (`/garage.html`, `?angle=back|side|front|three|top|all`).
+// `?decal=twin` (any decal id) paints that decal on every car, in `?dc=` (a decal colour id, white
+// by default), to check it fits each model.
 import * as THREE from 'three';
 import type { CarGeos, CarModelId } from './cars';
 import { CAR_MODELS, loadCar } from './cars';
 import { readPalette } from './frame';
 import { loadProps } from './packs';
+import { setDecal, withDecals } from './decals';
+import { DECALS, DECAL_COLOURS } from '../shared/looks';
 
 const colours = [
   '#e8452c',
@@ -39,8 +43,14 @@ if (canvas instanceof HTMLCanvasElement) {
     side: Math.PI / 2,
     front: Math.PI,
     three: Math.PI * 0.8,
+    top: Math.PI * 0.85,
   };
-  const rows = angle === 'all' ? ['back', 'side', 'three'] : [angle];
+  /** Tipped toward the camera, to see the top (as the race camera does, from behind and above). */
+  const tilts: Record<string, number> = { top: 0.75 };
+  const rows = angle === 'all' ? ['back', 'side', 'three', 'top'] : [angle];
+  const decal = DECALS.find((d) => d.id === q.get('decal'))?.id ?? 'none';
+  const decalHex =
+    DECAL_COLOURS.find((c) => c.id === (q.get('dc') ?? 'white'))?.hex ?? '#fff';
   const cols = angle === 'all' ? CAR_MODELS.length : 5;
 
   const add = (id: CarModelId, i: number, geos: CarGeos): void => {
@@ -49,6 +59,7 @@ if (canvas instanceof HTMLCanvasElement) {
       specular: 0x3a3a3a,
       shininess: 48,
     });
+    setDecal(withDecals(paint), geos, decal, new THREE.Color(decalHex));
     const parts: [THREE.BufferGeometry, THREE.Material][] = [
       [
         geos.paint,
@@ -65,9 +76,9 @@ if (canvas instanceof HTMLCanvasElement) {
     rows.forEach((row, r) => {
       const car = new THREE.Group();
       for (const [geo, mat] of parts) car.add(new THREE.Mesh(geo, mat));
-      car.rotation.y = turns[row] ?? 0;
+      car.rotation.set(tilts[row] ?? 0, turns[row] ?? 0, 0, 'XYZ');
       if (angle === 'all')
-        car.position.set((i - (cols - 1) / 2) * 5.2, (1 - r) * 3, 0);
+        car.position.set((i - (cols - 1) / 2) * 5.2, (1.5 - r) * 3, 0);
       else
         car.position.set(
           ((i % cols) - (cols - 1) / 2) * 5.4,

@@ -1,5 +1,6 @@
 // The client–server contract for the Devvit app.
 import type { RacingLines } from './line';
+import type { Look } from './looks';
 import type { CarDayTally } from './verify';
 import type {
   DroppedTrap,
@@ -26,6 +27,8 @@ export type DayPack = {
   me: Me;
   /** Reddit avatars (username → image URL) of the players in `runs`, and yours. */
   avatars: Record<string, string>;
+  /** Saved car looks (username → look) of the players in `runs`, and yours. */
+  looks: Record<string, Look>;
 };
 
 export type Me = {
@@ -45,6 +48,8 @@ export type Me = {
   yesterday: Yesterday | null;
   /** The in-race hints you've already acted on, per platform. */
   hints: Hints;
+  /** Your saved car, if you've picked one. */
+  look: Look | null;
 };
 
 /** Touch and keys have different controls, so each has its own hints. */

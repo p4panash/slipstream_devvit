@@ -103,6 +103,7 @@ const {
   resetMyHints,
   resetMyRace,
   saveHint,
+  saveLook,
   startRun,
   submitRun,
 } = await import('./day');
@@ -221,6 +222,47 @@ describe('hints', () => {
     expect(await saveHint({ platform: 'keys', hint: 'nope' })).toBe(false);
     const day = await getDay(SEED);
     expect(day.me.hints).toEqual({ touch: ['brake'], keys: ['lanes'] });
+  });
+});
+
+describe('looks', () => {
+  const look = {
+    model: 'gt',
+    paint: 'teal',
+    decal: 'twin',
+    decalColour: 'white',
+  };
+
+  test('yours is saved and comes back with the day; junk and logged out are refused', async () => {
+    expect((await getDay(SEED)).me.look).toBeNull();
+    expect(await saveLook(look)).toBe(true);
+    expect(await saveLook({ ...look, model: 'tank' })).toBe(false);
+    expect(await saveLook({ ...look, paint: '#ff0000' })).toBe(false);
+    expect(await saveLook('gt:teal:twin:white')).toBe(false);
+    const day = await getDay(SEED);
+    expect(day.me.look).toEqual(look);
+    expect(day.looks.racer).toEqual(look);
+    fake.context.userId = undefined;
+    fake.context.username = undefined;
+    expect(await saveLook(look)).toBe(false);
+    expect((await getDay(SEED)).me.look).toBeNull();
+  });
+
+  test("other players' looks come with their runs; players without one are left out", async () => {
+    fake.context.userId = 't2_rival';
+    fake.context.username = 'rival';
+    await raceAndSend(honestRun('t2_rival.1', 1));
+    await saveLook({ ...look, model: 'van', decal: 'roundel' });
+    fake.context.userId = 't2_plain';
+    fake.context.username = 'plain';
+    await raceAndSend(honestRun('t2_plain.1', 2));
+    fake.context.userId = 't2_me';
+    fake.context.username = 'racer';
+    const day = await getDay(SEED);
+    expect(day.runs.map((r) => r.name).sort()).toEqual(['plain', 'rival']);
+    expect(day.looks.rival?.model).toBe('van');
+    expect(day.looks.rival?.decal).toBe('roundel');
+    expect('plain' in day.looks).toBe(false);
   });
 });
 

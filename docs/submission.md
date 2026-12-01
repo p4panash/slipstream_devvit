@@ -39,3 +39,22 @@ with a race they can win. Then they see the leaders' lines and chase them.
 
 Code: `src/shared/lineup.ts` (`lineup`) and `src/shared/pool.ts` (`rivalSlots`, `pickRivals`,
 `newcomerPace`, `chooseField`). Tested in `src/shared/sim.test.ts` and `src/shared/devvit.test.ts`.
+
+## Your car
+
+After your first race (and logged in), **Customize car** lets you pick one of 10 models, one of 12
+paints, and a decal: twin stripes, a centre stripe, a side stripe, two-tone, a chequered tail or
+roundels, in any of 14 colours. Your car behind the panel changes as you pick.
+
+**Why it matters.** Your car is what other redditors race against: your look goes with your race
+into their grids, today and every day after, as solid traffic they draft and pass. Saving applies
+it at once to all your runs, so the next player to load the day sees it.
+
+**How.** The cars are low poly with flat-colour paint, so decals aren't images: the paint's shader
+draws each pattern from where the surface is on the car, fitted to each model's size, with crisp
+edges on every model and no extra cost to draw. Players who haven't picked a look, and the bots,
+get a model and colour from their name, without decals, so customized cars stand out.
+
+Code: `src/shared/looks.ts` (the lists, checking, `lookFor`), `src/client/decals.ts`,
+`src/client/CustomizeCar.tsx`, `saveLook` in `src/server/core/day.ts`. Tested in
+`src/shared/looks.test.ts` and `src/server/core/day.test.ts`.

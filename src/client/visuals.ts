@@ -1,28 +1,53 @@
-import type { CarModelId } from './cars';
-import { CAR_MODELS, isCarModel } from './cars';
-// Per-recording drawing helpers: brake lights from the recorded inputs, skids from the fx.
+// Per-recording drawing helpers: each run's car (its driver's look), brake lights from the
+// recorded inputs, skids from the fx.
+import type { CarLook, CarModelId, Look } from '../shared/looks';
+import {
+  DEFAULT_LOOK,
+  drawLook,
+  isCarModel,
+  lookFor,
+  nameColour,
+} from '../shared/looks';
 import { SKID_TICKS } from '../shared/physics';
 import type { Placed, Recording } from '../shared/recording';
 import { placedPos } from '../shared/recording';
 
-const CAR_COLOURS = [
-  '#3b6fd8',
-  '#2f9e78',
-  '#c9354a',
-  '#8a56c9',
-  '#d6b23a',
-  '#4fa3c7',
-  '#6b7a8f',
-  '#b4508f',
-  '#5d8f3a',
-  '#2c4f8f',
-];
-
-export const colourFor = (name: string): string => {
-  let h = 0;
-  for (let i = 0; i < name.length; i++) h = (h * 31 + name.charCodeAt(i)) | 0;
-  return CAR_COLOURS[Math.abs(h) % CAR_COLOURS.length] ?? '#3b6fd8';
+/** Saved looks by username (`DayPack.looks`). */
+let looks: Record<string, Look> = {};
+export const setLooks = (m: Record<string, Look>): void => {
+  looks = { ...m };
 };
+
+/** Your saved look, and the one on show while you're picking (the Customize car screen). */
+let mine: Look | null = null;
+let trying: Look | null = null;
+export const setMyLook = (l: Look | null): void => {
+  mine = l;
+};
+export const tryLook = (l: Look | null): void => {
+  trying = l;
+};
+
+/** The look you have now (saved, else `?car=` on the default, else the orange Saloon). */
+let fallback: Look | null = null;
+export const savedLook = (): Look => {
+  if (mine) return mine;
+  if (!fallback) {
+    const q = new URLSearchParams(window.location.search).get('car');
+    fallback = isCarModel(q) ? { ...DEFAULT_LOOK, model: q } : DEFAULT_LOOK;
+  }
+  return fallback;
+};
+
+/** Your car as drawn: the look being tried on, else your own. */
+export const myLook = (): CarLook => drawLook(trying ?? savedLook());
+export const myModel = (): CarModelId => myLook().model;
+
+/** A driver's colour on dots and discs: their paint, else one from their name. */
+export const colourFor = (name: string): string =>
+  Object.hasOwn(looks, name)
+    ? lookFor(name, false, looks).paint
+    : nameColour(name);
 
 /** Your run ids start with this (from the server; 'me-' in the local glimpse). */
 let myPrefix = 'me-';
@@ -32,20 +57,10 @@ export const setMyPrefix = (prefix: string): void => {
 /** Is this one of your runs (this session or earlier today)? */
 export const isMine = (rec: Recording): boolean => rec.id.startsWith(myPrefix);
 
-/** Your car (`?car=` for now; later a choice stored with your runs). */
-export const myModel = (): CarModelId => {
-  const q = new URLSearchParams(window.location.search).get('car');
-  return isCarModel(q) ? q : 'saloon';
-};
-
-/** The car a run is drawn as: yours for your runs, otherwise picked from the driver's name. */
-export const recModel = (rec: Recording): CarModelId => {
-  if (isMine(rec)) return myModel();
-  let h = 7;
-  for (let i = 0; i < rec.name.length; i++)
-    h = (h * 17 + rec.name.charCodeAt(i)) | 0;
-  return CAR_MODELS[Math.abs(h) % CAR_MODELS.length] ?? 'saloon';
-};
+/** The car a run is drawn as: yours for your runs, else its driver's look. */
+export const recLook = (rec: Recording): CarLook =>
+  isMine(rec) ? myLook() : lookFor(rec.name, rec.house, looks);
+export const recModel = (rec: Recording): CarModelId => recLook(rec).model;
 
 export type RecVisual = {
   braking: (t: number) => boolean;

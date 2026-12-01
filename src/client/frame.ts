@@ -1,4 +1,5 @@
 import type { CarModelId } from './cars';
+import type { DecalId } from '../shared/looks';
 // What the 3D view draws each frame, and its colours (the --a-* tokens). Visual only: the
 // simulation never sees any of this.
 import type { Track } from '../shared/track';
@@ -198,7 +199,11 @@ export type DrawCar = {
   /** Lateral speed (lane × 100 per tick), for the lean. */
   dx: number;
   braking: boolean;
+  /** Paint (hex). */
   colour: string;
+  /** Decal pattern and its colour (hex). */
+  decal: DecalId;
+  decalColour: string;
   label: string;
   bot: boolean;
   me: boolean;

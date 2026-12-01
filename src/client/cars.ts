@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import type { Tri } from './packs';
 import { boxOf, loadGlb, trianglesOf } from './packs';
+import type { CarModelId } from '../shared/looks';
 
 /**
  * The cars: "Low Poly Cars" by Cosmo (CC0, cosmo-art.itch.io), one GLB per model in
@@ -9,46 +10,8 @@ import { boxOf, loadGlb, trianglesOf } from './packs';
  * brake lights), the glass, the wheels, and trim with the pack's palette baked into vertex colours.
  * Front toward −z, origin at the middle of the car on the road, metres, every car the sim's length.
  */
-export type CarModelId =
-  | 'saloon'
-  | 'hyper'
-  | 'wing'
-  | 'gt'
-  | 'wedge'
-  | 'muscle'
-  | 'cruiser'
-  | 'hatch'
-  | 'suv'
-  | 'van';
-
-export const CAR_MODELS: readonly CarModelId[] = [
-  'saloon',
-  'hyper',
-  'wing',
-  'gt',
-  'wedge',
-  'muscle',
-  'cruiser',
-  'hatch',
-  'suv',
-  'van',
-];
-
-export const CAR_NAMES: Record<CarModelId, string> = {
-  saloon: 'Saloon',
-  hyper: 'Hyper',
-  wing: 'Wing',
-  gt: 'GT',
-  wedge: 'Wedge',
-  muscle: 'Muscle',
-  cruiser: 'Cruiser',
-  hatch: 'Hatch',
-  suv: 'SUV',
-  van: 'Van',
-};
-
-export const isCarModel = (s: string | null): s is CarModelId =>
-  CAR_MODELS.some((m) => m === s);
+export type { CarModelId } from '../shared/looks';
+export { CAR_MODELS, CAR_NAMES, isCarModel } from '../shared/looks';
 
 /** A swatch of the pack's palette texture: 40 px cells, column then row from the top left. */
 type Cell = readonly [number, number];

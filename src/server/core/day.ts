@@ -13,6 +13,8 @@ import type {
 } from '../../shared/api';
 import { HINT_IDS, noHints, parseRecording, seedOf } from '../../shared/api';
 import type { RacingLines } from '../../shared/line';
+import type { Look } from '../../shared/looks';
+import { lookFromString, lookToString, parseLook } from '../../shared/looks';
 import { racingLines } from '../../shared/line';
 import { houseDrivers } from '../../shared/pool';
 import type { Recording } from '../../shared/recording';
@@ -47,6 +49,8 @@ const keys = {
   posts: 'ss:posts',
   /** username → Reddit avatar URL (cached when a race is saved, or on a player's first visit). */
   avatars: 'ss:avatars',
+  /** username → their car (`model:paint:decal:decalColour`), keyed by name like the avatars. */
+  looks: 'ss:looks',
   /** A player's lasting flags: `hint:{platform}:{id}` once they've done a hint's action. */
   user: (userId: string) => `ss:user:${userId}`,
 };
@@ -150,6 +154,28 @@ const avatarsOf = async (names: string[]): Promise<Record<string, string>> => {
   return out;
 };
 
+/** Saved looks for some usernames (players without one are left out). */
+const looksOf = async (names: string[]): Promise<Record<string, Look>> => {
+  const uniq = [...new Set(names)];
+  if (!uniq.length) return {};
+  const raws = await redis.hMGet(keys.looks, uniq);
+  const out: Record<string, Look> = {};
+  uniq.forEach((n, i) => {
+    const l = lookFromString(raws[i]);
+    if (l) out[n] = l;
+  });
+  return out;
+};
+
+/** Your car, picked on the Customize car screen: `{ model, paint, decal, decalColour }`. */
+export const saveLook = async (body: unknown): Promise<boolean> => {
+  const { userId, username } = context;
+  const look = parseLook(body);
+  if (!userId || !username || !look) return false;
+  await redis.hSet(keys.looks, { [username]: lookToString(look) });
+  return true;
+};
+
 /** The day before a seed (YYYY-MM-DD, UTC). */
 export const dayBefore = (seed: string): string =>
   seedOf(Date.parse(`${seed}T12:00:00Z`) - 24 * 3600 * 1000);
@@ -218,14 +244,16 @@ const myInfo = async (seed: string): Promise<Me> => {
       carDay: null,
       yesterday: null,
       hints: noHints(),
+      look: null,
     };
-  const [tries, raw, rank, tally, yesterday, flags] = await Promise.all([
+  const [tries, raw, rank, tally, yesterday, flags, look] = await Promise.all([
     redis.hGet(keys.tries(seed), userId),
     redis.hGet(keys.runs(seed), userId),
     redis.zRank(keys.board(seed), userId),
     redis.hGet(keys.carday(seed), userId),
     yesterdayOf(seed, userId),
     redis.hGetAll(keys.user(userId)),
+    username ? redis.hGet(keys.looks, username) : Promise.resolve(undefined),
   ]);
   const ranked = parseRecording(readJson(raw));
   return {
@@ -237,6 +265,7 @@ const myInfo = async (seed: string): Promise<Me> => {
     carDay: parseTally(tally),
     yesterday,
     hints: hintsOf(flags ?? {}),
+    look: lookFromString(look),
   };
 };
 
@@ -269,9 +298,10 @@ export const getDay = async (seed: string): Promise<DayPack> => {
   const runs = raws
     .map((raw) => parseRecording(readJson(raw)))
     .filter((r): r is Recording => r !== null);
-  const avatars = await avatarsOf([
-    ...runs.map((r) => r.name),
-    ...(me.name ? [me.name] : []),
+  const names = [...runs.map((r) => r.name), ...(me.name ? [me.name] : [])];
+  const [avatars, looks] = await Promise.all([
+    avatarsOf(names),
+    looksOf(names),
   ]);
   // Your own avatar, fetched once and cached, so your car and dot show it from your first race.
   if (me.name && !avatars[me.name]) {
@@ -287,6 +317,7 @@ export const getDay = async (seed: string): Promise<DayPack> => {
     spent: Object.keys(spentMap ?? {}),
     me,
     avatars,
+    looks,
   };
 };
 

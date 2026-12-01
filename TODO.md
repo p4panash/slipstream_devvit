@@ -47,17 +47,14 @@
   run, or a first race on a circuit) and hide it on the others, where you read the corners
   yourself. The BRAKE band in your lane and the callout stay everywhere.
 
-- **Pick your car.** Ask the player to choose a car (the ten in `src/client/cars.ts`) and a
-  styling (colour, maybe a stripe or roof colour), store both with each run, and draw recordings
-  and ghosts in their driver's car and styling. Today rivals get a model from their name and
-  yours comes from `?car=`. Now part of the UI overhaul (`plans/ui-overhaul.md` §11): only after
-  a race, only when logged in, explaining that your look is what others race against.
-
 - **Dusk and night environments.** The ◐ button is going (1 Dec): the menus follow Reddit's
   light or dark mode, and dusk and night become environments of new races (by day or circuit),
   not a colour switch. The dusk tokens (`--a-*` under dark) are the starting point.
 
 ## Later
+
+- **More for your car** (Customize car shipped 1 Dec, `plans/customize-car.md`): earned unlocks
+  (e.g. a model or decal per day raced), racing numbers on the roundels, more decals.
 
 - **Race of Champions** (dropped from the UI for now, the user, 1 Dec). Today's top 5 runs race
   each other as solid traffic and you watch (camera on the leader). The code stays

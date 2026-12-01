@@ -4,6 +4,7 @@ import {
   getDay,
   getSummary,
   saveHint,
+  saveLook,
   seedForPost,
   startRun,
   submitRun,
@@ -80,6 +81,22 @@ api.post('/hint', async (c) => {
     return c.json({ ok: await saveHint(body) });
   } catch (error) {
     console.error('hint failed:', error);
+    return c.json({ ok: false }, 500);
+  }
+});
+
+/** Your car: `{ model, paint, decal, decalColour }` (logged in only). */
+api.post('/look', async (c) => {
+  let body: unknown;
+  try {
+    body = await c.req.json();
+  } catch {
+    return c.json({ ok: false }, 400);
+  }
+  try {
+    return c.json({ ok: await saveLook(body) });
+  } catch (error) {
+    console.error('look failed:', error);
     return c.json({ ok: false }, 500);
   }
 });

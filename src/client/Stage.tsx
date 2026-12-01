@@ -45,7 +45,8 @@ import {
   colourFor,
   decelerating,
   isMine,
-  myModel,
+  myLook,
+  recLook,
   recModel,
   recVisual,
 } from './visuals';
@@ -62,6 +63,8 @@ export type StageMode =
       started: boolean;
       frozen: boolean;
       finishScreen: boolean;
+      /** The Customize car panel is up: a taller sheet on a phone, so the car sits higher. */
+      garage?: boolean;
       driver: Driver | null;
       onFinish: (r: Race) => void;
     }
@@ -503,14 +506,17 @@ export const Stage = ({
           const held = (r.rv[i]?.heldT ?? 0) > 0;
           const vis = recVisual(p.rec);
           const t = r.tick - p.delay;
+          const look = recLook(p.rec);
           return {
             key: p.rec.id,
-            model: recModel(p.rec),
+            model: look.model,
             s: lerp(prev.s, pos.s),
             x: lerp(prev.x, pos.x),
             dx: pos.x - prev.x,
             braking: vis.braking(t) || held || decelerating(p, r.tick),
-            colour: colourFor(p.rec.name),
+            colour: look.paint,
+            decal: look.decal,
+            decalColour: look.decalColour,
             label: labelOf(p.rec),
             bot: p.rec.house,
             me: false,
@@ -526,14 +532,17 @@ export const Stage = ({
             avatar: p.rec.house ? null : avatarImg(p.rec.name),
           };
         });
+        const mine = myLook();
         cars.push({
           key: 'me',
-          model: myModel(),
+          model: mine.model,
           s: meS,
           x,
           dx: (x - lastX) / Math.max(1, dt * TICK_HZ),
           braking: r.me.brake || r.me.blockedBy >= 0,
-          colour: '',
+          colour: mine.paint,
+          decal: mine.decal,
+          decalColour: mine.decalColour,
           label: 'You',
           bot: false,
           me: true,
@@ -635,7 +644,7 @@ export const Stage = ({
           clear:
             w >= 900 && w >= h
               ? { x: Math.max(0.25, (w - 500) / 2 / w), y: 0.55 }
-              : { x: 0.5, y: 0.3 },
+              : { x: 0.5, y: m.garage ? 0.2 : 0.3 },
         };
 
         // HUD.
@@ -769,9 +778,10 @@ export const Stage = ({
           const prev = cr.prevPos[i] ?? pos;
           const held = (cr.rv[i]?.heldT ?? 0) > 0;
           const vis = recVisual(p.rec);
+          const look = recLook(p.rec);
           return {
             key: p.rec.id,
-            model: recModel(p.rec),
+            model: look.model,
             s: pos.s,
             x: pos.x,
             dx: pos.x - prev.x,
@@ -779,7 +789,9 @@ export const Stage = ({
               vis.braking(champTick - p.delay) ||
               held ||
               decelerating(p, champTick),
-            colour: colourFor(p.rec.name),
+            colour: look.paint,
+            decal: look.decal,
+            decalColour: look.decalColour,
             label: labelOf(p.rec),
             bot: p.rec.house,
             me: isMine(p.rec),
