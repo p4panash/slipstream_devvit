@@ -65,6 +65,8 @@ const VERGE_M = 26;
 const VALLEY_Y = -5;
 const CAR_W = 1.9;
 const CAM_BACK = 8;
+/** A player's avatar on their name tag (px). */
+const AV = 28;
 /** Pixels drawn per frame at most (about a 1080p window at ratio 1.35): big screens draw softer. */
 const PIXEL_BUDGET = 3_600_000;
 const CAM_H = 6.2;
@@ -2132,10 +2134,16 @@ export const createGlView = (
       ctx.font = `${ghost ? 600 : 700} ${ghost ? 10 : 11}px system-ui, sans-serif`;
       // Bots are named …Bot (pool.ts HOUSE); the tag adds BOT only to a bot not named so.
       const label = bot && !/bot$/i.test(text) ? `${text}  BOT` : text;
-      // A real player's tag leads with their Reddit avatar.
-      const av = avatar ? 20 : 0;
+      // A real player's tag leads with their Reddit avatar: a big face (AV px) on the pill's left end.
+      const av = avatar ? AV + 4 : 0;
       const tw = ctx.measureText(label).width + 12 + av;
-      const box = { x0: x - tw / 2, x1: x + tw / 2, y0: y - 9, y1: y + 9 };
+      const half = avatar ? AV / 2 + 1 : 9;
+      const box = {
+        x0: x - tw / 2,
+        x1: x + tw / 2,
+        y0: y - half,
+        y1: y + half,
+      };
       if (
         boxes.some(
           (b) =>
@@ -2149,7 +2157,7 @@ export const createGlView = (
       ctx.fillStyle =
         fill || (alert ? pal.tagAlert : hot ? pal.draft : pal.tagBg);
       ctx.beginPath();
-      ctx.roundRect(box.x0, box.y0, tw, 18, 9);
+      ctx.roundRect(box.x0, y - 9, tw, 18, 9);
       ctx.fill();
       ctx.fillStyle = fill
         ? pal.ghostText
@@ -2160,17 +2168,23 @@ export const createGlView = (
       ctx.textBaseline = 'middle';
       ctx.fillText(label, x + av / 2, y + 0.5);
       if (avatar) {
-        const cx = box.x0 + 10;
+        const r = AV / 2;
+        const cx = box.x0 + r;
         ctx.save();
         ctx.beginPath();
-        ctx.arc(cx, y, 9, 0, Math.PI * 2);
+        ctx.arc(cx, y, r + 1.5, 0, Math.PI * 2);
+        ctx.fillStyle =
+          fill || (alert ? pal.tagAlert : hot ? pal.draft : pal.tagBg);
+        ctx.fill();
+        ctx.beginPath();
+        ctx.arc(cx, y, r, 0, Math.PI * 2);
         ctx.fillStyle = '#ffffff';
         ctx.fill();
         ctx.clip();
         // Snoovatars are tall full-body pictures: a square from the top is the head.
         const side = Math.min(avatar.naturalWidth, avatar.naturalHeight);
         const sx = (avatar.naturalWidth - side) / 2;
-        ctx.drawImage(avatar, sx, 0, side, side, cx - 9, y - 9, 18, 18);
+        ctx.drawImage(avatar, sx, 0, side, side, cx - r, y - r, AV, AV);
         ctx.restore();
       }
       ctx.globalAlpha = 1;

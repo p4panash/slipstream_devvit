@@ -28,6 +28,9 @@ const LANES = [
 const BOT_FILLS = ['#2c6fd8', '#3a9a5b', '#8e44c9'];
 
 /** A car on the map: a real racer (with their avatar if they have one), you, or a bot dot. */
+/** An avatar's radius on the map (viewBox units: the road is 8 wide). */
+const AV_R = 9;
+
 type MapCar = { fill: string; avatar: string | null; me: boolean };
 
 const defaultCars = (): MapCar[] => [
@@ -46,7 +49,7 @@ const drawCars = (list: MapCar[]): void => {
     const lane = LANES[list.length - 1 - ri] ?? LANES[0];
     if (!lane) return;
     const g = document.createElementNS(SVG_NS, 'g');
-    const r = car.avatar ? 6 : 3.4;
+    const r = car.avatar ? AV_R : 3.4;
     const dot = document.createElementNS(SVG_NS, 'circle');
     dot.setAttribute('r', String(r));
     dot.setAttribute('class', car.me ? 'map-car map-me' : 'map-car');

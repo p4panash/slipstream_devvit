@@ -915,12 +915,12 @@ button:disabled {
   flex: none;
   display: inline-grid;
   place-items: center;
-  width: 28px;
-  height: 28px;
+  width: 40px;
+  height: 40px;
   overflow: hidden;
   border-radius: 50%;
   color: #fff;
-  font: italic 800 14px/1 var(--font-race);
+  font: italic 800 19px/1 var(--font-race);
 }
 .av img {
   width: 100%;
@@ -929,9 +929,9 @@ button:disabled {
   object-position: top;
 }
 .avatars .av {
-  width: 32px;
-  height: 32px;
-  margin-right: -8px;
+  width: 44px;
+  height: 44px;
+  margin-right: -10px;
   border: 2px solid var(--panel-solid);
 }
 .standing-t {
@@ -1026,7 +1026,7 @@ button:disabled {
 }
 .lb li {
   display: grid;
-  grid-template-columns: 38px 28px 1fr auto;
+  grid-template-columns: 38px 40px 1fr auto;
   align-items: center;
   gap: 8px;
   padding: 6px 8px;
