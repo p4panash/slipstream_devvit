@@ -37,7 +37,15 @@ const isDay = (v: unknown): v is DayPack =>
   Array.isArray(v.runs);
 
 const isSummary = (v: unknown): v is Summary =>
-  hasKeys(v, ['seed', 'boardSize', 'leader', 'loggedIn', 'myTimeMs', 'myRank']);
+  hasKeys(v, [
+    'seed',
+    'boardSize',
+    'leader',
+    'loggedIn',
+    'myTimeMs',
+    'myRank',
+    'racers',
+  ]);
 
 const isSubmit = (v: unknown): v is SubmitResult =>
   hasKeys(v, ['saved', 'rank', 'boardSize']);

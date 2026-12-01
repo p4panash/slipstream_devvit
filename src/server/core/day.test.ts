@@ -85,7 +85,11 @@ const fake = vi.hoisted(() => {
 vi.mock('@devvit/web/server', () => ({
   redis: fake.redis,
   context: fake.context,
-  reddit: {},
+  reddit: {
+    // "racer" has a Reddit avatar; others don't.
+    getSnoovatarUrl: async (name: string) =>
+      name === 'racer' ? 'https://example.test/racer.png' : undefined,
+  },
 }));
 
 const { getBoard, getDay, getSummary, saveHint, startRun, submitRun } =
@@ -180,6 +184,15 @@ describe('board', () => {
     expect(b.top.map((r) => r.name).sort()).toEqual(['other', 'racer']);
     expect(b.top.filter((r) => r.me).map((r) => r.name)).toEqual(['other']);
     expect(b.top[0]!.timeMs).toBeLessThanOrEqual(b.top[1]!.timeMs);
+    expect(b.top.find((r) => r.name === 'racer')?.avatar).toBe(
+      'https://example.test/racer.png'
+    );
+    expect(b.top.find((r) => r.name === 'other')?.avatar).toBeNull();
+    const sum = await getSummary(SEED);
+    expect(sum.racers.map((r) => r.name).sort()).toEqual(['other', 'racer']);
+    expect(sum.myAvatar).toBeNull();
+    const day = await getDay(SEED);
+    expect(day.avatars['racer']).toBe('https://example.test/racer.png');
     const y = await getBoard(SEED, 'yesterday');
     expect(y.size).toBe(0);
     expect(y.seed).toBe('2026-11-30');

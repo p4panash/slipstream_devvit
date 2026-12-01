@@ -10,9 +10,10 @@
   --panel-line: rgba(23, 32, 58, 0.14);
   --text: #121a2e;
   --muted: #56627c;
-  --accent: #ff6a00;
+  /* Racing red: the brand accent. Your own car keeps its orange (--me). */
+  --accent: #d7141f;
   --accent-text: #ffffff;
-  --accent-soft: rgba(255, 106, 0, 0.14);
+  --accent-soft: rgba(215, 20, 31, 0.1);
   --good: #12925a;
   --bad: #e0262f;
   --info: #0a8fc2;
@@ -41,9 +42,9 @@
     --panel-line: rgba(160, 180, 230, 0.18);
     --text: #f1f4fb;
     --muted: #97a3bf;
-    --accent: #ff7a1a;
-    --accent-text: #1a0d02;
-    --accent-soft: rgba(255, 122, 26, 0.18);
+    --accent: #ee2436;
+    --accent-text: #ffffff;
+    --accent-soft: rgba(238, 36, 54, 0.18);
     --good: #5be39f;
     --bad: #ff5a5f;
     --info: #5fd4ff;

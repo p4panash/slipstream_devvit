@@ -5,8 +5,7 @@ import type { BoardRow, BoardView } from '../shared/api';
 import { formatTime } from '../shared/recording';
 import { displayName } from '../shared/story';
 import { fetchBoard } from './net';
-import { Panel, Plate } from './ui';
-import { colourFor } from './visuals';
+import { Avatar, Panel, Plate } from './ui';
 
 type Which = 'today' | 'yesterday';
 const WHICH: readonly Which[] = ['today', 'yesterday'];
@@ -17,7 +16,7 @@ const Row = ({ r }: { r: BoardRow }) => (
     <span className="lb-rank">
       {r.rank <= 3 ? <Plate text={String(r.rank)} place={r.rank} /> : r.rank}
     </span>
-    <i style={{ background: r.me ? 'var(--me)' : colourFor(r.name) }} />
+    <Avatar name={r.name} url={r.avatar} me={r.me && !r.avatar} />
     <span className="lb-name">{r.me ? 'You' : displayName(r.name, false)}</span>
     <time>{formatTime(r.timeMs)}</time>
   </li>

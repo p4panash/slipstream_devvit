@@ -24,6 +24,9 @@
       </header>
       <figure class="feed-map" aria-hidden="true">
         <svg id="feed-svg" viewBox="0 0 200 100">
+          <defs>
+            <clipPath id="feed-av-clip"><circle r="6" /></clipPath>
+          </defs>
           <path
             id="feed-verge"
             class="map-verge"
@@ -46,12 +49,14 @@
       <div class="feed-info">
         <p id="feed-board" class="feed-line">&nbsp;</p>
         <p id="feed-me" class="feed-line feed-me"></p>
-        <button id="feed-go" type="button" class="btn-race">
-          <span>Race</span>
-        </button>
-        <button id="feed-how" type="button" class="btn-text">
-          How to play
-        </button>
+        <div class="feed-actions">
+          <button id="feed-go" type="button" class="btn-race">
+            <span>Race</span>
+          </button>
+          <button id="feed-how" type="button" class="btn-text">
+            How to play
+          </button>
+        </div>
       </div>
       <section
         id="feed-howto"

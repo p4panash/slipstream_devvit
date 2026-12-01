@@ -29,6 +29,7 @@ import { isMuted, setMuted, sfx, unlock } from './sound';
 import type { HintCfg } from './Stage';
 import { Stage } from './Stage';
 import { HelpIcon, HowToCard, Panel, SoundIcon } from './ui';
+import { avatarUrl } from './avatars';
 import { isMine } from './visuals';
 
 const params = new URLSearchParams(window.location.search);
@@ -403,6 +404,7 @@ export const App = ({ pack, online }: { pack: DayPack; online: boolean }) => {
       name: r.name,
       timeMs: r.timeMs,
       me: isMine(r),
+      avatar: avatarUrl(r.name),
     }));
     const me = ranking.findIndex((r) => isMine(r));
     return {
@@ -469,7 +471,11 @@ export const App = ({ pack, online }: { pack: DayPack; online: boolean }) => {
         />
       )}
 
-      <div className="toolbar">
+      {/* Out of the way while a panel (leaderboard, your car) is open. */}
+      <div
+        className="toolbar"
+        hidden={overlay === 'board' || overlay === 'customize'}
+      >
         {(phase.k === 'grid' || phase.k === 'results') && (
           <button
             type="button"

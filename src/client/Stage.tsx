@@ -40,6 +40,7 @@ import type { HintId } from '../shared/api';
 import type { HintState } from './hints';
 import { hintHtml, newHintState, stepHints } from './hints';
 import type { Platform } from './platform';
+import { avatarImg } from './avatars';
 import { sfx, updateLoops } from './sound';
 import {
   colourFor,
@@ -526,6 +527,7 @@ export const Stage = ({
             sling: 0,
             done: pos.done || pos.s >= r.track.raceLen,
             phase: false,
+            avatar: p.rec.house ? null : avatarImg(p.rec.name),
           };
         });
         cars.push({
@@ -548,6 +550,7 @@ export const Stage = ({
           sling: r.me.boostT > 0 ? r.me.boostT / 90 : 0,
           done: false,
           phase: false,
+          avatar: null,
         });
         lastX = x;
         const ghostCars: DrawGhost[] = gOn
@@ -561,6 +564,7 @@ export const Stage = ({
                 x: lerp(q.x, p.x),
                 rank: i + 1,
                 label: `${['1st', '2nd', '3rd'][i] ?? `${i + 1}th`} ghost · ${displayName(g.rec.name, g.rec.house)}`,
+                avatar: avatarImg(g.rec.name),
               };
             })
           : [];
@@ -806,6 +810,7 @@ export const Stage = ({
             sling: 0,
             done: pos.s >= raceLen + 30 * S_PER_M,
             phase: false,
+            avatar: p.rec.house ? null : avatarImg(p.rec.name),
           };
         });
         traps = cr.traps

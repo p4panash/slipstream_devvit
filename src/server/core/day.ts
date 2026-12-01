@@ -45,6 +45,8 @@ const keys = {
   carday: (seed: string) => `ss:carday:${seed}`,
   /** seed → post id. */
   posts: 'ss:posts',
+  /** username → Reddit avatar URL (cached when a race is saved, or on a player's first visit). */
+  avatars: 'ss:avatars',
   /** A player's lasting flags: `hint:{platform}:{id}` once they've done a hint's action. */
   user: (userId: string) => `ss:user:${userId}`,
 };
@@ -119,6 +121,33 @@ const parseTally = (raw: string | undefined | null): CarDayTally | null => {
   if ('beat' in v && isNames(v.beat)) t.beat = v.beat;
   if ('trapped' in v && isNames(v.trapped)) t.trapped = v.trapped;
   return t;
+};
+
+/** Caches a player's Reddit avatar. Soft-fails: no avatar means a colour disc in the UI. */
+const cacheAvatar = async (username: string): Promise<string | null> => {
+  try {
+    const url = await reddit.getSnoovatarUrl(username);
+    if (url) {
+      await redis.hSet(keys.avatars, { [username]: url });
+      return url;
+    }
+  } catch (error) {
+    console.warn(`No avatar for ${username}:`, error);
+  }
+  return null;
+};
+
+/** Cached avatars for some usernames (missing ones are left out). */
+const avatarsOf = async (names: string[]): Promise<Record<string, string>> => {
+  const uniq = [...new Set(names)];
+  if (!uniq.length) return {};
+  const urls = await redis.hMGet(keys.avatars, uniq);
+  const out: Record<string, string> = {};
+  uniq.forEach((n, i) => {
+    const u = urls[i];
+    if (u) out[n] = u;
+  });
+  return out;
 };
 
 /** The day before a seed (YYYY-MM-DD, UTC). */
@@ -240,6 +269,15 @@ export const getDay = async (seed: string): Promise<DayPack> => {
   const runs = raws
     .map((raw) => parseRecording(readJson(raw)))
     .filter((r): r is Recording => r !== null);
+  const avatars = await avatarsOf([
+    ...runs.map((r) => r.name),
+    ...(me.name ? [me.name] : []),
+  ]);
+  // Your own avatar, fetched once and cached, so your car and dot show it from your first race.
+  if (me.name && !avatars[me.name]) {
+    const url = await cacheAvatar(me.name);
+    if (url) avatars[me.name] = url;
+  }
   return {
     seed,
     lines: parts.lines,
@@ -248,39 +286,52 @@ export const getDay = async (seed: string): Promise<DayPack> => {
     boardSize: size,
     spent: Object.keys(spentMap ?? {}),
     me,
+    avatars,
   };
 };
 
 export const getSummary = async (seed: string): Promise<Summary> => {
-  const { userId } = context;
-  const [size, top, mine, myRank] = await Promise.all([
+  const { userId, username } = context;
+  const [size, fastest, mine, myRank] = await Promise.all([
     redis.zCard(keys.board(seed)),
-    redis.zRange(keys.board(seed), 0, 0, { by: 'rank' }),
+    redis.zRange(keys.board(seed), 0, RACERS - 1, { by: 'rank' }),
     userId
       ? redis.zScore(keys.board(seed), userId)
       : Promise.resolve(undefined),
     userId ? redis.zRank(keys.board(seed), userId) : Promise.resolve(undefined),
   ]);
-  const first = top[0];
-  let leader: Summary['leader'] = null;
-  if (first) {
-    const rec = parseRecording(
-      readJson(await redis.hGet(keys.runs(seed), first.member))
-    );
-    if (rec) leader = { name: rec.name, timeMs: rec.timeMs };
-  }
+  // The fastest few, for the board line and the map (the runs' JSON is read for their names).
+  const names = fastest.length
+    ? (
+        await redis.hMGet(
+          keys.runs(seed),
+          fastest.map((r) => r.member)
+        )
+      ).map((raw) => nameOf(raw))
+    : [];
+  const avatars = await avatarsOf([...names, ...(username ? [username] : [])]);
+  const first = fastest[0];
   return {
     seed,
     boardSize: size,
-    leader,
+    leader: first && names[0] ? { name: names[0], timeMs: first.score } : null,
     loggedIn: Boolean(userId),
     myTimeMs: typeof mine === 'number' ? mine : null,
     myRank:
       typeof mine === 'number' && typeof myRank === 'number'
         ? myRank + 1
         : null,
+    racers: names.map((name, i) => ({
+      name,
+      avatar: avatars[name] ?? null,
+      me: fastest[i]?.member === userId,
+    })),
+    myAvatar: username ? (avatars[username] ?? null) : null,
   };
 };
+
+/** How many of today's fastest the feed card's map shows. */
+const RACERS = 3;
 
 /** How many rows a board shows from the top, and either side of yours further down. */
 const BOARD_TOP = 25;
@@ -321,6 +372,7 @@ export const getBoard = async (
   const ids = [...top, ...near].map((r) => r.member);
   const raws = ids.length ? await redis.hMGet(keys.runs(day), ids) : [];
   const names = new Map(ids.map((id, i) => [id, nameOf(raws[i])]));
+  const avatars = await avatarsOf([...names.values()]);
   const rows = (
     list: { member: string; score: number }[],
     from: number
@@ -330,6 +382,7 @@ export const getBoard = async (
       name: names.get(r.member) ?? '?',
       timeMs: r.score,
       me: r.member === userId,
+      avatar: avatars[names.get(r.member) ?? ''] ?? null,
     }));
   return {
     seed: day,
@@ -448,6 +501,7 @@ export const submitRun = async (
   if (!(await redis.hSetNX(keys.runs(seed), userId, json))) return already();
   await redis.hSet(keys.recs(seed), { [run.id]: json });
   await redis.zAdd(keys.board(seed), { member: userId, score: run.timeMs });
+  await cacheAvatar(username);
   await redis.hIncrBy(keys.tries(seed), userId, 1);
   if (run.hits.length)
     await redis.hSet(

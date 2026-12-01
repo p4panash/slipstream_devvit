@@ -1,7 +1,9 @@
 // Small shared UI pieces: icons (inline SVG), the place plate, the panel shell, How to play.
-import { useEffect, useRef, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { avatarUrl } from './avatars';
 import { HOW_TITLE, howTo } from './howto';
 import type { Platform } from './platform';
+import { colourFor } from './visuals';
 
 const Svg = ({ children }: { children: ReactNode }) => (
   <svg
@@ -61,6 +63,34 @@ export const TrophyIcon = () => (
     <path d="M8 6H5a3 3 0 0 0 3 4M16 6h3a3 3 0 0 1-3 4M12 13v4M8 20h8" />
   </Svg>
 );
+
+/** A player's Reddit avatar, or a colour disc with their initial (no avatar, or it won't load). */
+export const Avatar = ({
+  name,
+  url,
+  me = false,
+}: {
+  name: string;
+  /** From a board row; otherwise looked up by name. */
+  url?: string | null;
+  me?: boolean;
+}) => {
+  const [broken, setBroken] = useState(false);
+  const src = url ?? avatarUrl(name);
+  return (
+    <span
+      className="av"
+      style={{ background: me ? 'var(--me)' : colourFor(name) }}
+      aria-hidden="true"
+    >
+      {src && !broken ? (
+        <img src={src} alt="" loading="lazy" onError={() => setBroken(true)} />
+      ) : (
+        (name.replace(/^u\//, '')[0] ?? '?').toUpperCase()
+      )}
+    </span>
+  );
+};
 
 /** A race-number plate: P1 gold, P2 silver, P3 bronze, otherwise plain. */
 export const Plate = ({ text, place }: { text: string; place: number }) => (

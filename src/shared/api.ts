@@ -24,6 +24,8 @@ export type DayPack = {
   /** Ids of every trap hit so far today. */
   spent: string[];
   me: Me;
+  /** Reddit avatars (username → image URL) of the players in `runs`, and yours. */
+  avatars: Record<string, string>;
 };
 
 export type Me = {
@@ -76,7 +78,13 @@ export type Summary = {
   /** Your ranked race today, if it's in. */
   myTimeMs: number | null;
   myRank: number | null;
+  /** Today's fastest few, with their avatars (the feed card's map). */
+  racers: Racer[];
+  /** Your avatar, if you have one. */
+  myAvatar: string | null;
 };
+
+export type Racer = { name: string; avatar: string | null; me: boolean };
 
 export type SubmitResult = {
   /** True when this was your ranked race and it's on the board. */
@@ -94,6 +102,7 @@ export type BoardRow = {
   name: string;
   timeMs: number;
   me: boolean;
+  avatar: string | null;
 };
 
 /** A day's board: the top rows, and the rows around yours. */

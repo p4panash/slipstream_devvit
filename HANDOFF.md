@@ -33,6 +33,13 @@ Plan and the user's decisions: `plans/ui-overhaul.md`. Done in this pass:
 - **Race of Champions:** dropped from the UI (TODO "Later"); `?view=champions` still works.
 - **Not done yet:** your ranked run as a ghost in practice; avatars on the leaderboard (colour discs for now); a phone check of all of it; `docs/screens` are from before the overhaul.
 
+## UI feedback round 1 (1 Dec)
+
+- **Red, not orange:** the brand accent is racing red (`--accent`; buttons, wordmark, badges, stripes, the loading lap). Orange stays only for your own car and "you" (`--me`), so it still stands out. The user: orange "gives such a Claude feeling".
+- **Feed card on a wide post:** the map and the text block share the same middle line; the text, the board lines and the Race/Practice + How to play group share one left edge.
+- **Avatars:** `reddit.getSnoovatarUrl` cached in `ss:avatars` (username → URL) when a race is saved, and for you on your first `/api/day`. Shown on leaderboard rows and the finish screen's top 3 (`Avatar` in `ui.tsx`, colour disc with an initial as the fallback), on the 3D name tags of real players and ghosts (cropped to the head, `avatars.ts`), and on the feed card's map (today's fastest 3 and you; bots are plain dots). `?avatars=1` gives the local glimpse's fake players stand-in avatars.
+- The toolbar hides while the leaderboard or your-car panel is open (it covered the close button on a phone).
+
 ## Devvit packaging (1 Dec)
 
 The user asked for the Devvit packaging before a UI overhaul, with three things: (1) loading took up to 9 s, so a loading screen plus real speed-ups; (2) with no players yet, rivals must be bots, with names that are obviously not Reddit names; (3) no ghosts unless there are real top runs.

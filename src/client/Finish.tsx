@@ -8,8 +8,8 @@ import { formatGap, formatTime } from '../shared/recording';
 import type { Race } from '../shared/sim';
 import { displayName } from '../shared/story';
 import type { CarDayTally } from '../shared/verify';
-import { ChevronIcon, PaintIcon, Plate } from './ui';
-import { colourFor, isMine } from './visuals';
+import { Avatar, ChevronIcon, PaintIcon, Plate } from './ui';
+import { isMine } from './visuals';
 
 export type Result = {
   race: Race;
@@ -123,14 +123,7 @@ export const Finish = ({
         <button type="button" className="standing" onClick={onBoard}>
           <span className="avatars" aria-hidden="true">
             {top3.map((r) => (
-              <i
-                key={r.id}
-                style={{
-                  background: isMine(r) ? 'var(--me)' : colourFor(r.name),
-                }}
-              >
-                {(r.name.replace(/^u\//, '')[0] ?? '?').toUpperCase()}
-              </i>
+              <Avatar key={r.id} name={r.name} me={isMine(r)} />
             ))}
           </span>
           <span className="standing-t">

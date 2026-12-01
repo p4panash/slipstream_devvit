@@ -2,6 +2,7 @@
 // `?pool=N` asks for a simulated pool of N stand-in players (for testing ghosts and busy days).
 import type { DayPack } from '../shared/api';
 import { noHints } from '../shared/api';
+import { demoAvatar } from './avatars';
 import { racingLines } from '../shared/line';
 import { houseDrivers, simulateDay } from '../shared/pool';
 import { makeTrack } from '../shared/track';
@@ -41,5 +42,14 @@ export const localPack = async (
       yesterday: null,
       hints: noHints(),
     },
+    // `?avatars=1`: stand-in avatars for the fake players, to see them on tags and boards.
+    avatars: new URLSearchParams(window.location.search).has('avatars')
+      ? Object.fromEntries(
+          day.pool.map((r, i) => [
+            r.name,
+            demoAvatar(r.name, `hsl(${(i * 67) % 360} 65% 45%)`),
+          ])
+        )
+      : {},
   };
 };

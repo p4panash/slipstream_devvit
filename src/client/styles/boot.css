@@ -80,7 +80,7 @@
   letter-spacing: 0.06em;
   text-transform: uppercase;
   transform: skewX(var(--skew));
-  box-shadow: 0 6px 18px rgba(255, 106, 0, 0.35);
+  box-shadow: 0 6px 18px color-mix(in srgb, var(--accent) 38%, transparent);
   cursor: pointer;
   transition: transform 0.12s ease;
 }
@@ -374,6 +374,14 @@
   stroke: var(--bg);
   stroke-width: 1.2;
 }
+.map-ring {
+  fill: none;
+  stroke: var(--bg);
+  stroke-width: 1.2;
+}
+.map-me {
+  stroke: var(--me);
+}
 .feed-info {
   position: relative;
   display: grid;
@@ -396,23 +404,27 @@
 .feed-me {
   min-height: 1.4em;
 }
-.feed-info .btn-race {
-  margin: 8px 0 2px;
+.feed-actions {
+  display: grid;
+  justify-items: center;
+  gap: 2px;
+  margin-top: 8px;
 }
 
-/* A wide post: the map on the left, the rest on the right. */
+/* A wide post: the map on the left, the text on the right, both centred on the same middle line;
+   the text, the lines and the button group share one left edge. */
 @media (min-width: 640px) {
   .feed {
     grid-template-columns: 1.1fr 1fr;
-    grid-template-rows: 1fr auto;
-    gap: 10px 28px;
-    padding: 24px 32px;
+    grid-template-rows: 1fr auto auto 1fr;
+    gap: 10px 40px;
+    padding: 24px 40px;
     text-align: left;
+    justify-items: start;
   }
   .feed-head {
     grid-column: 2;
-    grid-row: 1;
-    align-self: end;
+    grid-row: 2;
     justify-items: start;
   }
   .feed-head .wordmark::after {
@@ -420,13 +432,23 @@
   }
   .feed-map {
     grid-column: 1;
-    grid-row: 1 / span 2;
+    grid-row: 1 / -1;
+    align-self: center;
+    justify-self: stretch;
+    width: 100%;
+    max-width: 460px;
+  }
+  .feed-map svg {
+    height: auto;
+    max-height: none;
   }
   .feed-info {
     grid-column: 2;
-    grid-row: 2;
-    align-self: start;
+    grid-row: 3;
     justify-items: start;
+  }
+  .feed-actions {
+    justify-self: start;
   }
 }
 

@@ -217,6 +217,8 @@ export type DrawCar = {
   done: boolean;
   /** Overlapping another recorded car (they pass through each other). */
   phase: boolean;
+  /** The driver's Reddit avatar for the name tag, once loaded (bots and players without: null). */
+  avatar: HTMLImageElement | null;
 };
 
 export type DrawGhost = {
@@ -226,6 +228,7 @@ export type DrawGhost = {
   x: number;
   rank: number;
   label: string;
+  avatar: HTMLImageElement | null;
 };
 
 export type Skid = { m: number; lat: number; age: number };

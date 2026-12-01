@@ -2125,13 +2125,16 @@ export const createGlView = (
       bot: boolean,
       alert: boolean,
       hot: boolean,
-      fill = ''
+      fill = '',
+      avatar: HTMLImageElement | null = null
     ): void => {
       if (y < 64 || y > h - 70 || x < 0 || x > w) return;
       ctx.font = `${ghost ? 600 : 700} ${ghost ? 10 : 11}px system-ui, sans-serif`;
       // Bots are named …Bot (pool.ts HOUSE); the tag adds BOT only to a bot not named so.
       const label = bot && !/bot$/i.test(text) ? `${text}  BOT` : text;
-      const tw = ctx.measureText(label).width + 12;
+      // A real player's tag leads with their Reddit avatar.
+      const av = avatar ? 20 : 0;
+      const tw = ctx.measureText(label).width + 12 + av;
       const box = { x0: x - tw / 2, x1: x + tw / 2, y0: y - 9, y1: y + 9 };
       if (
         boxes.some(
@@ -2155,7 +2158,21 @@ export const createGlView = (
           : pal.tagText;
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
-      ctx.fillText(label, x, y + 0.5);
+      ctx.fillText(label, x + av / 2, y + 0.5);
+      if (avatar) {
+        const cx = box.x0 + 10;
+        ctx.save();
+        ctx.beginPath();
+        ctx.arc(cx, y, 9, 0, Math.PI * 2);
+        ctx.fillStyle = '#ffffff';
+        ctx.fill();
+        ctx.clip();
+        // Snoovatars are tall full-body pictures: a square from the top is the head.
+        const side = Math.min(avatar.naturalWidth, avatar.naturalHeight);
+        const sx = (avatar.naturalWidth - side) / 2;
+        ctx.drawImage(avatar, sx, 0, side, side, cx - 9, y - 9, 18, 18);
+        ctx.restore();
+      }
       ctx.globalAlpha = 1;
     };
     for (const c of solid) {
@@ -2173,7 +2190,9 @@ export const createGlView = (
           false,
           c.bot,
           c.holding || c.refused,
-          c.drafted
+          c.drafted,
+          '',
+          c.avatar
         );
     }
     for (const g of f.ghosts) {
@@ -2183,7 +2202,18 @@ export const createGlView = (
         g.rank - 1
       ];
       if (p.ok)
-        tag(g.key, p.x, p.y - 12, g.label, true, false, false, false, medal);
+        tag(
+          g.key,
+          p.x,
+          p.y - 12,
+          g.label,
+          true,
+          false,
+          false,
+          false,
+          medal,
+          g.avatar
+        );
     }
     lastTags = shown;
   };

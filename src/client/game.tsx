@@ -7,6 +7,7 @@ import { App } from './App';
 import { preloadCar } from './cars';
 import { lineup } from '../shared/lineup';
 import { loadProps } from './packs';
+import { setAvatars } from './avatars';
 import { myModel, recModel, setMyPrefix } from './visuals';
 
 /** Past this, the race starts anyway; a late model pops in when it arrives. */
@@ -22,6 +23,7 @@ export const preload = async (
   progress: (f: number) => void
 ): Promise<void> => {
   setMyPrefix(pack.me.prefix);
+  setAvatars(pack.avatars);
   primeLines(pack.seed, pack.lines);
   const mine = startingMine(pack);
   const { field, ghosts } = lineup(
