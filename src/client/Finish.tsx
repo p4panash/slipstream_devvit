@@ -92,10 +92,9 @@ export const Finish = ({
         ? null
         : 'Log in to race for the board';
 
+  // Practice has no note: its badge up top says it doesn't count.
   const note = !ranked
-    ? result.rankedRun && rec.timeMs < result.rankedRun.timeMs
-      ? 'Only your first race of the day counts. Bring that pace tomorrow.'
-      : null
+    ? null
     : !online
       ? 'Local glimpse: nothing is saved. On Reddit, this race goes on the board and into the next drivers’ grids.'
       : saving || saved === null
