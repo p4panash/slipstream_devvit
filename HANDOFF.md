@@ -33,6 +33,22 @@ Plan and the user's decisions: `plans/ui-overhaul.md`. Done in this pass:
 - **Race of Champions:** dropped from the UI (TODO "Later"); `?view=champions` still works.
 - **Not done yet:** your ranked run as a ghost in practice; avatars on the leaderboard (colour discs for now); a phone check of all of it; `docs/screens` are from before the overhaul.
 
+## Three places: Alpine, Coast, City (3 Dec)
+
+Plans: `plans/env-coast.md`, `plans/env-city.md` (the user's ask: a tropical place with palms, and an urban street circuit with a short tunnel).
+
+- **One place per day, the same for everyone** (`sceneOf(seed)` in `src/shared/track.ts`): Alpine, Coast, City in turn by the UTC date; **8 Dec 2026 (the deadline) is a Coast day**, 9 Dec City, 10 Dec Alpine (`SCENE_OFFSET`; the user hasn't picked the launch-day scene yet). A seed that isn't a date is Alpine (tests, tools). `?scene=alpine|coast|city` overrides it on the local glimpse and dev pages (`pickScene`).
+- **The driving is identical everywhere:** the same circuits, run-off drag, hazards and rules, so nothing about verification changed. Corner and straight names come from the scene (`NAMES`; lists the same length, so the random stream and the circuit are unchanged). The off-road toast says snow, sand or run-off.
+- **Looks** (`src/client/scenes.ts`, `sceneLook`, day and dusk): sky, fog, light, the verge and ground (snow banks / a low dune / a flat street), the far ring (`alpineRidges` takes a `RidgeStyle`: snowy peaks; low green islands sinking into the sea; green hills specked with houses), and the sea for Coast and City (the land is an island round the circuit: a sand or paving disc, a Phong sea and surf at the shore). The palette tokens weren't renamed (the plan's rename was skipped as needless risk); scene colours live in `scenes.ts`.
+- **Props** (`src/client/props.ts`, drawn in code like the pines; `gl.ts` places them, only the kinds a scene uses get a mesh):
+  - **Coast:** palms, agaves, beach huts in pastel colours (instance colours), parasols toward the sea, a lifeguard tower by the start, white rope fences in the corners, a lighthouse on the shore.
+  - **City** (its own random stream `city-props:`): steel barriers all the way round 2.8 m past the kerb (past the furthest a car can run wide), red-and-white concrete blocks through the corners, a pavement with lamps and planters, and two rows of buildings (a unit box scaled per instance; windows, shutters and roofs drawn in its shader from the world position, so they never stretch; lit windows at dusk).
+  - Alpine is unchanged (the same random sequence; the pack models still replace the pines there only).
+- **The City tunnel** (`tunnelOf`, own stream `tunnel:`): 24–60 m over a straight other than the start straight, 4 m in, 6 m before its end, 10 m clear of lane changes; most days have one (more than 40 of 60). Concrete walls and ceiling past the barriers, portals, two rows of ceiling lights, buildings on top. Inside, the light dims (hemisphere ×0.45, sun ×0.15) and the camera comes down to 4.8 m under the 7.2 m ceiling (it eases down 16 m before the entrance); the engine gets a short echo (`updateLoops`' `echo01`, from `GlView.tunnel()`). Lamps and planters skip the tunnel.
+- **Feed card:** "Today: Alpine / Coast / City streets" under the tagline.
+- **Tests:** `src/shared/scene.test.ts` (rotation, non-date seeds, names), `src/client/scenes.test.ts` (tunnel placement over 60 days, looks).
+- **Not done:** surf and gull sounds for Coast; a harbour with boats for City (the sea is there, no boats); tyre marks on the off-road ground.
+
 ## Tyre marks (2–3 Dec)
 
 Plan: `plans/tyre-marks.md` (the user's idea: something on the map that grows as real players race).

@@ -43,6 +43,14 @@
   color: var(--muted);
 }
 
+.feed-place {
+  margin: 4px 0 0;
+  font: 600 13px/1.2 var(--font-race);
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--accent);
+}
+
 /* The chequered floor: a faint grid falling away to the horizon. */
 .floor {
   position: absolute;

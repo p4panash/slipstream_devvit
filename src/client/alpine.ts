@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { makeRng } from '../shared/rng';
+import type { RidgeStyle } from './scenes';
 
 export const alpineSky = (
   zenith: THREE.Color,
@@ -39,7 +40,11 @@ export const alpineSky = (
     `,
   });
 
-/** Two closed ranges, with each contour sharing its vertices with the slopes on either side. */
+/**
+ * Two closed ranges, with each contour sharing its vertices with the slopes on either side. The
+ * style sets the colours and heights per scene: snowy peaks (Alpine), low islands sinking into the
+ * sea (Coast: no near ring), green hills specked with houses (City).
+ */
 export const alpineRidges = (
   seed: string,
   centre: THREE.Vector3,
@@ -48,7 +53,7 @@ export const alpineRidges = (
   heading: number,
   sun: THREE.Vector3,
   horizon: THREE.Color,
-  dark: boolean
+  style: RidgeStyle
 ): THREE.BufferGeometry => {
   const rng = makeRng(`alpine:${seed}`);
   const count = 112;
@@ -58,11 +63,13 @@ export const alpineRidges = (
   const face = new THREE.Color();
   const normal = new THREE.Vector3();
   const across = new THREE.Vector3();
-  const rock = new THREE.Color(dark ? 0x434b68 : 0x52667c);
-  const shadedSnow = new THREE.Color(dark ? 0x8e9abb : 0xa5bed6);
-  const litSnow = new THREE.Color(dark ? 0xffd5bd : 0xf4f8fc);
-  const forest = new THREE.Color(dark ? 0x343f53 : 0x344e59);
-  for (const far of [false, true]) {
+  const rock = new THREE.Color(style.rock);
+  const shadedSnow = new THREE.Color(style.shadedSnow);
+  const litSnow = new THREE.Color(style.litSnow);
+  const forest = new THREE.Color(style.forest);
+  const house = new THREE.Color();
+  const houses = [0xe8e0d0, 0xd98c5f, 0xf2d6a2, 0xc9d3dc, 0xb8695a];
+  for (const far of style.near ? [false, true] : [true]) {
     const crest = Math.max(far ? 850 : 450, innerRadius + (far ? 480 : 125));
     const radius = far
       ? [crest - 255, crest - 155, crest - 67, crest, crest + 95, crest + 170]
@@ -93,11 +100,15 @@ export const alpineRidges = (
         const a = phase + ((i + (row % 2) * 0.43) / count) * tau;
         const d = r + (row === 0 ? 0 : (rng.next() - 0.5) * 20);
         const scale = [0, 0.24, 0.69, 1, 0.43, 0][row]!;
+        const h = height(a) * style.scale + style.lift;
         return new THREE.Vector3(
           centre.x + Math.cos(a) * d,
           centre.y +
             scale *
-              Math.max(6, height(a) + (rng.next() - 0.5) * (far ? 10 : 17)),
+              Math.max(
+                style.lift < 0 ? style.lift : 6,
+                h + (rng.next() - 0.5) * (far ? 10 : 17) * style.scale
+              ),
           centre.z + Math.sin(a) * d
         );
       })
@@ -109,11 +120,13 @@ export const alpineRidges = (
       const y = (a.y + b.y + c.y) / 3 - centre.y;
       const treeLine =
         29 + 10 * Math.sin(a.x * 0.047 + phase) + 5 * Math.cos(b.z * 0.082);
-      const snow = THREE.MathUtils.smoothstep(
-        y - (1 - normal.y) * 104,
-        far ? 56 : 43,
-        far ? 146 : 98
-      );
+      const snow = style.snow
+        ? THREE.MathUtils.smoothstep(
+            y - (1 - normal.y) * 104,
+            far ? 56 : 43,
+            far ? 146 : 98
+          )
+        : 0;
       const snowColor = shadedSnow.clone().lerp(litSnow, exposure);
       face
         .copy(rock)
@@ -123,6 +136,17 @@ export const alpineRidges = (
         face.lerp(
           forest,
           0.82 * (1 - THREE.MathUtils.smoothstep(y, treeLine - 8, treeLine + 7))
+        );
+      // Without snow, the slopes are green (scrub, woods) down to rock or sand at the water.
+      if (!style.snow)
+        face.lerp(
+          forest,
+          0.7 * THREE.MathUtils.smoothstep(y, 2, 12) * (0.6 + 0.4 * normal.y)
+        );
+      if (style.town && y > 1 && rng.next() < 0.45)
+        face.lerp(
+          house.setHex(houses[rng.int(houses.length)] ?? 0xe8e0d0),
+          0.7
         );
       face.lerp(horizon, far ? 0.38 : 0.13);
       for (const v of [a, b, c]) {

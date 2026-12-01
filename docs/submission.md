@@ -40,6 +40,18 @@ with a race they can win. Then they see the leaders' lines and chase them.
 Code: `src/shared/lineup.ts` (`lineup`) and `src/shared/pool.ts` (`rivalSlots`, `pickRivals`,
 `newcomerPace`, `chooseField`). Tested in `src/shared/sim.test.ts` and `src/shared/devvit.test.ts`.
 
+## Three places to race
+
+The circuit changes every day, and so does the place: snowy Alpine passes, a Coast circuit
+round an island with palms, beach huts and the sea, and a City street circuit between barriers
+and buildings, with a short tunnel where the light drops and the engine echoes. Everyone races
+the same place on the same day, and the driving is identical in all three, so the leaderboard
+stays fair.
+
+Code: `sceneOf` in `src/shared/track.ts`, `src/client/scenes.ts` (looks, the tunnel),
+`src/client/props.ts` (palms, huts, buildings and more, all drawn in code). Tested in
+`src/shared/scene.test.ts` and `src/client/scenes.test.ts`.
+
 ## The track wears in
 
 Every ranked race that's accepted lays rubber on today's road. In the morning the road is clean;

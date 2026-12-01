@@ -17,8 +17,25 @@ import { carGeos } from './cars';
 import { alpineRidges, alpineSky, alpineSnow } from './alpine';
 import { coneGeometry, crateGeometry, paintOil, trapGeometry } from './hazards';
 import { merged, placed, tint } from './mesh';
+import {
+  agaveGeometry,
+  barrierGeometry,
+  blockGeometry,
+  buildingGeometry,
+  buildingMaterial,
+  fenceGeometry,
+  hutGeometry,
+  lampGeometry,
+  lighthouseGeometry,
+  palmGeometry,
+  parasolGeometry,
+  planterGeometry,
+  towerGeometry,
+} from './props';
 import { loadProps } from './packs';
 import { dayWear } from './visuals';
+import type { SceneId } from '../shared/track';
+import { sceneLook, tunnelOf } from './scenes';
 import { WEAR_COLS, WEAR_COL_X, WEAR_ROW_M, WEAR_X0 } from '../shared/wear';
 import type { DrawCar, Frame, FrameExtras, Palette } from './frame';
 
@@ -35,6 +52,8 @@ export type GlView = {
    * (KHR_parallel_shader_compile) this keeps the page responsive instead of one long freeze.
    */
   warm: () => Promise<void>;
+  /** How far the camera is into a tunnel (0 outside, 1 inside), for the engine's echo. */
+  tunnel: () => number;
   dispose: () => void;
 };
 
@@ -177,26 +196,60 @@ const makeTerrain = (track: Track): ((x: number, z: number) => number) => {
     0.6 * Math.sin((x + z) / 60 + p3);
 };
 
+type PropKind =
+  | 'pine'
+  | 'pineB'
+  | 'birch'
+  | 'chevron'
+  | 'chalet'
+  | 'bank'
+  | 'rock'
+  | 'rail'
+  // Coast
+  | 'palm'
+  | 'agave'
+  | 'hut'
+  | 'parasol'
+  | 'tower'
+  | 'fence'
+  // City
+  | 'lamp'
+  | 'planter'
+  | 'barrier'
+  | 'block'
+  | 'building';
 type Prop = {
   m: number;
-  kind:
-    | 'pine'
-    | 'pineB'
-    | 'birch'
-    | 'chevron'
-    | 'chalet'
-    | 'bank'
-    | 'rock'
-    | 'rail';
+  kind: PropKind;
   matrix: THREE.Matrix4;
+  /** Per-instance colour (buildings, huts, parasols). */
+  colour?: THREE.Color;
 };
+/** Props that are straight sections along the road (their ends are checked against it too). */
+const SECTION: ReadonlySet<PropKind> = new Set([
+  'rail',
+  'fence',
+  'barrier',
+  'block',
+]);
 
 export const createGlView = (
   canvas: HTMLCanvasElement,
   track: Track,
   pal: Palette,
-  dark: boolean
+  dark: boolean,
+  place: SceneId = 'alpine'
 ): GlView | null => {
+  const look = sceneLook(place, dark);
+  // City: a tunnel over part of one straight (`tunnelOf`; built further down).
+  const tunnel = place === 'city' ? tunnelOf(track) : null;
+  /** Within the tunnel's stretch (any lap), with `pad` metres either side. */
+  const underTunnel = (m: number, pad: number): boolean => {
+    if (!tunnel) return false;
+    const lap = track.lapLen / S_PER_M;
+    const p = ((m % lap) + lap) % lap;
+    return p > tunnel.from - pad && p < tunnel.to + pad;
+  };
   let renderer: THREE.WebGLRenderer;
   try {
     renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
@@ -241,8 +294,8 @@ export const createGlView = (
   const headingAt = (m: number): number => pointAt(geo, m).h;
 
   const scene = new THREE.Scene();
-  const horizon = new THREE.Color(dark ? 0xb18a9a : 0xb9d4e4);
-  const fogC = new THREE.Color(dark ? 0xaaaac2 : 0xc3d6e5);
+  const horizon = new THREE.Color(look.horizon);
+  const fogC = new THREE.Color(look.fog);
   scene.fog = new THREE.Fog(fogC, 95, 385);
   const startHeading = headingAt(0);
   const sunDir = new THREE.Vector3(-0.65, dark ? 0.37 : 0.8, 0.67)
@@ -250,29 +303,18 @@ export const createGlView = (
     .normalize();
   const sky = new THREE.Mesh(
     keep(new THREE.SphereGeometry(1240, 24, 16)),
-    keep(
-      alpineSky(
-        new THREE.Color(dark ? 0x363c72 : 0x508bc1),
-        horizon,
-        sunDir,
-        dark
-      )
-    )
+    keep(alpineSky(new THREE.Color(look.skyTop), horizon, sunDir, dark))
   );
   sky.frustumCulled = false;
   sky.renderOrder = -1;
   scene.add(sky);
-  scene.add(
-    new THREE.HemisphereLight(
-      dark ? 0xc2d0ff : 0xe9f3ff,
-      dark ? 0x66678a : 0x9caec2,
-      dark ? 1.65 : 1.85
-    )
+  const hemi = new THREE.HemisphereLight(
+    look.hemiSky,
+    look.hemiGround,
+    look.hemiI
   );
-  const sun = new THREE.DirectionalLight(
-    dark ? 0xffc19b : 0xfff0d7,
-    dark ? 1.3 : 1.45
-  );
+  scene.add(hemi);
+  const sun = new THREE.DirectionalLight(look.sun, look.sunI);
   sun.position.copy(sunDir);
   scene.add(sun);
 
@@ -497,8 +539,8 @@ export const createGlView = (
   };
   const snowMat = keep(
     alpineSnow(
-      new THREE.Color(dark ? 0xc4cbe0 : 0xe8eff4),
-      new THREE.Color(dark ? 0x929fbc : 0xb7cddd)
+      new THREE.Color(look.groundBase),
+      new THREE.Color(look.groundShade)
     )
   );
   const ribbons: THREE.Mesh[] = [roadMesh, extraMesh, rightPaint];
@@ -510,9 +552,14 @@ export const createGlView = (
     const { x, y: z } = pointAt(geo, m);
     const relief =
       Math.sin(x * 0.21 + z * 0.15) * 0.24 + Math.cos(z * 0.13) * 0.14;
-    return [-0.07, -0.22, -1.55 + relief, -2.95 + relief, VALLEY_Y - hill(m)][
-      row
-    ]!;
+    // Snow banks fall away; Coast has a low dune before the beach; City is a flat street.
+    const rows =
+      look.verge === 'sand'
+        ? [-0.07, -0.14, 0.25 + relief * 1.6, -1.3 + relief, VALLEY_Y - hill(m)]
+        : look.verge === 'street'
+          ? [-0.07, -0.1, -0.13, -0.18, VALLEY_Y - hill(m)]
+          : [-0.07, -0.22, -1.55 + relief, -2.95 + relief, VALLEY_Y - hill(m)];
+    return rows[row]!;
   };
   const vergeHeight = (m: number, distance: number): number => {
     const row = snowOffsets.findIndex((d) => d > distance);
@@ -707,9 +754,55 @@ export const createGlView = (
     'color',
     new THREE.Float32BufferAttribute(new Float32Array(12).fill(1), 3)
   );
-  const ground = new THREE.Mesh(groundGeo, snowMat);
+  const ground: THREE.Mesh = new THREE.Mesh(groundGeo, snowMat);
   ground.position.copy(centre);
   scene.add(ground);
+  // The sea (Coast, City's harbour): the land is an island round the circuit, the water beyond.
+  if (look.water !== null) {
+    const shore = innerRadius + 26;
+    const island = keep(new THREE.CircleGeometry(shore, 96));
+    island.rotateX(-Math.PI / 2);
+    island.setAttribute(
+      'color',
+      new THREE.Float32BufferAttribute(
+        new Float32Array(island.getAttribute('position').count * 3).fill(1),
+        3
+      )
+    );
+    ground.geometry = island;
+    const sea = new THREE.Mesh(
+      keep(new THREE.PlaneGeometry(5000, 5000).rotateX(-Math.PI / 2)),
+      keep(
+        new THREE.MeshPhongMaterial({
+          color: look.water,
+          specular: dark ? 0x553344 : 0x8fb8cc,
+          shininess: 28,
+        })
+      )
+    );
+    sea.position.copy(centre);
+    sea.position.y -= 0.45;
+    scene.add(sea);
+    // Surf where the sand meets the water.
+    const foam = new THREE.Mesh(
+      keep(
+        new THREE.RingGeometry(shore - 1.2, shore + 3.5, 96).rotateX(
+          -Math.PI / 2
+        )
+      ),
+      keep(
+        new THREE.MeshBasicMaterial({
+          color: 0xffffff,
+          transparent: true,
+          opacity: 0.55,
+          depthWrite: false,
+        })
+      )
+    );
+    foam.position.copy(centre);
+    foam.position.y -= 0.3;
+    scene.add(foam);
+  }
   const ridge = new THREE.Mesh(
     keep(
       alpineRidges(
@@ -720,7 +813,7 @@ export const createGlView = (
         startHeading,
         sunDir,
         fogC,
-        dark
+        look.ridge
       )
     ),
     keep(
@@ -754,7 +847,8 @@ export const createGlView = (
     chalet: new THREE.Color(dark ? 0x86543b : 0xa36946),
     roof: new THREE.Color(0x35404c),
     window: colour(pal.window),
-    bank: colour(pal.snowA),
+    bank:
+      place === 'alpine' ? colour(pal.snowA) : new THREE.Color(look.groundBase),
   };
   const pineGeo = merged([
     tint(
@@ -894,27 +988,27 @@ export const createGlView = (
       m: number;
       side: number;
       distance: number;
-      kind: Prop['kind'];
+      kind: PropKind;
       size: number;
       yaw: number;
       radius?: number;
+      /** Scale per axis (buildings: across, up, along), instead of `size`. */
+      scale?: THREE.Vector3;
+      colour?: THREE.Color;
     };
     const tmpl: Template[] = [];
-    // The start approach stays open around the gantry and marshal hut.
-    for (const side of [-1, 1]) {
+    // The start approach stays open around the gantry and marshal hut. (City has buildings.)
+    for (const side of place === 'city' ? [] : [-1, 1]) {
       for (
         let stand = 40 + prng.int(20);
         stand < lapM - 28;
         stand += 38 + prng.int(43)
       ) {
         const first = 6 + prng.int(7);
-        const trees: Prop['kind'][] = [
-          'pine',
-          'pineB',
-          'pine',
-          'pineB',
-          'birch',
-        ];
+        const trees: PropKind[] =
+          place === 'coast'
+            ? ['palm', 'palm', 'agave', 'palm', 'agave']
+            : ['pine', 'pineB', 'pine', 'pineB', 'birch'];
         const treeCount = 5 + prng.int(4);
         for (let k = 0; k < treeCount; k++) {
           const kind = trees[prng.int(trees.length)]!;
@@ -939,6 +1033,38 @@ export const createGlView = (
               yaw: prng.next() * Math.PI * 2,
               radius: k === 2 ? 3 : 1.6,
             });
+        // Coast: a beach hut now and then, and parasols out toward the sea.
+        if (place === 'coast') {
+          const hutColours = [0x7cc6e8, 0xf4b7c5, 0xf6dc7a, 0x9fdcb4, 0xffffff];
+          if (prng.next() < 0.45)
+            tmpl.push({
+              m: stand + 14,
+              side,
+              distance: 11 + prng.next() * 4,
+              kind: 'hut',
+              size: 1,
+              yaw: Math.PI / 2,
+              radius: 3.4,
+              colour: new THREE.Color(
+                hutColours[prng.int(hutColours.length)] ?? 0xffffff
+              ),
+            });
+          const shade = [0xe2453a, 0x2f8fd8, 0xf2c230, 0xf26fa8, 0x34b89a];
+          if (prng.next() < 0.5)
+            for (let k = 0; k < 3; k++)
+              tmpl.push({
+                m: stand + 22 + k * 3.6,
+                side,
+                distance: 14 + prng.next() * 5,
+                kind: 'parasol',
+                size: 1,
+                yaw: prng.next() * Math.PI * 2,
+                radius: 1.6,
+                colour: new THREE.Color(
+                  shade[prng.int(shade.length)] ?? 0xe2453a
+                ),
+              });
+        }
       }
     }
     const hut = [1, -1]
@@ -947,16 +1073,16 @@ export const createGlView = (
           m: (m + lapM) % lapM,
           side,
           distance: 7.8,
-          kind: 'chalet',
+          kind: place === 'coast' ? 'tower' : 'chalet',
           size: 1,
           yaw: Math.PI / 2,
           radius: 5.5,
         }))
       )
       .find((t) => clearsRoad(roadside(t.m, t.side, t.distance), t.radius!));
-    if (hut) tmpl.push(hut);
+    if (hut && place !== 'city') tmpl.push(hut);
     const openingBend = corners[0];
-    if (openingBend) {
+    if (openingBend && place !== 'city') {
       const side = openingBend.dir === 'R' ? -1 : 1;
       const start = openingBend.start / S_PER_M;
       for (let i = 0; i < 5; i++)
@@ -964,7 +1090,7 @@ export const createGlView = (
           m: start - 9 + i * 5.2,
           side,
           distance: 19 + prng.next() * 5,
-          kind: i % 2 ? 'pine' : 'pineB',
+          kind: place === 'coast' ? 'palm' : i % 2 ? 'pine' : 'pineB',
           size: 0.8 + prng.next() * 0.32,
           yaw: prng.next() * Math.PI * 2,
           radius: 2.65,
@@ -983,17 +1109,90 @@ export const createGlView = (
           size: g.dir === 'R' ? 1 : -1,
           yaw: 0,
         });
-      if (g.len / S_PER_M < 15) continue;
+      if (g.len / S_PER_M < 15 || place === 'city') continue;
       for (let m = start + 2; m < Math.min(end - 2, start + 23); m += 3.1)
         tmpl.push({
           m,
           side,
           distance: 2.15,
-          kind: 'rail',
+          kind: place === 'coast' ? 'fence' : 'rail',
           size: 1,
           yaw: 0,
           radius: 0.42,
         });
+    }
+    if (place === 'city') {
+      // A street circuit (its own random stream): barriers all the way round, just past the
+      // furthest a car can run wide (red-and-white blocks through the corners), a pavement with
+      // lamps and planters, then buildings: a row on the street and a taller row behind.
+      const crng = makeRng(`city-props:${track.seed}`);
+      const inCorner = (m: number): boolean =>
+        corners.some(
+          (g) =>
+            m > g.start / S_PER_M - 6 && m < (g.start + g.len) / S_PER_M + 6
+        );
+      const facades = [
+        0xe9dcc4, 0xd9a07a, 0xf2e3b3, 0xc9d6df, 0xe8c7b8, 0xb9c9b0, 0xf4efe6,
+        0xd6b48c,
+      ];
+      for (const side of [-1, 1]) {
+        for (let m = 1.5; m < lapM - 1.5; m += 3)
+          tmpl.push({
+            m,
+            side,
+            distance: 2.8,
+            kind: inCorner(m) ? 'block' : 'barrier',
+            size: 1,
+            yaw: 0,
+            radius: 0.42,
+          });
+        for (let m = 8 + crng.int(10); m < lapM - 8; m += 26 + crng.int(8))
+          if (!underTunnel(m, 3))
+            tmpl.push({
+              m,
+              side,
+              distance: 4.4,
+              kind: 'lamp',
+              size: 1,
+              yaw: side > 0 ? 0 : Math.PI,
+              radius: 0.5,
+            });
+        for (let m = 20 + crng.int(15); m < lapM - 8; m += 38 + crng.int(20))
+          if (!underTunnel(m, 3))
+            tmpl.push({
+              m,
+              side,
+              distance: 5,
+              kind: 'planter',
+              size: 0.9 + crng.next() * 0.25,
+              yaw: crng.next() * Math.PI * 2,
+              radius: 1.6,
+            });
+        const rows: [number, number, number, number][] = [
+          [6.2, 9, 18, 7],
+          [20, 15, 33, 10],
+        ];
+        for (const [front, low, high, deep] of rows)
+          for (let m = crng.next() * 6; m < lapM;) {
+            const w = 8 + crng.next() * 8;
+            const d = deep + crng.next() * 5;
+            const h = low + crng.int(Math.round((high - low) / 3) + 1) * 3;
+            tmpl.push({
+              m: m + w / 2,
+              side,
+              distance: front + d / 2,
+              kind: 'building',
+              size: 1,
+              yaw: 0,
+              radius: Math.max(w, d) * 0.5,
+              scale: new THREE.Vector3(d, h, w),
+              colour: new THREE.Color(
+                facades[crng.int(facades.length)] ?? 0xe9dcc4
+              ),
+            });
+            m += w + 1 + crng.next() * 3;
+          }
+      }
     }
     // Choose fixtures once, and use the same positions and orientations relative to each lap.
     const positions = (t: Template, m: number) => {
@@ -1011,7 +1210,7 @@ export const createGlView = (
           const { p, yaw } = positions(t, m);
           const r = t.radius!;
           if (!clearsRoad(p, r)) return true;
-          if (t.kind !== 'rail') return false;
+          if (!SECTION.has(t.kind)) return false;
           // The beam is straight even where the verge curves. Check its actual endpoints.
           const axis = new THREE.Vector3(
             Math.sin(yaw) * 1.5,
@@ -1036,9 +1235,21 @@ export const createGlView = (
           boards.push({ m, kind: t.kind, matrix });
         } else {
           p.y -=
-            t.kind === 'rail' || t.kind === 'chalet' ? 0.06 : 0.22 * t.size;
-          matrix.compose(p, q, new THREE.Vector3().setScalar(t.size));
-          props.push({ m, kind: t.kind, matrix });
+            t.kind === 'building'
+              ? 0.6
+              : SECTION.has(t.kind) || t.kind === 'chalet' || t.kind === 'hut'
+                ? 0.06
+                : 0.22 * t.size;
+          matrix.compose(
+            p,
+            q,
+            t.scale ?? new THREE.Vector3().setScalar(t.size)
+          );
+          props.push(
+            t.colour
+              ? { m, kind: t.kind, matrix, colour: t.colour }
+              : { m, kind: t.kind, matrix }
+          );
         }
       }
     }
@@ -1057,27 +1268,66 @@ export const createGlView = (
     return im;
   };
   const propMat = lit();
-  const pools: Record<Prop['kind'], THREE.InstancedMesh> = {
-    pine: instanced(pineGeo, propMat, 300),
-    pineB: instanced(pineGeo.clone(), propMat, 200),
-    birch: instanced(birchGeo, propMat, 120),
-    chalet: instanced(chaletGeo, propMat, 8),
-    bank: instanced(bankGeo, propMat, 80),
-    chevron: instanced(postGeo, propMat, 80),
-    rock: instanced(rockGeo, propMat, 80),
-    rail: instanced(railGeo, propMat, 160),
+  // Only the kinds this scene uses get a mesh (an empty one would still cost a draw call).
+  const used = new Set<PropKind>([...props.map((p) => p.kind), 'chevron']);
+  const makers: Record<PropKind, () => [THREE.BufferGeometry, number]> = {
+    pine: () => [pineGeo, 300],
+    pineB: () => [pineGeo.clone(), 200],
+    birch: () => [birchGeo, 120],
+    chalet: () => [chaletGeo, 8],
+    bank: () => [bankGeo, 80],
+    chevron: () => [postGeo, 80],
+    rock: () => [rockGeo, 80],
+    rail: () => [railGeo, 160],
+    palm: () => [palmGeometry(), 300],
+    agave: () => [agaveGeometry(), 160],
+    hut: () => [hutGeometry(), 30],
+    parasol: () => [parasolGeometry(), 60],
+    tower: () => [towerGeometry(), 8],
+    fence: () => [fenceGeometry(), 160],
+    lamp: () => [lampGeometry(), 80],
+    planter: () => [planterGeometry(), 60],
+    barrier: () => [barrierGeometry(), 520],
+    block: () => [blockGeometry(), 260],
+    building: () => [buildingGeometry(), 260],
   };
+  const pools: Partial<Record<PropKind, THREE.InstancedMesh>> = {};
+  const buildingMat = place === 'city' ? keep(buildingMaterial(dark)) : null;
+  for (const kind of used) {
+    const [g, n] = makers[kind]();
+    const im = instanced(
+      g,
+      kind === 'building' && buildingMat ? buildingMat : propMat,
+      n
+    );
+    // Kinds coloured per instance get their colour buffer from the start (one shader).
+    if (props.some((p) => p.kind === kind && p.colour))
+      for (let i = 0; i < n; i++) im.setColorAt(i, new THREE.Color(1, 1, 1));
+    pools[kind] = im;
+  }
   // Models from the packs replace the drawn shapes as they arrive (shared by every view: not ours
-  // to dispose).
-  void loadProps().then((geos) => {
-    const swaps: [THREE.InstancedMesh, THREE.BufferGeometry | undefined][] = [
-      [pools.pine, geos.pine],
-      [pools.pineB, geos.pineB],
-      [pools.birch, geos.birch],
-      [pools.bank, geos.bank],
-    ];
-    for (const [im, g] of swaps) if (g) im.geometry = g;
-  });
+  // to dispose). Alpine only: they're snowy pines, birches and banks.
+  if (place === 'alpine')
+    void loadProps().then((geos) => {
+      const swaps: [
+        THREE.InstancedMesh | undefined,
+        THREE.BufferGeometry | undefined,
+      ][] = [
+        [pools.pine, geos.pine],
+        [pools.pineB, geos.pineB],
+        [pools.birch, geos.birch],
+        [pools.bank, geos.bank],
+      ];
+      for (const [im, g] of swaps) if (im && g) im.geometry = g;
+    });
+  // Coast: a lighthouse on the shore, off the end of the start straight's far side.
+  if (place === 'coast' && look.water !== null) {
+    const out = wp(0).sub(centre).setY(0).normalize();
+    const lh = new THREE.Mesh(keep(lighthouseGeometry()), propMat);
+    lh.position.copy(centre).addScaledVector(out, innerRadius + 14);
+    lh.position.y = VALLEY_Y - 0.2;
+    scene.add(lh);
+  }
   const boardPool = instanced(boardGeo, boardMat, 80);
   const boardOffset = new THREE.Matrix4().makeTranslation(0, 1.95, 0);
   const tmpM = new THREE.Matrix4();
@@ -1087,8 +1337,9 @@ export const createGlView = (
       if (p.m < m0) continue;
       if (p.m > m1) break;
       const im = pools[p.kind];
-      if (im.count >= im.instanceMatrix.count) continue;
+      if (!im || im.count >= im.instanceMatrix.count) continue;
       im.setMatrixAt(im.count, p.matrix);
+      if (p.colour) im.setColorAt(im.count, p.colour);
       im.count++;
     }
     boardPool.count = 0;
@@ -1096,15 +1347,17 @@ export const createGlView = (
     for (const b of boards) {
       if (b.m < m0) continue;
       if (b.m > m1) break;
-      if (boardPool.count >= boardPool.instanceMatrix.count) break;
+      if (!posts || boardPool.count >= boardPool.instanceMatrix.count) break;
       posts.setMatrixAt(posts.count, b.matrix);
       posts.count++;
       tmpM.multiplyMatrices(b.matrix, boardOffset);
       boardPool.setMatrixAt(boardPool.count, tmpM);
       boardPool.count++;
     }
-    for (const im of [...Object.values(pools), boardPool])
+    for (const im of [...Object.values(pools), boardPool]) {
       im.instanceMatrix.needsUpdate = true;
+      if (im.instanceColor) im.instanceColor.needsUpdate = true;
+    }
   };
 
   // ---- Road markings and fixtures near the line and corners. ----
@@ -1519,6 +1772,128 @@ export const createGlView = (
         crates.push({ m, group, shell, mesh, depth, shadow });
         fixed.push({ m, obj: group });
       }
+  // ---- City: a tunnel over part of one straight (`tunnelOf`), with the town built over it. ----
+  const TUNNEL_H = 7.2;
+  if (tunnel) {
+    const concrete = lit({ flatShading: true, side: THREE.DoubleSide });
+    const lampMat = keep(new THREE.MeshBasicMaterial({ color: 0xffe2a6 }));
+    const wallC = new THREE.Color(dark ? 0x77736f : 0x9d988f);
+    const shellC = new THREE.Color(dark ? 0x8a837c : 0xb5aea2);
+    /** A strip along the road between m0 and m1 through (lateral, up) points, as triangles. */
+    const strip = (
+      m0: number,
+      m1: number,
+      path: (m: number) => [number, number][],
+      c: THREE.Color
+    ): THREE.BufferGeometry => {
+      const pos: number[] = [];
+      const n = Math.max(2, Math.ceil((m1 - m0) / 2));
+      for (let k = 0; k < n; k++) {
+        const a = m0 + ((m1 - m0) * k) / n;
+        const b = m0 + ((m1 - m0) * (k + 1)) / n;
+        const pa = path(a).map(([l, u]) => wp(a, l, u));
+        const pb = path(b).map(([l, u]) => wp(b, l, u));
+        for (let i = 0; i + 1 < pa.length; i++) {
+          const q = [
+            pa[i]!,
+            pb[i]!,
+            pa[i + 1]!,
+            pa[i + 1]!,
+            pb[i]!,
+            pb[i + 1]!,
+          ];
+          for (const v of q) pos.push(v.x, v.y, v.z);
+        }
+      }
+      const g = new THREE.BufferGeometry();
+      g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+      g.computeVertexNormals();
+      return tint(g, c);
+    };
+    const left = -half - KERB_M - 3.4;
+    const right = (m: number): number => roadRight(m) + KERB_M + 3.4;
+    const inner = (m: number): [number, number][] => [
+      [left, -0.1],
+      [left, TUNNEL_H],
+      [right(m), TUNNEL_H],
+      [right(m), -0.1],
+    ];
+    const outer = (m: number): [number, number][] => [
+      [left - 1.2, -0.1],
+      [left - 1.2, TUNNEL_H + 2.6],
+      [right(m) + 1.2, TUNNEL_H + 2.6],
+      [right(m) + 1.2, -0.1],
+    ];
+    for (let lap = -1; lap <= 3; lap++) {
+      const m0 = tunnel.from + lap * lapM;
+      const m1 = tunnel.to + lap * lapM;
+      if (m1 < mStart || m0 > mEnd) continue;
+      const parts: THREE.BufferGeometry[] = [
+        strip(m0, m1, inner, wallC),
+        strip(m0, m1, outer, shellC),
+      ];
+      // The portals: the face between the inside and the shell at each end.
+      for (const at of [m0, m1]) {
+        const pos: number[] = [];
+        const a = inner(at).map(([l, u]) => wp(at, l, u));
+        const b = outer(at).map(([l, u]) => wp(at, l, u));
+        for (let i = 0; i + 1 < a.length; i++) {
+          const q = [a[i]!, b[i]!, a[i + 1]!, a[i + 1]!, b[i]!, b[i + 1]!];
+          for (const v of q) pos.push(v.x, v.y, v.z);
+        }
+        const g = new THREE.BufferGeometry();
+        g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+        g.computeVertexNormals();
+        parts.push(tint(g, shellC));
+      }
+      const group = new THREE.Group();
+      group.add(new THREE.Mesh(keep(merged(parts)), concrete));
+      // Two rows of ceiling lights.
+      const lamps: THREE.BufferGeometry[] = [];
+      for (let m = m0 + 3; m < m1 - 2; m += 5)
+        for (const l of [-3.2, 3.2]) {
+          const p = wp(m, l, TUNNEL_H - 0.12);
+          lamps.push(
+            new THREE.BoxGeometry(0.5, 0.12, 1.6)
+              .rotateY(-headingAt(m))
+              .translate(p.x, p.y, p.z)
+          );
+        }
+      if (lamps.length) group.add(new THREE.Mesh(keep(merged(lamps)), lampMat));
+      // The town over the top: a few buildings on the slab.
+      if (buildingMat) {
+        const facade = [0xe9dcc4, 0xd9a07a, 0xf2e3b3, 0xc9d6df];
+        for (let k = 0, m = m0 + 4; m < m1 - 6; k++) {
+          const w = Math.min(m1 - 2 - m, 9 + (k % 3) * 3);
+          const mid = m + w / 2;
+          const p = wp(mid, (left + right(mid)) / 2, TUNNEL_H + 2.6);
+          const across = right(mid) - left;
+          const box = tint(
+            new THREE.BoxGeometry(across * 0.9, 1, w)
+              .translate(0, 0.5, 0)
+              .scale(1, 8 + (k % 2) * 6, 1)
+              .rotateY(-headingAt(mid))
+              .translate(p.x, p.y, p.z),
+            new THREE.Color(facade[k % facade.length] ?? 0xe9dcc4)
+          );
+          group.add(new THREE.Mesh(keep(box), buildingMat));
+          m += w + 1;
+        }
+      }
+      scene.add(group);
+      fixed.push({ m: m0 - 10, to: m1 + 10, obj: group });
+    }
+  }
+  /** Inside (or about to enter) the tunnel at race metre m: 1, else 0. */
+  const inTunnel = (m: number, before: number): number => {
+    if (!tunnel) return 0;
+    const p = ((m % lapM) + lapM) % lapM;
+    return p > tunnel.from - before && p < tunnel.to + 1 ? 1 : 0;
+  };
+  let tunnelDim = 0;
+  let tunnelCam = 0;
+  const baseHemi = hemi.intensity;
+  const baseSun = sun.intensity;
   fixed.sort((a, b) => a.m - b.m);
 
   // Pool the road traps. Share a light material between traps with the same owner.
@@ -1935,6 +2310,12 @@ export const createGlView = (
 
     const meCar = f.cars.find((c) => c.me);
     const focus = f.camS / S_PER_M - carL / 2;
+    // The tunnel: the light dims inside, and the camera comes down under the ceiling before the
+    // entrance (it sits higher than the roof).
+    tunnelDim += (inTunnel(focus, 2) - tunnelDim) * ease(0.1, dt);
+    tunnelCam += (inTunnel(focus, 16) - tunnelCam) * ease(0.06, dt);
+    hemi.intensity = baseHemi * (1 - 0.55 * tunnelDim);
+    sun.intensity = baseSun * (1 - 0.85 * tunnelDim);
     const meS = meCar ? meCar.s : f.camS;
     const targetLat = meCar ? latOf(meCar.x) * 0.75 : 0;
     camLat += (targetLat - camLat) * ease(0.14, dt);
@@ -1950,7 +2331,12 @@ export const createGlView = (
     const wide = aspect > 1 ? Math.min(1.7, 1 + (aspect - 1) * 0.9) : 1;
     let want = new THREE.Vector3(
       base.x - Math.sin(camHead) * CAM_BACK * wide,
-      hill(focus) + CAM_H * wide,
+      hill(focus) +
+        THREE.MathUtils.lerp(
+          CAM_H * wide,
+          Math.min(CAM_H * wide, 4.8),
+          tunnelCam
+        ),
       base.z + Math.cos(camHead) * CAM_BACK * wide
     );
     let look = wp(focus + LOOK_M, camLat * 0.6, 0);
@@ -2455,6 +2841,7 @@ export const createGlView = (
   let warming: Promise<void> | null = null;
   return {
     render,
+    tunnel: () => tunnelDim,
     warm: async () => {
       // Without parallel compiling, compileAsync blocks just like the first frame: no gain.
       if (!renderer.extensions.has('KHR_parallel_shader_compile')) return;

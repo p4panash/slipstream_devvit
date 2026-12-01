@@ -3,6 +3,11 @@
 Proposed 2 Dec 2026. The first of two new environments; this plan also sets up how environments
 rotate. City follows in `plans/env-city.md`.
 
+**Done 3 Dec** (see HANDOFF "Three places"). Changes: the palette keys weren't renamed (scene
+colours live in `src/client/scenes.ts` instead: less risk); the Coast is an island circuit (sea
+all round, low islands far off) rather than a sea on one side; 8 Dec is a Coast day
+(`SCENE_OFFSET`, easy to change). Not done: surf and gull sounds.
+
 ## Decisions to confirm
 
 1. **One environment per day, the same for everyone.** It rotates with the day: Alpine, Coast,

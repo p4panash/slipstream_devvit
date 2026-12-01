@@ -31,6 +31,7 @@ import { Stage } from './Stage';
 import { HelpIcon, HowToCard, SoundIcon } from './ui';
 import { avatarUrl } from './avatars';
 import { dayWearRuns, isMine } from './visuals';
+import { pickScene } from './scenes';
 
 const params = new URLSearchParams(window.location.search);
 const VIEW = params.get('view');
@@ -222,6 +223,11 @@ export const App = ({ pack, online }: { pack: DayPack; online: boolean }) => {
     [pack]
   );
   const track = day.track;
+  // The day's place (Alpine, Coast, City), or `?scene=` on the dev pages.
+  const place = useMemo(() => pickScene(pack.seed), [pack.seed]);
+  useEffect(() => {
+    document.documentElement.dataset.scene = place;
+  }, [place]);
   const scene = useMemo((): Scene => ({ track }), [track]);
 
   // Your one run in the day's pool is your ranked race (practice races never join it).
@@ -479,6 +485,7 @@ export const App = ({ pack, online }: { pack: DayPack; online: boolean }) => {
           key={`live-${raceKey}-${startLane}`}
           scene={scene}
           env={ENV}
+          place={place}
           ghosts={ghosts}
           ghostsOn
           rankOf={rankOf}
@@ -501,6 +508,7 @@ export const App = ({ pack, online }: { pack: DayPack; online: boolean }) => {
           key="champions"
           scene={scene}
           env={ENV}
+          place={place}
           ghosts={[]}
           ghostsOn={false}
           rankOf={rankOf}

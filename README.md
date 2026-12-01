@@ -37,6 +37,7 @@ URL parameters for quick looks:
 | `theme`       | `dark` shows the dusk scene (the race environment; the UI follows the system's light or dark mode)                                                              |
 | `view`        | `results` (an autopilot run, then the finish screen) / `practice` (the same, as a practice race) / `champions` (Race of Champions; no longer in the UI)         |
 | `moment`      | `draft` / `block` / `slide` / `trap` / `carry` / `ghost` / `drop` / `spin`: freeze the autopilot race at the first such moment (try `seed=nov-14&moment=draft`) |
+| `scene`       | `alpine` / `coast` / `city`: the place (the scenery), instead of the day's (`sceneOf`: one per day in turn; 8 Dec 2026 is Coast)                                |
 | `wear`        | local glimpse: `1` lays today's runs as tyre marks (the pool, else the bots); `N` lays them N times (`pool=20&wear=20` is a busy day)                           |
 | `luck`        | any string: the race's luck (what boxes give, when rivals use items); quick looks default to `glimpse`                                                          |
 | `at`          | a tick (60 per second): freeze the autopilot race there                                                                                                         |

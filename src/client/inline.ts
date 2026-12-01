@@ -4,7 +4,8 @@
 import { requestExpandedMode } from '@devvit/web/client';
 import { seedOf } from '../shared/api';
 import { formatTime } from '../shared/recording';
-import { makeTrack } from '../shared/track';
+import type { SceneId } from '../shared/track';
+import { makeTrack, sceneOf } from '../shared/track';
 import { demoAvatar } from './avatars';
 import { circuitPath, startFlag } from './circuit';
 import { howToHtml } from './howto';
@@ -83,7 +84,16 @@ const drawCars = (list: MapCar[]): void => {
 
 let mapCars = defaultCars();
 
+/** Where today's race is (the scene rotates daily). */
+const PLACE_NAMES: Record<SceneId, string> = {
+  alpine: 'Alpine',
+  coast: 'Coast',
+  city: 'City streets',
+};
+
 const drawCircuit = (seed: string): void => {
+  const place = $('feed-place');
+  if (place) place.textContent = `Today: ${PLACE_NAMES[sceneOf(seed)]}`;
   let c;
   try {
     c = circuitPath(makeTrack(seed));

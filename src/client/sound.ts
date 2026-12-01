@@ -5,6 +5,8 @@ let engine: {
   osc: OscillatorNode;
   osc2: OscillatorNode;
   gain: GainNode;
+  /** The tunnel's echo: a short delay with feedback, faded in under the roof. */
+  echo: GainNode;
 } | null = null;
 let wind: { gain: GainNode; filter: BiquadFilterNode } | null = null;
 
@@ -156,11 +158,12 @@ export const sfx = {
   },
 };
 
-/** Engine hum and draft wind follow the car each frame. */
+/** Engine hum and draft wind follow the car each frame; `echo01` is how far into a tunnel. */
 export const updateLoops = (
   speed01: number,
   drafting: boolean,
-  on: boolean
+  on: boolean,
+  echo01 = 0
 ): void => {
   const a = audio();
   if (!a || !on) {
@@ -180,9 +183,18 @@ export const updateLoops = (
     osc.connect(lp);
     osc2.connect(lp);
     lp.connect(gain).connect(a.destination);
+    const delay = a.createDelay(0.5);
+    delay.delayTime.value = 0.085;
+    const feedback = a.createGain();
+    feedback.gain.value = 0.42;
+    const echo = a.createGain();
+    echo.gain.value = 0;
+    gain.connect(delay);
+    delay.connect(feedback).connect(delay);
+    delay.connect(echo).connect(a.destination);
     osc.start();
     osc2.start();
-    engine = { osc, osc2, gain };
+    engine = { osc, osc2, gain, echo };
   }
   if (!wind) {
     const src = a.createBufferSource();
@@ -202,6 +214,7 @@ export const updateLoops = (
   engine.osc.frequency.setTargetAtTime(55 + speed01 * 95, t, 0.05);
   engine.osc2.frequency.setTargetAtTime(27 + speed01 * 48, t, 0.05);
   engine.gain.gain.setTargetAtTime(0.018 + speed01 * 0.022, t, 0.08);
+  engine.echo.gain.setTargetAtTime(echo01 * 0.9, t, 0.12);
   wind.gain.gain.setTargetAtTime(
     drafting ? 0.07 : 0.008 + speed01 * 0.01,
     t,

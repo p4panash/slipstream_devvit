@@ -170,24 +170,91 @@ export const makeCorner = (
 export const insideLane = (c: Corner): number =>
   c.dir === 'R' ? LANES - 1 : 0;
 
-const BEND_NAMES = [
-  'Birch',
-  'Pine',
-  'Frost',
-  'Lantern',
-  'Sled',
-  'Hollow',
-  'Mill',
-  'Chapel',
-  'Fox',
-  'Owl',
-];
-const STRAIGHT_NAMES = [
-  'the back straight',
-  'the lake straight',
-  'the forest run',
-  'the long drag',
-];
+/**
+ * Where today's race is: one place per day, the same for everyone, rotating Alpine, Coast, City.
+ * Only the scenery and the names change: the circuit and every rule are the same everywhere.
+ */
+export type SceneId = 'alpine' | 'coast' | 'city';
+export const SCENES: readonly SceneId[] = ['alpine', 'coast', 'city'];
+/** The rotation's offset: 8 Dec 2026 (the hackathon deadline) is a Coast day. */
+const SCENE_OFFSET = 1;
+
+/** Today's scene from the seed's date (UTC); a seed that isn't a date (tests, tools) is Alpine. */
+export const sceneOf = (seed: string): SceneId => {
+  const ms = /^\d{4}-\d{2}-\d{2}$/.test(seed)
+    ? Date.parse(`${seed}T00:00:00Z`)
+    : NaN;
+  if (!Number.isFinite(ms)) return 'alpine';
+  const day = Math.floor(ms / 86_400_000);
+  const at =
+    (((day - Date.UTC(2026, 11, 8) / 86_400_000 + SCENE_OFFSET) % 3) + 3) % 3;
+  return SCENES[at] ?? 'alpine';
+};
+
+/** Corner and straight names per scene (each list the same length, so the circuit is the same). */
+type Names = { bends: readonly string[]; straights: readonly string[] };
+const NAMES: Record<SceneId, Names> = {
+  alpine: {
+    bends: [
+      'Birch',
+      'Pine',
+      'Frost',
+      'Lantern',
+      'Sled',
+      'Hollow',
+      'Mill',
+      'Chapel',
+      'Fox',
+      'Owl',
+    ],
+    straights: [
+      'the back straight',
+      'the lake straight',
+      'the forest run',
+      'the long drag',
+    ],
+  },
+  coast: {
+    bends: [
+      'Palm',
+      'Coral',
+      'Lagoon',
+      'Reef',
+      'Pelican',
+      'Driftwood',
+      'Lighthouse',
+      'Harbour',
+      'Shell',
+      'Dune',
+    ],
+    straights: [
+      'the beach straight',
+      'the boardwalk',
+      'the palm run',
+      'the long drag',
+    ],
+  },
+  city: {
+    bends: [
+      'Station',
+      'Market',
+      'Fountain',
+      'Tower',
+      'Gallery',
+      'Clock',
+      'Bridge',
+      'Opera',
+      'Arcade',
+      'Garden',
+    ],
+    straights: [
+      'the avenue',
+      'the harbour front',
+      'the boulevard',
+      'the long drag',
+    ],
+  },
+};
 
 /** √3, the only irrational the circuit's shape needs (IEEE 754 rounds square roots exactly). */
 const R3 = Math.sqrt(3);
@@ -383,6 +450,7 @@ type Layout = {
   shape: 'paperclip' | 'rectangle';
   mid: Middle;
   double: boolean;
+  names: Names;
 };
 const layoutOf = (seed: string): Layout => {
   const l = makeRng(`layout:${seed}`);
@@ -391,7 +459,7 @@ const layoutOf = (seed: string): Layout => {
   const mid: Middle =
     m < 40 ? 'esses' : m < 60 ? 'chicane' : m < 80 ? 'chain' : 'kinks';
   const double = l.int(100) < 30;
-  return { shape, mid, double };
+  return { shape, mid, double, names: NAMES[sceneOf(seed)] };
 };
 
 /**
@@ -412,7 +480,7 @@ export const makeTrack = (seed: string): Track => {
   // A layout that can't be built in 30 tries falls back to the classic paperclip.
   const plans: Layout[] = [
     lay,
-    { shape: 'paperclip', mid: 'esses', double: false },
+    { shape: 'paperclip', mid: 'esses', double: false, names: lay.names },
   ];
   for (const plan of plans)
     for (let attempt = 0; attempt < 30; attempt++) {
@@ -443,7 +511,7 @@ const paperclip = (r: Rng, lay: Layout): Part[] | null => {
   const run = 28 + r.int(14);
   // The middle's first bend turns away from the inside of the loop when it must widen it.
   const essFirst: Dir = hairpinFirst ? flip(turn) : turn;
-  const names = [...BEND_NAMES];
+  const names = [...lay.names.bends];
   const bendName = (): string =>
     names.splice(r.int(names.length), 1)[0] ?? 'Birch';
   const tight = (): Part[] => {
@@ -466,7 +534,8 @@ const paperclip = (r: Rng, lay: Layout): Part[] | null => {
   ];
   const end0 = hairpinFirst ? tight() : carousel();
   const straightName = (): string =>
-    STRAIGHT_NAMES[r.int(STRAIGHT_NAMES.length)] ?? 'the back straight';
+    lay.names.straights[r.int(lay.names.straights.length)] ??
+    'the back straight';
   const b1 = straightName();
   const midName = `${bendName()} ${MIDDLE_NAMES[lay.mid]}`;
   const b2 = straightName();
@@ -493,7 +562,7 @@ const rectangle = (r: Rng, lay: Layout): Part[] | null => {
   const back1 = 30 + r.int(30);
   const back2 = 30 + r.int(30);
   const run = 28 + r.int(14);
-  const names = [...BEND_NAMES];
+  const names = [...lay.names.bends];
   const bendName = (): string =>
     names.splice(r.int(names.length), 1)[0] ?? 'Birch';
   const ninety = (name: string): Part => ({

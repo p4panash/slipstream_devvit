@@ -5,6 +5,11 @@ daily rotation, `sceneOf`, `data-scene` and the neutral palette keys this uses).
 through a harbour town: barriers, buildings close to the road, and a short tunnel. It's a street
 circuit in general, not a copy of any real one: no real corner names, landmarks or sponsors.
 
+**Done 3 Dec** (see HANDOFF "Three places"). Changes: the tunnel is 24–60 m (4 m in, 6 m before
+the straight's end, 10 m clear of lane changes), since few straights are long enough for 40 m with
+the planned margins; the camera comes down under its ceiling; no tyre stacks (they'd sit where a
+car can run wide); the harbour is the sea round the island, without boats.
+
 ## Decisions to confirm
 
 1. **The driving is identical** to the other environments: the run-off has the same width and

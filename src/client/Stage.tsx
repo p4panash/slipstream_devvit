@@ -37,6 +37,8 @@ import type {
   Skid,
 } from './frame';
 import { readPalette } from './frame';
+import type { SceneId } from '../shared/track';
+import { sceneLook } from './scenes';
 import type { HintId } from '../shared/api';
 import type { HintState } from './hints';
 import { hintHtml, newHintState, stepHints } from './hints';
@@ -81,6 +83,8 @@ type Props = {
   onPreStart?: (k: InputKey) => void;
   /** The race's environment: the scene's colours ("day"; "dusk" for later races). */
   env: string;
+  /** The day's place (Alpine, Coast, City): the scenery. */
+  place: SceneId;
   /** In-race hints: on for live races, worded for the platform, minus those already done. */
   hints: HintCfg;
   /** Day rank by time of each run (pool runs only; house drivers have none). */
@@ -108,6 +112,7 @@ export const Stage = ({
   ghostsOn,
   onPreStart,
   env,
+  place,
   hints,
   rankOf,
 }: Props) => {
@@ -280,7 +285,8 @@ export const Stage = ({
       cv,
       scene.track,
       readPalette(el),
-      env === 'dusk'
+      env === 'dusk',
+      place
     );
     // The game is drawn with WebGL only.
     setNoGl(!gl);
@@ -324,6 +330,7 @@ export const Stage = ({
       bannerUntil = performance.now() + ms;
     };
 
+    const offRoad = sceneLook(place, false).offRoad;
     const toast = (text: string, kind: string): void => {
       const t = toastEl.current;
       if (!t) return;
@@ -438,7 +445,7 @@ export const Stage = ({
               toast('Too fast: slid wide', 'bad');
             } else if (e.k === 'verge') {
               sfx.verge();
-              toast('Into the snow', 'bad');
+              toast(offRoad, 'bad');
             } else if (e.k === 'bump') {
               sfx.slide();
               toast(`Slid into ${who}`, 'bad');
@@ -520,7 +527,8 @@ export const Stage = ({
         updateLoops(
           Math.min(1, r.me.v / VMAX),
           r.me.draftOf >= 0,
-          m.started && !m.frozen && r.me.finishTick < 0
+          m.started && !m.frozen && r.me.finishTick < 0,
+          gl.tunnel()
         );
 
         const x = lerp(prevMeX, lateral(r.me));
@@ -925,7 +933,7 @@ export const Stage = ({
       gl?.dispose();
     };
     // The loop reads the latest mode from a ref; restart only for a new scene or environment.
-  }, [scene, env]);
+  }, [scene, env, place]);
 
   const champions = mode.k === 'champions';
   return (
