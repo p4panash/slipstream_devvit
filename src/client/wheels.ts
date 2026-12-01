@@ -63,10 +63,10 @@ const RIMS: Record<CarModelId, Rim> = {
     vents: { count: 6, length: 0.18 },
   },
   hatch: {
-    radius: 0.7,
-    face: 0xcacccd,
-    lip: 0xe4e4e0,
-    spokes: { count: 12, root: 0.05, tip: 0.06 },
+    radius: 0.65,
+    face: 0xb9bec1,
+    lip: 0xd0d5d8,
+    spokes: { count: 10, root: 0.07, tip: 0.08 },
   },
   suv: {
     radius: 0.62,

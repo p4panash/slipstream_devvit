@@ -54,6 +54,7 @@ float decalMask() {
   vec3 n = normalize(vDecalN);
   float hw = uDecalDim.x;
   float h = uDecalDim.y;
+  float lengthScale = uDecalDim.z / 2.25;
   float k = hw / 0.95;
   float side = smoothstep(0.55, 0.72, abs(n.x));
   float up = smoothstep(0.3, 0.5, n.y);
@@ -80,12 +81,12 @@ float decalMask() {
     // A chequer over the top of the back half (what the cars behind see).
     float sq = 0.2 * k;
     float c = mod(floor(p.x / sq) + floor(p.z / sq), 2.0);
-    return smoothstep(0.5, 0.7, n.y) * step(0.35, p.z) * c;
+    return smoothstep(0.5, 0.7, n.y) * step(0.35 * lengthScale, p.z) * c;
   }
   // Roundels: a disc on each door and one on the bonnet.
   float r = 0.3 * min(1.0, h / 1.35);
-  float door = side * decalBand(length(vec2(p.z - 0.1, p.y - 0.47 * h)), r);
-  float bonnet = up * step(p.y, 0.8 * h) * decalBand(length(vec2(p.x, p.z + 1.45)), r);
+  float door = side * decalBand(length(vec2(p.z - 0.1 * lengthScale, p.y - 0.47 * h)), r);
+  float bonnet = up * step(p.y, 0.8 * h) * decalBand(length(vec2(p.x, p.z + 1.45 * lengthScale)), r);
   return max(door, bonnet);
 }
 `;
@@ -146,5 +147,9 @@ export const setDecal = (
 ): void => {
   u.uDecal.value = KIND[decal];
   u.uDecalCol.value.copy(col);
-  u.uDecalDim.value.set(geos.width / 2, paintHeight(geos.paint), 2.25);
+  u.uDecalDim.value.set(
+    geos.width / 2,
+    paintHeight(geos.paint),
+    geos.length / 2
+  );
 };

@@ -9,7 +9,7 @@ import { wheelGeometry, wheelOffset } from './wheels';
  * `public/cars/`, renamed to generic names (no brands). Loaded on demand with GLTFLoader (its own
  * chunk), then split for drawing: the paint (recoloured per run), the lamps (tail lights turn into
  * brake lights), the glass, the wheels, and trim with the pack's palette baked into vertex colours.
- * Front toward −z, origin at the middle of the car on the road, metres, every car the sim's length.
+ * Front toward −z, origin at the middle of the car on the road, dimensions in metres.
  */
 export type { CarModelId } from '../shared/looks';
 export { CAR_MODELS, CAR_NAMES, isCarModel } from '../shared/looks';
@@ -40,11 +40,33 @@ const PAINT: Record<CarModelId, readonly Cell[]> = {
   van: [[0, 15]],
 };
 
-/** Every car is drawn this long: the sim's car length, so gaps on screen match the race. */
+/** Default visual length, matching the sim's car length. */
 export const CAR_LEN_M = 4.5;
 const TEX_W = 1000;
 const TEX_H = 720;
 const CELL = 40;
+
+type Proportions = {
+  width: number;
+  height: number;
+  length?: number;
+  /** Height range over which to raise or lower the upper body, in metres. */
+  shoulder: { from: number; to: number; rise: number };
+};
+
+const PROPORTIONS: Partial<Record<CarModelId, Proportions>> = {
+  hatch: {
+    width: 0.95,
+    height: 1,
+    shoulder: { from: 0.86, to: 1.57, rise: -0.15 },
+  },
+  muscle: {
+    width: 1.17,
+    height: 1.08,
+    length: 5,
+    shoulder: { from: 0.62, to: 0.92, rise: 0.13 },
+  },
+};
 
 export type CarGeos = {
   /** Recoloured per run. */
@@ -64,6 +86,7 @@ export type CarGeos = {
   }[];
   /** Width over the body, metres. */
   width: number;
+  length: number;
 };
 
 type Bucket = { pos: number[]; nrm: number[]; col: number[] };
@@ -282,6 +305,12 @@ const build = (
   const size = box.getSize(new THREE.Vector3());
   const centre = box.getCenter(new THREE.Vector3());
   const sc = CAR_LEN_M / Math.max(0.1, size.z);
+  const proportions = PROPORTIONS[id];
+  const widthScale = proportions?.width ?? 1;
+  const heightScale = proportions?.height ?? 1;
+  const length = proportions?.length ?? CAR_LEN_M;
+  const lengthScale = length / CAR_LEN_M;
+  const shoulder = proportions?.shoulder;
   const buckets: Record<Kind | 'shell', Bucket> = {
     paint: bucket(),
     detail: bucket(),
@@ -293,6 +322,7 @@ const build = (
   const windowSource = bucket();
   const wheelTris = new Map<THREE.Object3D, Tri[]>();
   const color = new THREE.Color();
+  const normal = new THREE.Vector3();
   for (const t of tris) {
     if (t.wheel) {
       const faces = wheelTris.get(t.wheel);
@@ -304,11 +334,25 @@ const build = (
     const p: number[] = [];
     const n: number[] = [];
     for (let k = 0; k < 9; k += 3) {
-      const x = -((t.p[k] ?? 0) - centre.x) * sc;
-      const y = ((t.p[k + 1] ?? 0) - box.min.y) * sc;
-      const z = -((t.p[k + 2] ?? 0) - centre.z) * sc;
+      const x = -((t.p[k] ?? 0) - centre.x) * sc * widthScale;
+      const h = ((t.p[k + 1] ?? 0) - box.min.y) * sc;
+      const z = -((t.p[k + 2] ?? 0) - centre.z) * sc * lengthScale;
+      let y = h * heightScale;
+      normal.set(-(t.n[k] ?? 0), t.n[k + 1] ?? 0, -(t.n[k + 2] ?? 0));
+      if (shoulder) {
+        const span = shoulder.to - shoulder.from;
+        const blend = THREE.MathUtils.clamp((h - shoulder.from) / span, 0, 1);
+        y += shoulder.rise * blend * blend * (3 - 2 * blend);
+        // The inverse of the local stretch keeps the normals perpendicular to the surface.
+        const slope =
+          heightScale + (6 * shoulder.rise * blend * (1 - blend)) / span;
+        normal.x /= widthScale;
+        normal.y /= slope;
+        normal.z /= lengthScale;
+        normal.normalize();
+      }
       p.push(x, y, z);
-      n.push(-(t.n[k] ?? 0), t.n[k + 1] ?? 0, -(t.n[k + 2] ?? 0));
+      n.push(normal.x, normal.y, normal.z);
       zSum += z;
     }
     const cell = t.uv ? cellOf(...t.uv) : null;
@@ -357,18 +401,18 @@ const build = (
     tail.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
   }
   const wheels = Array.from(wheelTris, ([node, faces]) => {
-    // Keep the original tyre size and axle height as the car is fitted to the track.
+    // Fit the wheels with the lower body so the axles stay centred in their arches.
     const pivot = node.getWorldPosition(new THREE.Vector3());
     const bounds = boxOf(faces);
-    const radius = (pivot.y - bounds.min.y) * sc;
-    const width = (bounds.max.x - bounds.min.x) * sc;
+    const radius = (pivot.y - bounds.min.y) * sc * heightScale;
+    const width = (bounds.max.x - bounds.min.x) * sc * widthScale;
     pivot.set(
-      -(pivot.x - centre.x) * sc,
-      (pivot.y - box.min.y) * sc,
-      -(pivot.z - centre.z) * sc
+      -(pivot.x - centre.x) * sc * widthScale,
+      (pivot.y - box.min.y) * sc * heightScale,
+      -(pivot.z - centre.z) * sc * lengthScale
     );
     const side = Math.sign(pivot.x);
-    pivot.x += side * wheelOffset(id, pivot.z < 0);
+    pivot.x += side * wheelOffset(id, pivot.z < 0) * widthScale;
     const geometry = wheelGeometry(id, radius, width, side);
     return { geometry, pivot, radius };
   });
@@ -380,7 +424,8 @@ const build = (
     head: toGeo(buckets.head, false),
     shell: toGeo(buckets.shell, false),
     wheels,
-    width: size.x * sc,
+    width: size.x * sc * widthScale,
+    length,
   };
 };
 

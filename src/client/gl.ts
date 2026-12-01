@@ -1585,7 +1585,7 @@ export const createGlView = (
       return w;
     });
     for (const d of depth) d.visible = false;
-    const shadow = groundShadow(CAR_W * 1.5, carL * 1.15);
+    const shadow = groundShadow(CAR_W * 1.5, geos.length * 1.15);
     g.add(shadow);
     scene.add(g);
     const fade = [body, detail, tail, glass, head];
