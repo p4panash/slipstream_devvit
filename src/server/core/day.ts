@@ -24,7 +24,18 @@ import { lookFromString, lookToString, parseLook } from '../../shared/looks';
 import { racingLines } from '../../shared/line';
 import { houseDrivers } from '../../shared/pool';
 import type { Recording } from '../../shared/recording';
+import type { Track } from '../../shared/track';
 import { makeTrack } from '../../shared/track';
+import type { WearPack } from '../../shared/wear';
+import {
+  addWear,
+  emptyWear,
+  packWear,
+  readWear,
+  storeWear,
+  wearOf,
+  wearRows,
+} from '../../shared/wear';
 import type { CarDayTally } from '../../shared/verify';
 import {
   addRace,
@@ -50,6 +61,8 @@ const keys = {
   start: (seed: string) => `ss:start:${seed}`,
   /** userId → their car's day (JSON CarDayTally). */
   carday: (seed: string) => `ss:carday:${seed}`,
+  /** Tyre marks: the rubber every accepted run laid on the lap (`storeWear`). */
+  wear: (seed: string) => `ss:wear:${seed}`,
   /** seed → post id. */
   posts: 'ss:posts',
   /** username → Reddit avatar URL (cached when a race is saved, or on a player's first visit). */
@@ -292,10 +305,11 @@ const pickIds = async (seed: string, size: number): Promise<string[]> => {
 };
 
 export const getDay = async (seed: string): Promise<DayPack> => {
-  const [parts, me, size] = await Promise.all([
+  const [parts, me, size, wear] = await Promise.all([
     dayParts(seed),
     myInfo(seed),
     redis.zCard(keys.board(seed)),
+    wearPack(seed, makeTrack(seed)),
   ]);
   const ids = (await pickIds(seed, size)).filter((id) => id !== context.userId);
   const raws = ids.length ? await redis.hMGet(keys.runs(seed), ids) : [];
@@ -318,6 +332,7 @@ export const getDay = async (seed: string): Promise<DayPack> => {
     house: parts.house,
     runs,
     boardSize: size,
+    wear,
     me,
     avatars,
     looks,
@@ -441,7 +456,50 @@ const REAL_TIME_SHARE = 0.95;
 /** A start older than this is stale (the run would have finished long ago). */
 const START_MAX_AGE_MS = 20 * 60 * 1000;
 
-const ALL_KEYS = [keys.runs, keys.board, keys.tries, keys.recs, keys.carday];
+const ALL_KEYS = [
+  keys.runs,
+  keys.board,
+  keys.tries,
+  keys.recs,
+  keys.carday,
+  keys.wear,
+];
+
+/**
+ * Lays an accepted run's rubber on the day's tyre marks. Two runs saved at once mustn't lose one:
+ * the read and write go in a transaction (WATCH), tried up to 3 times. A failure never refuses
+ * the run: its marks are just missing.
+ */
+const layRubber = async (
+  seed: string,
+  track: Track,
+  run: Recording
+): Promise<void> => {
+  const rows = wearRows(track);
+  const add = wearOf(track, run);
+  for (let attempt = 0; attempt < 3; attempt++) {
+    try {
+      const tx = await redis.watch(keys.wear(seed));
+      const now =
+        readWear(await redis.get(keys.wear(seed)), rows) ?? emptyWear(rows);
+      await tx.multi();
+      await tx.set(keys.wear(seed), storeWear(addWear(now, add)));
+      const done: unknown = await tx.exec();
+      if (Array.isArray(done) && done.length > 0) return;
+    } catch (error) {
+      console.warn('tyre marks not laid:', error);
+    }
+  }
+};
+
+/** Today's tyre marks for the day pack (null before any run). */
+const wearPack = async (
+  seed: string,
+  track: Track
+): Promise<WearPack | null> => {
+  const w = readWear(await redis.get(keys.wear(seed)), wearRows(track));
+  return w && w.runs > 0 ? packWear(w) : null;
+};
 
 /**
  * Saves your ranked race (your first finished race of the day), if it checks out:
@@ -533,6 +591,7 @@ export const submitRun = async (
   await redis.zAdd(keys.board(seed), { member: userId, score: run.timeMs });
   await cacheAvatar(username);
   await redis.hIncrBy(keys.tries(seed), userId, 1);
+  await layRubber(seed, track, run);
 
   // Each real car in the field: this race joins its owner's car's day.
   for (const c of carRaces(verdict.race)) {

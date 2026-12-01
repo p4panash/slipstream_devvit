@@ -107,6 +107,8 @@
   --a-trap-hi: #ffd6ee;
   /* The item slot: a Ghost and oil (a trap uses --a-trap). */
   --a-item-ghost: #5b6cf0;
+  /* Tyre marks laid by today's runs (dark rubber on the road). */
+  --a-rubber: #111318;
   --a-item-oil: #232a38;
   --a-crate: #f2a516;
   --a-crate-hi: #ffd76a;
@@ -169,6 +171,7 @@
   --a-trap: #ff2fa8;
   --a-trap-hi: #ffe0f3;
   --a-item-ghost: #7d8bff;
+  --a-rubber: #07080d;
   --a-item-oil: #11151f;
   --a-crate: #f2a516;
   --a-crate-hi: #ffd76a;

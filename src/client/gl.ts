@@ -18,6 +18,8 @@ import { alpineRidges, alpineSky, alpineSnow } from './alpine';
 import { coneGeometry, crateGeometry, paintOil, trapGeometry } from './hazards';
 import { merged, placed, tint } from './mesh';
 import { loadProps } from './packs';
+import { dayWear } from './visuals';
+import { WEAR_COLS, WEAR_COL_X, WEAR_ROW_M, WEAR_X0 } from '../shared/wear';
 import type { DrawCar, Frame, FrameExtras, Palette } from './frame';
 
 export type GlView = {
@@ -499,7 +501,7 @@ export const createGlView = (
       new THREE.Color(dark ? 0x929fbc : 0xb7cddd)
     )
   );
-  const ribbons = [roadMesh, extraMesh, rightPaint];
+  const ribbons: THREE.Mesh[] = [roadMesh, extraMesh, rightPaint];
   const e = half + KERB_M;
   const vergeLat = (m: number, side: number, distance: number): number =>
     side * (e + distance) + (side > 0 ? extraAt(m) : 0);
@@ -558,6 +560,97 @@ export const createGlView = (
     new THREE.Mesh(ribbonGeometry(kerbs, 8), kerbMat),
     new THREE.Mesh(ribbonGeometry(banks, 50), snowMat)
   );
+
+  // ---- Tyre marks: the rubber today's accepted runs laid (plans/tyre-marks.md). ----
+  // One lap of cells (2 m × 0.5 m) in a texture: red = the driven line, green = dark marks.
+  const wearLv = dayWear();
+  if (wearLv) {
+    const w0 = latOf(WEAR_X0);
+    const wSpan = ((WEAR_COLS * WEAR_COL_X) / 100) * LANE_WIDTH_M;
+    const geo = ribbonGeometry(
+      [
+        [
+          { lateral: -half, height: 0 },
+          { lateral: roadRight, height: 0 },
+        ],
+      ],
+      1
+    );
+    // Across: the road's edges on the wear grid (v is the distance, metres).
+    const uv = geo.getAttribute('uv');
+    for (let k = 0; k <= nSeg; k++) {
+      const m = mStart + k * STEP;
+      uv.setX(k * 2, (-half - w0) / wSpan);
+      uv.setX(k * 2 + 1, (roadRight(m) - w0) / wSpan);
+    }
+    const data = new Uint8Array(wearLv.line.length * 4);
+    for (let c = 0; c < wearLv.line.length; c++) {
+      data[c * 4] = wearLv.line[c] ?? 0;
+      data[c * 4 + 1] = wearLv.marks[c] ?? 0;
+      data[c * 4 + 3] = 255;
+    }
+    const wearTex = keep(
+      new THREE.DataTexture(data, WEAR_COLS, wearLv.rows, THREE.RGBAFormat)
+    );
+    wearTex.magFilter = THREE.LinearFilter;
+    wearTex.minFilter = THREE.LinearFilter;
+    wearTex.wrapT = THREE.RepeatWrapping;
+    wearTex.needsUpdate = true;
+    const fog = scene.fog;
+    const wearMat = keep(
+      new THREE.ShaderMaterial({
+        uniforms: {
+          wear: { value: wearTex },
+          lapM: { value: lapM },
+          gridM: { value: wearLv.rows * WEAR_ROW_M },
+          cols: { value: WEAR_COLS },
+          rubber: { value: colour(pal.rubber) },
+          fogNear: { value: fog instanceof THREE.Fog ? fog.near : 95 },
+          fogFar: { value: fog instanceof THREE.Fog ? fog.far : 385 },
+        },
+        vertexShader: /* glsl */ `
+          varying vec2 vUv;
+          varying float vDepth;
+          void main() {
+            vUv = uv;
+            vec4 mv = modelViewMatrix * vec4(position, 1.0);
+            vDepth = -mv.z;
+            gl_Position = projectionMatrix * mv;
+          }
+        `,
+        fragmentShader: /* glsl */ `
+          uniform sampler2D wear;
+          uniform float lapM, gridM, cols;
+          uniform vec3 rubber;
+          uniform float fogNear, fogFar;
+          varying vec2 vUv;
+          varying float vDepth;
+          float hash(float n) { return fract(sin(n) * 43758.5453); }
+          void main() {
+            vec4 w = texture2D(wear, vec2(vUv.x, mod(vUv.y, lapM) / gridM));
+            // Marks are streaks along the road (a few per cell across), not a smear.
+            float across = floor(vUv.x * cols * 5.0);
+            float streak = 0.45 + 0.55 * hash(across);
+            float grain = 0.8 + 0.2 * hash(across * 3.1 + floor(vUv.y * 2.5));
+            float a = w.r * 0.26 + w.g * 0.6 * streak * grain;
+            a *= 1.0 - smoothstep(fogNear, fogFar, vDepth);
+            if (a < 0.004) discard;
+            gl_FragColor = vec4(rubber, a);
+          }
+        `,
+        transparent: true,
+        depthWrite: false,
+        side: THREE.DoubleSide,
+        polygonOffset: true,
+        polygonOffsetFactor: -2,
+        polygonOffsetUnits: -2,
+      })
+    );
+    const wearMesh = new THREE.Mesh(geo, wearMat);
+    // Under everything else on the road: the painted line, hazards and live skids draw on top.
+    wearMesh.renderOrder = -1;
+    ribbons.push(wearMesh);
+  }
   const ribbonIndices = ribbons.map((r) => r.geometry.index!.count / nSeg);
   for (const r of ribbons) {
     r.frustumCulled = false;

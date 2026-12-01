@@ -715,6 +715,10 @@ button:disabled {
   line-height: 1.35;
   color: var(--muted);
 }
+.grid-rubber {
+  margin-top: -4px;
+  font-size: 13px;
+}
 .grid-row {
   display: flex;
   gap: 12px;

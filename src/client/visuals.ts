@@ -11,6 +11,19 @@ import {
 import { SKID_TICKS } from '../shared/physics';
 import type { Placed, Recording } from '../shared/recording';
 import { placedPos } from '../shared/recording';
+import type { WearLevels, WearPack } from '../shared/wear';
+import { unpackWear } from '../shared/wear';
+
+/** Today's tyre marks (`DayPack.wear`), unpacked once for the road. */
+let wear: WearLevels | null = null;
+let wearRuns = 0;
+export const setWear = (p: WearPack | null): void => {
+  wear = p ? unpackWear(p) : null;
+  wearRuns = p?.runs ?? 0;
+};
+export const dayWear = (): WearLevels | null => wear;
+/** How many accepted runs have laid rubber today. */
+export const dayWearRuns = (): number => wearRuns;
 
 /** Saved looks by username (`DayPack.looks`). */
 let looks: Record<string, Look> = {};

@@ -3,6 +3,10 @@
 Proposed 2 Dec 2026, after the race items. The user's idea: something on the map that grows as
 real players race.
 
+**Done 3 Dec** (see HANDOFF "Tyre marks"). Changes: 48 columns (a lane either side, to cover the
+extra lane and running wide), the line overlay covers the road only (not the snow), and the local
+glimpse takes `?wear=N` (N times over). The feed card shows nothing new.
+
 ## The idea
 
 - Every ranked run the server accepts lays rubber on today's road.

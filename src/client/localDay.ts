@@ -7,7 +7,27 @@ import { racingLines } from '../shared/line';
 import type { Look } from '../shared/looks';
 import { CAR_MODELS, DECALS, DECAL_COLOURS, PAINTS } from '../shared/looks';
 import { houseDrivers, simulateDay } from '../shared/pool';
+import type { Track } from '../shared/track';
 import { makeTrack } from '../shared/track';
+import type { Recording } from '../shared/recording';
+import type { WearPack } from '../shared/wear';
+import { addWear, emptyWear, packWear, wearOf, wearRows } from '../shared/wear';
+
+/**
+ * `?wear=1`: tyre marks as if the day's runs (the simulated pool, else the bots) had all been
+ * accepted; `?wear=N` lays them N times over (a busy day).
+ */
+const demoWear = (track: Track, runs: Recording[]): WearPack | null => {
+  const n = Number(
+    new URLSearchParams(window.location.search).get('wear') ?? 0
+  );
+  if (!(n > 0)) return null;
+  let w = emptyWear(wearRows(track));
+  const each = runs.map((r) => wearOf(track, r));
+  for (let k = 0; k < Math.min(n, 50); k++)
+    for (const e of each) w = addWear(w, e);
+  return packWear(w);
+};
 
 const breathe = (): Promise<void> =>
   new Promise((r) => window.setTimeout(r, 0));
@@ -53,6 +73,7 @@ export const localPack = async (
           ])
         )
       : {},
+    wear: demoWear(track, day.pool.length ? day.pool : day.house),
     // `?looks=1`: every fake player has a look (models, paints and decals in turn), to see them race.
     looks: new URLSearchParams(window.location.search).has('looks')
       ? Object.fromEntries(day.pool.map((r, i) => [r.name, demoLook(i)]))

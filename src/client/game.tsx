@@ -8,7 +8,14 @@ import { preloadCar } from './cars';
 import { lineup } from '../shared/lineup';
 import { loadProps } from './packs';
 import { setAvatars } from './avatars';
-import { myModel, recModel, setLooks, setMyLook, setMyPrefix } from './visuals';
+import {
+  myModel,
+  recModel,
+  setLooks,
+  setMyLook,
+  setMyPrefix,
+  setWear,
+} from './visuals';
 
 /** Past this, the race starts anyway; a late model pops in when it arrives. */
 const MODELS_WAIT_MS = 8_000;
@@ -27,6 +34,7 @@ export const preload = async (
   // An older server's pack has no looks.
   setLooks(pack.looks ?? {});
   setMyLook(pack.me.look ?? null);
+  setWear(pack.wear ?? null);
   primeLines(pack.seed, pack.lines);
   const mine = startingMine(pack);
   const { field, ghosts } = lineup(

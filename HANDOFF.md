@@ -33,6 +33,16 @@ Plan and the user's decisions: `plans/ui-overhaul.md`. Done in this pass:
 - **Race of Champions:** dropped from the UI (TODO "Later"); `?view=champions` still works.
 - **Not done yet:** your ranked run as a ghost in practice; avatars on the leaderboard (colour discs for now); a phone check of all of it; `docs/screens` are from before the overhaul.
 
+## Tyre marks (2–3 Dec)
+
+Plan: `plans/tyre-marks.md` (the user's idea: something on the map that grows as real players race).
+
+- **Every accepted ranked run lays rubber** on one lap of today's road (laps folded together, the grid left out): `wearOf` in `src/shared/wear.ts`, from the server's own replay, so only checked runs count (practice is never sent; bots never count). Cells are 2 m along by 0.5 m across (48 columns, from a lane left of lane 0 to past the extra lane); two counts per cell, each run counted once: **line** (both rear wheel tracks, every metre between position samples) and **marks** (while braking, and 0.6 s after a slide, a run-off, a trap or oil).
+- **Server:** `ss:wear:{seed}` holds the counts (16-bit, base64, JSON with `runs` and `rows`); `layRubber` adds a run in `submitRun` after it's saved, in a transaction (`watch`/`multi`/`exec`, 3 tries; a failure only loses that run's marks). `DayPack.wear` is a sparse pack: base64 of [cell u16, line level, marks level] for every cell with rubber, levels on a log scale against the day's busiest cell (never below 12 runs, so one run stays faint).
+- **Client:** `setWear` (`visuals.ts`) unpacks it once; `gl.ts` draws an overlay ribbon on the road (not the snow) with a `DataTexture` (red = line, green = marks) and a small shader: the line a soft darkening up to 26%, marks as streaks along the road up to 60%, faded with the fog, under the racing line, hazards and live skids. Colour `--a-rubber` (day and dusk). Start card: "Rubber down from N redditors today: their lines are on the road."
+- **Local glimpse:** `?wear=1` lays the simulated pool's runs (the bots without `pool`); `?wear=N` lays them N times (a busy day), e.g. `?pool=20&wear=20`.
+- **Tests:** `src/shared/wear.test.ts` (4: wheel tracks folded over laps, each cell once; grid empty and braking marks; store, read back, levels rising with counts; base64), and a server test (none before a run, accepted runs add up, a refused one adds nothing).
+
 ## Race items (2 Dec)
 
 Plan and the user's decisions: `plans/race-items.md`. Why: a friend was walled in by bots on a long corner in his first race; bots ignored cones and oil; oil played like cones; the user wanted the line to change from run to run.

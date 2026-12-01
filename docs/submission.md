@@ -40,6 +40,21 @@ with a race they can win. Then they see the leaders' lines and chase them.
 Code: `src/shared/lineup.ts` (`lineup`) and `src/shared/pool.ts` (`rivalSlots`, `pickRivals`,
 `newcomerPace`, `chooseField`). Tested in `src/shared/sim.test.ts` and `src/shared/devvit.test.ts`.
 
+## The track wears in
+
+Every ranked race that's accepted lays rubber on today's road. In the morning the road is clean;
+by evening there's a dark racing line where the crowd drove, and black marks where they braked
+and slid, so the hairpin and the big corners wear in first. Only races the server has replayed
+and checked count, so the marks can't be faked. The start card says how many redditors have
+laid rubber today.
+
+**Why.** It's a quiet, shared trace of everyone who raced today, and it shows a newcomer where
+the crowd brakes and turns in.
+
+Code: `src/shared/wear.ts` (`wearOf`, `packWear`), `layRubber` in `src/server/core/day.ts`, the
+overlay in `src/client/gl.ts`. Tested in `src/shared/wear.test.ts` and
+`src/server/core/day.test.ts`.
+
 ## Boxes: Ghost, Trap, Oil
 
 One row of gold boxes per lap. Drive through one for a random item:

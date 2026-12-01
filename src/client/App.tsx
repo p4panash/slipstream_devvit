@@ -30,7 +30,7 @@ import type { HintCfg } from './Stage';
 import { Stage } from './Stage';
 import { HelpIcon, HowToCard, SoundIcon } from './ui';
 import { avatarUrl } from './avatars';
-import { isMine } from './visuals';
+import { dayWearRuns, isMine } from './visuals';
 
 const params = new URLSearchParams(window.location.search);
 const VIEW = params.get('view');
@@ -460,6 +460,8 @@ export const App = ({ pack, online }: { pack: DayPack; online: boolean }) => {
     [phase.k, frozen, platform, hints, hintDone, hintsShown]
   );
 
+  // Tyre marks: how many accepted runs laid rubber today (none: no line).
+  const rubberRuns = dayWearRuns();
   const gridNote = !loggedIn
     ? 'Log in to race for the board. This one is practice.'
     : !nextRanked
@@ -546,6 +548,12 @@ export const App = ({ pack, online }: { pack: DayPack; online: boolean }) => {
             </span>
             {gridNote}
           </p>
+          {rubberRuns > 0 && (
+            <p className="grid-note grid-rubber">
+              Rubber down from {rubberRuns} redditor
+              {rubberRuns === 1 ? '' : 's'} today: their lines are on the road.
+            </p>
+          )}
           <div className="grid-row">
             <div className="lane-pick" aria-label="Start lane">
               <button

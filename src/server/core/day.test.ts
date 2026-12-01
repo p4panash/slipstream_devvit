@@ -33,6 +33,22 @@ const fake = vi.hoisted(() => {
     get: async (k: string) => str.get(k),
     set: async (k: string, v: string) => void str.set(k, v),
     expire: async () => {},
+    // A transaction: queued sets apply at exec (no other writer in these tests).
+    watch: async () => {
+      const queued: [string, string][] = [];
+      const tx = {
+        multi: async () => {},
+        set: async (k: string, v: string) => {
+          queued.push([k, v]);
+          return tx;
+        },
+        exec: async () => {
+          for (const [k, v] of queued) str.set(k, v);
+          return queued.map(() => 'OK');
+        },
+      };
+      return tx;
+    },
     hGet: async (k: string, f: string) => hash(k).get(f),
     hSet: async (k: string, o: Record<string, string>) => {
       for (const [f, v] of Object.entries(o)) hash(k).set(f, v);
@@ -185,6 +201,23 @@ describe('one ranked race a day', () => {
     const res = await submitRun(SEED, honestRun('guest.1', 1));
     expect(res.saved).toBe(false);
     expect((await getSummary(SEED)).loggedIn).toBe(false);
+  });
+});
+
+describe('tyre marks', () => {
+  test('none before a run; each accepted run lays rubber, a refused one none', async () => {
+    expect((await getDay(SEED)).wear).toBeNull();
+    await raceAndSend(honestRun('t2_me.1', 1));
+    const one = (await getDay(SEED)).wear;
+    expect(one?.runs).toBe(1);
+    expect(one?.cells.length).toBeGreaterThan(100);
+    // Refused (already in): no rubber.
+    await raceAndSend(honestRun('t2_me.2', 2));
+    expect((await getDay(SEED)).wear?.runs).toBe(1);
+    fake.context.userId = 't2_other';
+    fake.context.username = 'other';
+    await raceAndSend(honestRun('t2_other.1', 3));
+    expect((await getDay(SEED)).wear?.runs).toBe(2);
   });
 });
 

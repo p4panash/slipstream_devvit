@@ -2,6 +2,7 @@
 import type { RacingLines } from './line';
 import type { Look } from './looks';
 import type { CarDayTally } from './verify';
+import type { WearPack } from './wear';
 import type { Fx, FxKind, Input, InputKey, Recording } from './recording';
 
 /** What the game needs to start: the day's circuit seed, its precomputed parts, and today's runs. */
@@ -15,6 +16,8 @@ export type DayPack = {
   runs: Recording[];
   /** Real runs on today's board in all (runs may be a sample of them). */
   boardSize: number;
+  /** Tyre marks: the rubber today's accepted runs laid on the lap (null before any). */
+  wear: WearPack | null;
   me: Me;
   /** Reddit avatars (username → image URL) of the players in `runs`, and yours. */
   avatars: Record<string, string>;

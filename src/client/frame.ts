@@ -62,7 +62,8 @@ export type Palette = Record<
   | 'checkA'
   | 'checkB'
   | 'banner'
-  | 'bannerText',
+  | 'bannerText'
+  | 'rubber',
   string
 >;
 
@@ -122,6 +123,7 @@ const KEYS: (keyof Palette)[] = [
   'checkB',
   'banner',
   'bannerText',
+  'rubber',
 ];
 
 /** Reads the --a-* tokens (camelCase key → kebab-case token). */
@@ -188,6 +190,7 @@ export const readPalette = (el: HTMLElement): Palette => {
     checkB: out.checkB ?? '#f0f',
     banner: out.banner ?? '#f0f',
     bannerText: out.bannerText ?? '#f0f',
+    rubber: out.rubber ?? '#f0f',
   };
 };
 
