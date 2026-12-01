@@ -163,6 +163,8 @@ export const App = ({ pack, online }: { pack: DayPack; online: boolean }) => {
     serverHints ? pack.me.hints : loadLocalHints()
   );
   const hintsRef = useRef(hints);
+  // How often each hint was shown this session (a hint not acted on shows at most twice).
+  const [hintsShown] = useState<Partial<Record<HintId, number>>>(() => ({}));
   const hintDone = useCallback(
     (id: HintId): void => {
       const cur = hintsRef.current;
@@ -424,8 +426,9 @@ export const App = ({ pack, online }: { pack: DayPack; online: boolean }) => {
       platform,
       seen: new Set(hints[platform]),
       onDone: hintDone,
+      shown: hintsShown,
     }),
-    [phase.k, frozen, platform, hints, hintDone]
+    [phase.k, frozen, platform, hints, hintDone, hintsShown]
   );
 
   const gridNote = !loggedIn

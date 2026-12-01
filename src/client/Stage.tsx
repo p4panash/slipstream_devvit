@@ -87,6 +87,8 @@ export type HintCfg = {
   platform: Platform;
   seen: ReadonlySet<HintId>;
   onDone: (id: HintId) => void;
+  /** How often each hint was shown this session (shared across races). */
+  shown: Partial<Record<HintId, number>>;
 };
 
 const kmh = (mmps: number): number => Math.round((mmps * 3.6) / 1000);
@@ -310,9 +312,9 @@ export const Stage = ({
     let bannerUntil = 0;
     let shownLap = 0;
     let finishedAt = 0;
-    const hintSt: HintState = newHintState();
+    const hintSt: HintState = newHintState(hintRef.current.shown);
     let hintShown: HintId | null = null;
-    let hintDir: -1 | 1 = 1;
+    let hintWhy = hintSt.lanesWhy;
     const banner = (text: string, ms: number): void => {
       const b = bannerEl.current;
       if (!b) return;
@@ -681,13 +683,16 @@ export const Stage = ({
         if (hc.on && m.started && !m.frozen && !m.driver) {
           const hs = stepHints(hintSt, r, hc.seen);
           if (hs.done) hc.onDone(hs.done);
-          if (hs.show !== hintShown || (hs.show && hintSt.dir !== hintDir)) {
+          if (
+            hs.show !== hintShown ||
+            (hs.show && hintSt.lanesWhy !== hintWhy)
+          ) {
             hintShown = hs.show;
-            hintDir = hintSt.dir;
+            hintWhy = hintSt.lanesWhy;
             const el = hintEl.current;
             if (el) {
               if (hs.show) {
-                el.innerHTML = hintHtml(hs.show, hc.platform, hintSt.dir);
+                el.innerHTML = hintHtml(hs.show, hc.platform, hintSt.lanesWhy);
                 el.dataset.hint = hs.show;
                 el.classList.add('show');
               } else el.classList.remove('show');

@@ -1,27 +1,31 @@
-// In-race hints: each appears when its moment arrives, says one thing, and leaves when you do it
-// (or when the moment passes). Never a pause, never a button. One at a time, with a quiet gap
-// between them. A hint done on a platform isn't shown there again (saved by the caller).
+// In-race hints, for the three controls: change lane, brake, drop a trap. Each appears when its
+// moment arrives, says what to do in a few big words (with a moving hand, or keys on desktop) and
+// why, and leaves when you do it (or when the moment passes). Never a pause, never a button. One
+// at a time, with a quiet gap between them. A hint done on a platform isn't shown there again
+// (saved by the caller); one not acted on shows at most twice a session.
 // Pure over the race state, so it's tested without a screen.
 import type { HintId } from '../shared/api';
-import { brakeTarget, racingLines } from '../shared/line';
-import {
-  BRAKE,
-  LANES,
-  SLIDE_TOLERANCE,
-  SLING_MIN,
-  S_PER_M,
-  TICK_HZ,
-} from '../shared/physics';
+import { brakeTarget } from '../shared/line';
+import { BRAKE, SLIDE_TOLERANCE, S_PER_M, TICK_HZ } from '../shared/physics';
 import type { Race } from '../shared/sim';
 import { cornersPerLap, nextCorner } from '../shared/track';
 import type { Platform } from './platform';
 
-/** The order they're checked in when two are due at once. */
-const ORDER: readonly HintId[] = ['brake', 'lane', 'sling', 'trap', 'boxed'];
+/** The order they're checked in when two are due at once (braking can't wait). */
+const ORDER: readonly HintId[] = ['brake', 'trap', 'lanes'];
 /** A hint not acted on shows at most this often per session. */
 const MAX_SHOWS = 2;
 /** Quiet time after a hint goes (ticks). */
 const GAP = 90;
+/** The lane hint: this long after GO, on the start straight (ticks). */
+const LANES_AT = 120;
+/** ...and it stays up at most this long (ticks). */
+const LANES_FOR = 300;
+/** Held behind a car this long, the lane hint shows (again) (ticks). */
+const HELD = 45;
+
+/** Why the lane hint showed: the start straight, or stuck behind a car. */
+export type LanesWhy = 'start' | 'held';
 
 export type HintState = {
   active: HintId | null;
@@ -29,10 +33,10 @@ export type HintState = {
   since: number;
   /** Your lane when it appeared. */
   lane0: number;
-  /** Which way the lane hint points (-1 left, 1 right). */
-  dir: -1 | 1;
-  /** Where its moment ends (race S units), for the lane and brake hints. */
+  lanesWhy: LanesWhy;
+  /** Where the brake hint's moment ends (the corner, race S units). */
   untilS: number;
+  /** How often each was shown, this session (shared across races by the caller). */
   shown: Partial<Record<HintId, number>>;
   quietUntil: number;
   /** Ticks you've been held up in a row. */
@@ -40,13 +44,15 @@ export type HintState = {
   lastTick: number;
 };
 
-export const newHintState = (): HintState => ({
+export const newHintState = (
+  shown: Partial<Record<HintId, number>> = {}
+): HintState => ({
   active: null,
   since: 0,
   lane0: 0,
-  dir: 1,
+  lanesWhy: 'start',
   untilS: 0,
-  shown: {},
+  shown,
   quietUntil: 0,
   heldFor: 0,
   lastTick: 0,
@@ -59,7 +65,7 @@ export type HintStep = {
   done: HintId | null;
 };
 
-/** The brake warning state the pace note shows: braking now is about due. */
+/** The pace note's amber warning: braking is about due for the next corner. */
 const brakeDue = (r: Race): { due: boolean; at: number } => {
   const nc = nextCorner(r.track, r.me.s);
   const perLap = Math.max(1, cornersPerLap(r.track));
@@ -75,54 +81,53 @@ const brakeDue = (r: Race): { due: boolean; at: number } => {
   return { due: hot && distM < needM + vM * 1.6, at: nc.at };
 };
 
-/** The racing line's lane into the race's first corner, if you're not in it (and where it is). */
-const laneDue = (r: Race): { dir: -1 | 1; at: number } | null => {
-  const nc = nextCorner(r.track, r.me.s);
-  if (nc.index !== 0 || r.me.lc >= 0 || r.tick < 60) return null;
-  const distM = (nc.at - r.me.s) / S_PER_M;
-  if (distM < 50) return null;
-  const entry = racingLines(r.track).lines[0]?.entry;
-  if (entry === undefined || entry === r.me.lane) return null;
-  if (entry < 0 || entry >= LANES) return null;
-  return { dir: entry > r.me.lane ? 1 : -1, at: nc.at };
-};
-
 const isDue = (st: HintState, r: Race, id: HintId): boolean => {
-  const firstLap = r.me.s < r.track.lapLen;
   if (id === 'brake') {
-    if (!firstLap || r.me.brake) return false;
+    if (r.me.s >= r.track.lapLen || r.me.brake) return false;
     const b = brakeDue(r);
     if (b.due) st.untilS = b.at;
     return b.due;
   }
-  if (id === 'lane') {
-    const l = laneDue(r);
-    if (l) {
-      st.dir = l.dir;
-      st.untilS = l.at;
-    }
-    return l !== null;
-  }
-  if (id === 'sling') return r.me.meter >= SLING_MIN && r.me.draftOf >= 0;
   if (id === 'trap') return r.me.trap;
-  return st.heldFor >= 60;
+  // Lanes: on the start straight soon after GO, or stuck behind a car.
+  if (r.me.lc >= 0) return false;
+  if (st.heldFor >= HELD) {
+    st.lanesWhy = 'held';
+    return true;
+  }
+  if (r.tick >= LANES_AT && r.me.s < r.track.lapLen && !brakeDue(r).due) {
+    st.lanesWhy = 'start';
+    return true;
+  }
+  return false;
 };
 
 const isDone = (st: HintState, r: Race, id: HintId): boolean => {
   if (id === 'brake') return r.me.brake;
-  if (id === 'sling') return r.me.boostT > 0;
   if (id === 'trap') return !r.me.trap;
-  // lane, boxed: a lane change.
   return r.me.lc >= 0 || r.me.lane !== st.lane0;
 };
 
 const isOver = (st: HintState, r: Race, id: HintId): boolean => {
   if (r.me.finishTick >= 0) return true;
-  if (id === 'brake' || id === 'lane') return r.me.s >= st.untilS;
-  if (id === 'sling') return r.me.draftOf < 0 && r.me.meter < SLING_MIN;
-  if (id === 'trap') return r.tick - st.since > 240;
-  return r.me.blockedBy < 0 && r.tick - st.since > 30;
+  if (id === 'brake') return r.me.s >= st.untilS;
+  if (id === 'trap') return r.tick - st.since > 360;
+  return r.tick - st.since > LANES_FOR;
 };
+
+const show = (st: HintState, r: Race, id: HintId): HintStep => {
+  st.active = id;
+  st.since = r.tick;
+  st.lane0 = r.me.lane;
+  st.shown[id] = (st.shown[id] ?? 0) + 1;
+  return { show: id, done: null };
+};
+
+const canShow = (
+  st: HintState,
+  seen: ReadonlySet<HintId>,
+  id: HintId
+): boolean => !seen.has(id) && (st.shown[id] ?? 0) < MAX_SHOWS;
 
 /** One frame: what to show, and whether a hint's action was just done. */
 export const stepHints = (
@@ -137,16 +142,10 @@ export const stepHints = (
   if (
     st.active &&
     st.active !== 'brake' &&
-    !seen.has('brake') &&
-    (st.shown.brake ?? 0) < MAX_SHOWS &&
+    canShow(st, seen, 'brake') &&
     isDue(st, r, 'brake')
-  ) {
-    st.active = 'brake';
-    st.since = r.tick;
-    st.lane0 = r.me.lane;
-    st.shown.brake = (st.shown.brake ?? 0) + 1;
-    return { show: 'brake', done: null };
-  }
+  )
+    return show(st, r, 'brake');
   if (st.active) {
     const id = st.active;
     if (isDone(st, r, id)) {
@@ -163,60 +162,56 @@ export const stepHints = (
   }
   if (r.tick < st.quietUntil || r.me.finishTick >= 0)
     return { show: null, done: null };
-  for (const id of ORDER) {
-    if (seen.has(id) || (st.shown[id] ?? 0) >= MAX_SHOWS) continue;
-    if (!isDue(st, r, id)) continue;
-    st.active = id;
-    st.since = r.tick;
-    st.lane0 = r.me.lane;
-    st.shown[id] = (st.shown[id] ?? 0) + 1;
-    return { show: id, done: null };
-  }
+  for (const id of ORDER)
+    if (canShow(st, seen, id) && isDue(st, r, id)) return show(st, r, id);
   return { show: null, done: null };
 };
 
 // --- What a hint says and shows ---
 
-const kc = (...ks: string[]): string =>
-  `<span class="kcs">${ks.map((k) => `<kbd class="kc${k.length > 1 ? ' wide' : ''}">${k}</kbd>`).join('')}</span>`;
+const keys = (ks: string[], hold = false): string =>
+  `<span class="hk${hold ? ' hold' : ''}">${ks.map((k) => `<kbd class="kc${k.length > 1 ? ' wide' : ''}">${k}</kbd>`).join('')}</span>`;
 
-const gesture = (g: 'swipe-l' | 'swipe-r' | 'swipe-d' | 'hold'): string =>
-  `<svg class="gest" data-g="${g}" viewBox="0 0 60 30" aria-hidden="true"><path class="gest-trail" d="M12 15h36"/><circle class="gest-ring" cx="30" cy="15" r="12"/><circle class="gest-dot" cx="12" cy="15" r="6"/></svg>`;
+/** A hand doing the gesture: swiping left and right, swiping down, or pressing and holding. */
+const hand = (g: 'swipe' | 'down' | 'hold'): string =>
+  `<svg class="hand" data-g="${g}" viewBox="0 0 96 64" aria-hidden="true">` +
+  (g === 'swipe'
+    ? '<path class="hand-arrow" d="M18 20h60M26 12l-8 8 8 8M70 12l8 8-8 8"/>'
+    : g === 'down'
+      ? '<path class="hand-arrow" d="M76 4v30M68 26l8 8 8-8"/>'
+      : '<circle class="hand-ring" cx="48" cy="16" r="10"/>') +
+  '<g class="hand-g"><rect class="hand-finger" x="43" y="12" width="10" height="26" rx="5"/>' +
+  '<rect class="hand-palm" x="36" y="30" width="26" height="26" rx="10"/>' +
+  '<rect class="hand-knuckle" x="54" y="28" width="8" height="13" rx="4"/>' +
+  // The thumb, so it reads as a pointing finger.
+  '<rect class="hand-thumb" x="26" y="34" width="16" height="9" rx="4.5" transform="rotate(-35 34 38)"/></g></svg>';
 
-/** The hint's markup: a gesture or keycaps, then one short line. */
-export const hintHtml = (id: HintId, p: Platform, dir: -1 | 1): string => {
-  const arrow = dir < 0 ? '←' : '→';
+/** The hint's markup: the gesture (or keys), a big action, and a short why. */
+export const hintHtml = (
+  id: HintId,
+  p: Platform,
+  why: LanesWhy = 'start'
+): string => {
   const touch = p === 'touch';
-  const [art, text] =
-    id === 'lane'
+  const [art, action, reason] =
+    id === 'brake'
       ? [
-          touch ? gesture(dir < 0 ? 'swipe-l' : 'swipe-r') : kc(arrow),
-          touch
-            ? `Swipe ${arrow} onto the racing line`
-            : `Press ${arrow} for the racing line`,
+          touch ? hand('hold') : keys(['Space'], true),
+          touch ? 'Hold to brake' : 'Hold Space to brake',
+          'Corner ahead: slow down before the red band',
         ]
-      : id === 'brake'
+      : id === 'trap'
         ? [
-            touch ? gesture('hold') : kc('Space'),
-            touch ? 'Hold anywhere to brake' : 'Hold Space to brake',
+            touch ? hand('down') : keys(['Enter']),
+            touch ? 'Swipe down to drop it' : 'Press Enter to drop it',
+            'You picked up a trap: leave it for the cars behind',
           ]
-        : id === 'sling'
-          ? [
-              touch ? gesture('swipe-r') : kc('←', '→'),
-              touch ? 'Swipe to slingshot past!' : 'Change lane to slingshot!',
-            ]
-          : id === 'trap'
-            ? [
-                touch ? gesture('swipe-d') : kc('Enter'),
-                touch
-                  ? 'Swipe ↓ to drop a trap behind you'
-                  : 'Enter drops a trap behind you',
-              ]
-            : [
-                touch ? gesture('swipe-r') : kc('←', '→'),
-                touch
-                  ? 'Boxed in: swipe to find a gap'
-                  : 'Boxed in: ← → to find a gap',
-              ];
-  return `<span class="hint-art">${art}</span><span class="hint-text">${text}</span>`;
+        : [
+            touch ? hand('swipe') : keys(['←', '→']),
+            touch ? 'Swipe to change lane' : 'Change lane',
+            why === 'held'
+              ? 'Stuck behind a car? Pull out and pass'
+              : 'Find a gap and pass the cars ahead',
+          ];
+  return `<span class="hint-art">${art}</span><span class="hint-words"><b>${action}</b><small>${reason}</small></span>`;
 };

@@ -202,10 +202,12 @@ describe('board', () => {
 describe('hints', () => {
   test('saved per platform; junk refused', async () => {
     expect(await saveHint({ platform: 'touch', hint: 'brake' })).toBe(true);
-    expect(await saveHint({ platform: 'keys', hint: 'lane' })).toBe(true);
-    expect(await saveHint({ platform: 'tv', hint: 'lane' })).toBe(false);
+    expect(await saveHint({ platform: 'keys', hint: 'lanes' })).toBe(true);
+    expect(await saveHint({ platform: 'tv', hint: 'lanes' })).toBe(false);
+    // The old racing-line hint is gone.
+    expect(await saveHint({ platform: 'keys', hint: 'lane' })).toBe(false);
     expect(await saveHint({ platform: 'keys', hint: 'nope' })).toBe(false);
     const day = await getDay(SEED);
-    expect(day.me.hints).toEqual({ touch: ['brake'], keys: ['lane'] });
+    expect(day.me.hints).toEqual({ touch: ['brake'], keys: ['lanes'] });
   });
 });

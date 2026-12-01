@@ -1,42 +1,53 @@
 import { describe, expect, test } from 'vitest';
 import type { HintId } from '../shared/api';
-import { racingLines } from '../shared/line';
-import { LANES } from '../shared/physics';
 import type { InputKey } from '../shared/recording';
 import { createRace, step } from '../shared/sim';
 import { makeTrack } from '../shared/track';
 import { hintHtml, newHintState, stepHints } from './hints';
 
 const track = makeTrack('2026-12-01');
-const entry = racingLines(track).lines[0]?.entry ?? 0;
 
-/** Drives with no inputs (flat out) until `until` says stop or the race ends. */
+/** Drives with no inputs (flat out) unless `act` says otherwise, until it says stop. */
 const drive = (
   seen: HintId[],
-  startLane: number,
-  until: (show: HintId | null, tick: number) => InputKey[] | 'stop'
+  act: (show: HintId | null, tick: number) => InputKey[] | 'stop',
+  shown: Partial<Record<HintId, number>> = {}
 ) => {
-  const r = createRace(track, [], undefined, startLane);
-  const st = newHintState();
-  const shown: HintId[] = [];
+  const r = createRace(track, [], undefined, 1);
+  const st = newHintState(shown);
+  const seq: HintId[] = [];
   const done: HintId[] = [];
   let keys: InputKey[] = [];
   while (r.me.finishTick < 0 && r.tick < 60 * 120) {
     step(r, keys);
     const h = stepHints(st, r, new Set(seen));
-    if (h.show && shown[shown.length - 1] !== h.show) shown.push(h.show);
+    if (h.show && seq[seq.length - 1] !== h.show) seq.push(h.show);
     if (h.done) done.push(h.done);
-    const next = until(h.show, r.tick);
+    const next = act(h.show, r.tick);
     if (next === 'stop') break;
     keys = next;
   }
-  return { r, shown, done };
+  return { r, seq, done };
 };
 
 describe('hints', () => {
+  test('the lane hint comes on the start straight, and any lane change clears it', () => {
+    let at = -1;
+    const { seq, done } = drive(['brake'], (show, tick) => {
+      if (show === 'lanes' && at < 0) {
+        at = tick;
+        return ['R'];
+      }
+      return at >= 0 && tick > at + 5 ? 'stop' : [];
+    });
+    expect(seq[0]).toBe('lanes');
+    expect(at).toBeGreaterThanOrEqual(120);
+    expect(done).toContain('lanes');
+  });
+
   test('the brake hint comes before the first corner on lap 1, and braking clears it', () => {
     let at = -1;
-    const { r, done } = drive(['lane'], entry, (show, tick) => {
+    const { r, done } = drive(['lanes'], (show, tick) => {
       if (show === 'brake' && at < 0) at = tick;
       if (at >= 0 && tick === at + 1) return ['B'];
       if (at >= 0 && tick > at + 5) return 'stop';
@@ -47,50 +58,26 @@ describe('hints', () => {
     expect(done).toContain('brake');
   });
 
-  test('the lane hint points at the racing line, and a lane change clears it', () => {
-    const start = entry === 0 ? LANES - 1 : 0;
-    let dirOk = false;
-    let swiped = -1;
-    const { done, shown } = drive(['brake'], start, (show, tick) => {
-      if (show === 'lane' && swiped < 0) {
-        dirOk = true;
-        swiped = tick;
-        return [entry > start ? 'R' : 'L'];
-      }
-      return swiped >= 0 && tick > swiped + 5 ? 'stop' : [];
-    });
-    expect(shown[0]).toBe('lane');
-    expect(dirOk).toBe(true);
-    expect(done).toContain('lane');
-    expect(hintHtml('lane', 'keys', entry > start ? 1 : -1)).toContain(
-      entry > start ? '→' : '←'
-    );
-  });
-
-  test("no lane hint when you start in the line's lane", () => {
-    const { shown } = drive(['brake'], entry, (_s, tick) =>
-      tick > 60 * 8 ? 'stop' : []
-    );
-    expect(shown).not.toContain('lane');
+  test('braking takes over from the lane hint', () => {
+    const { seq } = drive([], (_s, tick) => (tick > 60 * 15 ? 'stop' : []));
+    expect(seq.slice(0, 2)).toEqual(['lanes', 'brake']);
   });
 
   test('hints already done on this platform never show', () => {
-    const { shown } = drive(
-      ['brake', 'lane', 'sling', 'trap', 'boxed'],
-      0,
-      () => []
-    );
-    expect(shown).toEqual([]);
+    const { seq } = drive(['brake', 'lanes', 'trap'], () => []);
+    expect(seq).toEqual([]);
   });
 
-  test('a hint not acted on shows at most twice', () => {
-    const { shown } = drive(['lane'], entry, () => []);
-    expect(shown.filter((h) => h === 'brake').length).toBeLessThanOrEqual(2);
-    expect(shown.filter((h) => h === 'brake').length).toBeGreaterThan(0);
+  test('a hint not acted on shows at most twice a session, across races', () => {
+    const shown: Partial<Record<HintId, number>> = {};
+    for (let race = 0; race < 3; race++) drive(['lanes'], () => [], shown);
+    expect(shown.brake).toBe(2);
   });
 
   test('wording follows the platform', () => {
-    expect(hintHtml('brake', 'touch', 1)).toContain('Hold anywhere');
-    expect(hintHtml('brake', 'keys', 1)).toContain('Space');
+    expect(hintHtml('brake', 'touch')).toContain('Hold to brake');
+    expect(hintHtml('brake', 'keys')).toContain('Space');
+    expect(hintHtml('lanes', 'touch', 'held')).toContain('Stuck behind');
+    expect(hintHtml('trap', 'keys')).toContain('Enter');
   });
 });

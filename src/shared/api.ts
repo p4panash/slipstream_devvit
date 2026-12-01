@@ -49,14 +49,12 @@ export type Me = {
 
 /** Touch and keys have different controls, so each has its own hints. */
 export type HintPlatform = 'touch' | 'keys';
-export type HintId = 'lane' | 'brake' | 'sling' | 'trap' | 'boxed';
-export const HINT_IDS: readonly HintId[] = [
-  'lane',
-  'brake',
-  'sling',
-  'trap',
-  'boxed',
-];
+/**
+ * The in-race hints: change lane, brake, drop a trap. (`lanes` replaced the racing-line hint
+ * `lane` on 2 Dec; flags saved under the old ids are ignored.)
+ */
+export type HintId = 'lanes' | 'brake' | 'trap';
+export const HINT_IDS: readonly HintId[] = ['lanes', 'brake', 'trap'];
 export type Hints = Record<HintPlatform, HintId[]>;
 export const noHints = (): Hints => ({ touch: [], keys: [] });
 

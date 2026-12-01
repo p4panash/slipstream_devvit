@@ -33,6 +33,16 @@ Plan and the user's decisions: `plans/ui-overhaul.md`. Done in this pass:
 - **Race of Champions:** dropped from the UI (TODO "Later"); `?view=champions` still works.
 - **Not done yet:** your ranked run as a ghost in practice; avatars on the leaderboard (colour discs for now); a phone check of all of it; `docs/screens` are from before the overhaul.
 
+## Hints, second pass (2 Dec)
+
+Testers found the hints unclear, and on desktop the racing-line hint ("← for the racing line") kept coming back. Now only the three controls, each a big card: a moving hand (touch) or the keys (desktop), the action in big letters, and a short why.
+
+- **Change lane** (`lanes`, a new id: old `lane` flags are ignored): 2 s after GO on the start straight ("Find a gap and pass the cars ahead"), or the first time you're held behind a car for 0.75 s ("Stuck behind a car? Pull out and pass"). Any lane change counts as done.
+- **Brake**: the first braking point on lap 1 (the pace note's amber warning); it takes over from the lane hint.
+- **Drop a trap**: when you pick one up.
+- Gone: the racing-line, slingshot and boxed-in hints. A hint not acted on shows at most twice a **session** (was per race). Phone: the card is under your car; a wide screen: beside the road on the right.
+- How to play lines: change lane, brake, traps, real redditors (slipstream dropped).
+
 ## UI feedback round 1 (1 Dec)
 
 - **Red, not orange:** the brand accent is racing red (`--accent`; buttons, wordmark, badges, stripes, the loading lap). Orange stays only for your own car and "you" (`--me`), so it still stands out. The user: orange "gives such a Claude feeling".

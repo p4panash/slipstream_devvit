@@ -421,30 +421,29 @@ button:disabled {
   transform: none;
 }
 
-/* Hints: one line with a gesture or keycaps, over the lower road. */
+/* Hints: a big card under your car: the gesture (a hand) or the keys, the action in big
+   letters, and a short why. */
 .hint {
   position: absolute;
   left: 0;
   right: 0;
   width: fit-content;
+  max-width: calc(100% - 24px);
   margin: 0 auto;
-  bottom: calc(var(--bottom) + 96px);
+  bottom: calc(var(--bottom) + 84px);
   display: flex;
   align-items: center;
-  gap: 10px;
-  max-width: calc(100% - 32px);
-  padding: 8px 16px 8px 10px;
-  border-radius: 12px;
+  gap: 14px;
+  padding: 12px 20px 12px 12px;
+  border-radius: 16px;
   background: var(--panel-solid);
-  border: 2px solid var(--accent);
+  border: 3px solid var(--accent);
   box-shadow: var(--shadow);
-  font: 600 18px/1.15 var(--font-race);
-  letter-spacing: 0.02em;
   opacity: 0;
-  transform: translateY(10px);
+  transform: translateY(14px) scale(0.96);
   transition:
     opacity 0.2s,
-    transform 0.2s;
+    transform 0.25s cubic-bezier(0.2, 1.4, 0.4, 1);
   pointer-events: none;
 }
 .hint.show {
@@ -455,80 +454,150 @@ button:disabled {
   flex: none;
   display: grid;
   place-items: center;
+  width: 96px;
+  height: 64px;
+  border-radius: 12px;
+  background: var(--accent-soft);
 }
-.gest {
-  width: 60px;
-  height: 30px;
+.hint-words {
+  display: grid;
+  gap: 3px;
+}
+.hint-words b {
+  font: italic 800 clamp(24px, 6.4vw, 34px) / 1 var(--font-race);
+  letter-spacing: 0.01em;
+  text-transform: uppercase;
+}
+.hint-words small {
+  font-size: 14px;
+  line-height: 1.25;
+  color: var(--muted);
+}
+
+/* A wide screen: the card sits beside the road (right side, middle), clear of your car. */
+@media (min-aspect-ratio: 1/1) {
+  .hint {
+    left: auto;
+    right: calc(var(--gap) + 64px);
+    bottom: auto;
+    top: 42%;
+    margin: 0;
+    max-width: 460px;
+  }
+}
+
+/* The hand: a finger and palm, doing the gesture. */
+.hand {
+  width: 96px;
+  height: 64px;
   overflow: visible;
 }
-.gest-trail {
-  fill: none;
-  stroke: var(--muted);
-  stroke-width: 2;
-  stroke-dasharray: 3 4;
-}
-.gest-ring {
+.hand-arrow {
   fill: none;
   stroke: var(--accent);
-  stroke-width: 2;
-  opacity: 0;
+  stroke-width: 4;
+  stroke-linecap: round;
+  stroke-linejoin: round;
 }
-.gest-dot {
-  fill: var(--accent);
+.hand-ring {
+  fill: none;
+  stroke: var(--accent);
+  stroke-width: 3;
+  transform-origin: 48px 16px;
+  animation: h-ring 1s ease-out infinite;
 }
-.gest[data-g='swipe-r'] .gest-dot {
-  animation: g-right 1.1s ease-in-out infinite;
+.hand-finger,
+.hand-palm,
+.hand-knuckle,
+.hand-thumb {
+  fill: #ffe0c7;
+  stroke: #3a2a20;
+  stroke-width: 2.5;
 }
-.gest[data-g='swipe-l'] .gest-dot {
-  cx: 48;
-  animation: g-left 1.1s ease-in-out infinite;
+.hand[data-g='swipe'] .hand-g {
+  animation: h-swipe 1.4s ease-in-out infinite;
 }
-.gest[data-g='swipe-d'] {
-  transform: rotate(90deg);
+.hand[data-g='down'] .hand-g {
+  animation: h-down 1.1s ease-in infinite;
 }
-.gest[data-g='swipe-d'] .gest-dot {
-  animation: g-right 1.1s ease-in-out infinite;
+.hand[data-g='hold'] .hand-g {
+  transform-origin: 48px 40px;
+  animation: h-hold 1s ease-in-out infinite;
 }
-.gest[data-g='hold'] .gest-trail {
-  display: none;
-}
-.gest[data-g='hold'] .gest-dot {
-  cx: 30;
-}
-.gest[data-g='hold'] .gest-ring {
-  transform-origin: 30px 15px;
-  animation: g-hold 1s ease-out infinite;
-}
-@keyframes g-right {
+@keyframes h-swipe {
   0%,
-  15% {
-    transform: translateX(0);
-  }
-  75%,
   100% {
-    transform: translateX(36px);
-    opacity: 0.2;
+    transform: translateX(-24px);
+  }
+  50% {
+    transform: translateX(24px);
   }
 }
-@keyframes g-left {
+@keyframes h-down {
+  from {
+    transform: translateY(-6px);
+    opacity: 1;
+  }
+  80% {
+    transform: translateY(14px);
+    opacity: 1;
+  }
+  to {
+    transform: translateY(14px);
+    opacity: 0;
+  }
+}
+@keyframes h-hold {
   0%,
-  15% {
-    transform: translateX(0);
-  }
-  75%,
   100% {
-    transform: translateX(-36px);
-    opacity: 0.2;
+    transform: none;
+  }
+  40%,
+  70% {
+    transform: translateY(3px) scale(0.94);
   }
 }
-@keyframes g-hold {
+@keyframes h-ring {
   from {
     opacity: 0.9;
     transform: scale(0.4);
   }
   to {
     opacity: 0;
-    transform: scale(1.2);
+    transform: scale(1.6);
+  }
+}
+
+/* The keys on desktop: big caps; the brake key presses and holds. */
+.hk {
+  display: flex;
+  gap: 6px;
+}
+.hk .kc {
+  min-width: 38px;
+  height: 40px;
+  border-radius: 8px;
+  border-bottom-width: 5px;
+  font-size: 20px;
+}
+.hk .kc.wide {
+  min-width: 84px;
+  font-size: 16px;
+}
+.hk.hold .kc {
+  animation: k-press 1s ease-in-out infinite;
+}
+@keyframes k-press {
+  0%,
+  100% {
+    transform: none;
+    border-bottom-width: 5px;
+  }
+  40%,
+  70% {
+    transform: translateY(3px);
+    border-bottom-width: 2px;
+    border-color: var(--accent);
   }
 }
 
@@ -1242,9 +1311,6 @@ button:disabled {
   .finish-flag span {
     font-size: 64px;
   }
-  .hint {
-    font-size: 22px;
-  }
   .pacenote {
     font-size: 20px;
   }
@@ -1286,8 +1352,9 @@ button:disabled {
   .finish-flag,
   .banner,
   .go,
-  .gest-dot,
-  .gest-ring,
+  .hand-g,
+  .hand-ring,
+  .hk .kc,
   .pn-brake,
   .meter-label,
   .trap-slot {

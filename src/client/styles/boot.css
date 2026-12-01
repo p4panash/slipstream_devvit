@@ -538,6 +538,12 @@
 .a-me {
   fill: var(--accent);
 }
+.a-crate {
+  fill: #f2a516;
+}
+.a-trap {
+  fill: #e8128c;
+}
 .a-car {
   fill: var(--muted);
 }
