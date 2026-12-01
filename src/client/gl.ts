@@ -1389,7 +1389,7 @@ export const createGlView = (
       scene.add(g);
       fixed.push({ m: at, to: end, obj: g });
     }
-  // Gold supply crates float above their shadows. While carrying a trap, fade the crate shell.
+  // Gold item boxes float above their shadows. While carrying an item, fade the box shell.
   const crateMat = lit({ flatShading: false });
   const crateFaded = lit({
     flatShading: false,
@@ -1398,9 +1398,7 @@ export const createGlView = (
     depthWrite: false,
     depthFunc: THREE.EqualDepth,
   });
-  const crateGeo = keep(
-    crateGeometry(colour(pal.crate), colour(pal.crateHi), colour(pal.trap))
-  );
+  const crateGeo = keep(crateGeometry(colour(pal.crate), colour(pal.crateHi)));
   type CrateObj = {
     m: number;
     group: THREE.Group;

@@ -155,10 +155,42 @@ export const trapGeometry = (
 };
 
 /** A gold, reinforced supply case with a trap badge on every side. */
+/**
+ * A question mark (a box gives a random item), about `size` × 2 tall, centred, facing +z: the hook
+ * (a thick arc), its stem and the dot.
+ */
+const questionStamp = (size: number, depth: number): THREE.ExtrudeGeometry => {
+  const s = size * 0.7;
+  const cy = 0.33 * s;
+  const outer = 0.32 * s;
+  const inner = 0.15 * s;
+  const from = (165 * Math.PI) / 180;
+  const to = -Math.PI / 2;
+  const hook = new THREE.Shape();
+  hook.moveTo(Math.cos(from) * outer, cy + Math.sin(from) * outer);
+  hook.absarc(0, cy, outer, from, to, true);
+  hook.lineTo(0, cy - inner);
+  hook.absarc(0, cy, inner, to, from, false);
+  hook.closePath();
+  const stem = new THREE.Shape();
+  stem.moveTo(-0.085 * s, -0.2 * s);
+  stem.lineTo(0.085 * s, -0.2 * s);
+  stem.lineTo(0.085 * s, cy - inner + 0.02 * s);
+  stem.lineTo(-0.085 * s, cy - inner + 0.02 * s);
+  stem.closePath();
+  const dot = new THREE.Shape();
+  dot.absarc(0, -0.4 * s, 0.1 * s, 0, Math.PI * 2, false);
+  return new THREE.ExtrudeGeometry([hook, stem, dot], {
+    depth,
+    bevelEnabled: false,
+    curveSegments: 10,
+  });
+};
+
+/** A gold box with a "?" on the lid and every side: it gives a random item. */
 export const crateGeometry = (
   gold: THREE.Color,
-  goldHi: THREE.Color,
-  magenta: THREE.Color
+  goldHi: THREE.Color
 ): THREE.BufferGeometry => {
   const goldShade = gold.clone().multiplyScalar(0.59);
   const parts = [
@@ -168,13 +200,10 @@ export const crateGeometry = (
     placed(paintedBox(1.48, 0.19, 1.48, 0.06, goldShade), 0, -0.57, 0),
     placed(paintedBox(1.09, 0.045, 1.09, 0.022, metal), 0, 0.661, 0),
     tint(
-      trapStamp(0.39, 0.025)
+      questionStamp(0.95, 0.025)
         .rotateX(-Math.PI / 2)
-        .translate(0, 0.681, 0),
-      magenta
-    ),
-    tint(
-      new THREE.CylinderGeometry(0.13, 0.13, 0.025, 6).translate(0, 0.71, 0),
+        .rotateY(Math.PI)
+        .translate(0, 0.681, 0.03),
       goldHi
     ),
   ];
@@ -187,13 +216,9 @@ export const crateGeometry = (
         -0.054,
         0.731
       ).rotateY(yaw),
-      tint(trapStamp(0.29, 0.019).translate(0, -0.045, 0.78), magenta).rotateY(
+      tint(questionStamp(0.62, 0.019).translate(0, -0.1, 0.78), goldHi).rotateY(
         yaw
       ),
-      tint(
-        new THREE.CircleGeometry(0.095, 6).translate(0, -0.045, 0.802),
-        goldHi
-      ).rotateY(yaw),
       placed(
         paintedBox(0.25, 0.15, 0.092, 0.034, metal),
         0,
