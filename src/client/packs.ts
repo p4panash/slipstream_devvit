@@ -46,10 +46,10 @@ export type Tri = {
   p: number[];
   n: number[];
   c: THREE.Color;
-  /** Its material's name, palette UV (centroid) and whether it's part of a wheel. */
+  /** Its material's name, palette UV (centroid) and wheel node, if any. */
   mat: string;
   uv: [number, number] | null;
-  wheel: boolean;
+  wheel: THREE.Object3D | null;
 };
 
 /** Every triangle of a loaded scene, colour taken from the palette texture or the material. */
@@ -68,9 +68,9 @@ export const trianglesOf = (root: THREE.Object3D): Tri[] => {
       if (!samplers.has(std.map)) samplers.set(std.map, samplerOf(std.map));
       sampler = samplers.get(std.map) ?? null;
     }
-    let wheel = o.name.startsWith('wheel');
+    let wheel: THREE.Object3D | null = o.name.startsWith('wheel') ? o : null;
     o.traverseAncestors((a) => {
-      if (a.name.startsWith('wheel')) wheel = true;
+      if (a.name.startsWith('wheel')) wheel = a;
     });
     const g = (src.index ? src.toNonIndexed() : src.clone()).applyMatrix4(
       o.matrixWorld

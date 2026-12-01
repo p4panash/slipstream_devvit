@@ -1443,6 +1443,7 @@ export const createGlView = (
   const traps: TrapObj[] = [];
 
   // ---- Cars: low-poly, front toward −z, origin at the middle of the car on the road. ----
+  type WheelObj = { pivot: THREE.Group; radius: number };
   type CarObj = {
     g: THREE.Group;
     body: THREE.MeshPhongMaterial;
@@ -1452,6 +1453,7 @@ export const createGlView = (
     /** Its coloured parts, and their depth-only twins (shown while it's see-through). */
     parts: THREE.Mesh[];
     depth: THREE.Mesh[];
+    wheels: WheelObj[];
     shadow: THREE.Mesh;
     colourKey: string;
     model: CarModelId;
@@ -1501,6 +1503,27 @@ export const createGlView = (
   lensMap.needsUpdate = true;
   const runningLight = colour(pal.tail).multiplyScalar(1.54);
   const brakeLight = colour(pal.brake);
+  const makeWheel = (
+    car: THREE.Group,
+    wheel: CarGeos['wheels'][number],
+    material: THREE.Material,
+    depthOrder: number
+  ): WheelObj & { part: THREE.Mesh; depth: THREE.Mesh } => {
+    const pivot = new THREE.Group();
+    pivot.position.copy(wheel.pivot);
+    const part = new THREE.Mesh(wheel.geometry, material);
+    const depth = new THREE.Mesh(wheel.geometry, depthOnly);
+    depth.renderOrder = depthOrder;
+    pivot.add(part, depth);
+    car.add(pivot);
+    return { pivot, radius: wheel.radius, part, depth };
+  };
+  const rollWheels = (wheels: WheelObj[], s: number): void => {
+    // Arc length = radius × angle. The car rolls forward along local −z.
+    const metres = s / S_PER_M;
+    for (const { pivot, radius } of wheels)
+      pivot.rotation.x = (-metres / radius) % (2 * Math.PI);
+  };
   const makeCar = (model: CarModelId, geos: CarGeos): CarObj => {
     const g = new THREE.Group();
     const body = keep(
@@ -1531,23 +1554,27 @@ export const createGlView = (
     const glass = own(glassMat);
     const head = own(headMat);
     const detail = own(detailMat);
-    g.add(
+    const parts: THREE.Mesh[] = [
       new THREE.Mesh(geos.paint, body),
       new THREE.Mesh(geos.detail, detail),
       new THREE.Mesh(geos.glass, glass),
       new THREE.Mesh(geos.tail, tail),
-      new THREE.Mesh(geos.head, head)
-    );
-    const parts = g.children.filter(
-      (c): c is THREE.Mesh => c instanceof THREE.Mesh
-    );
-    const depth = parts.map((m) => {
+      new THREE.Mesh(geos.head, head),
+    ];
+    g.add(...parts);
+    const depth: THREE.Mesh[] = parts.map((m) => {
       const d = new THREE.Mesh(m.geometry, depthOnly);
       d.renderOrder = FADE_DEPTH;
-      d.visible = false;
       g.add(d);
       return d;
     });
+    const wheels = geos.wheels.map((wheel) => {
+      const w = makeWheel(g, wheel, detail, FADE_DEPTH);
+      parts.push(w.part);
+      depth.push(w.depth);
+      return w;
+    });
+    for (const d of depth) d.visible = false;
     const shadow = groundShadow(CAR_W * 1.5, carL * 1.15);
     g.add(shadow);
     scene.add(g);
@@ -1559,6 +1586,7 @@ export const createGlView = (
       fade,
       parts,
       depth,
+      wheels,
       shadow,
       colourKey: '',
       model,
@@ -1566,7 +1594,12 @@ export const createGlView = (
   };
   const cars = new Map<string, CarObj>();
   // Ghosts: see-through shells with a dashed outline.
-  type GhostObj = { g: THREE.Group; model: CarModelId; rank: number };
+  type GhostObj = {
+    g: THREE.Group;
+    model: CarModelId;
+    rank: number;
+    wheels: WheelObj[];
+  };
   /** The top 3 in gold, silver and bronze: a lit, see-through tint of their shape. */
   const medals = [pal.ghostGold, pal.ghostSilver, pal.ghostBronze].map((c) => ({
     shell: keep(
@@ -1589,14 +1622,19 @@ export const createGlView = (
   ): GhostObj => {
     const g = new THREE.Group();
     const m = medalOf(rank);
-    if (!m) return { g, model, rank };
+    if (!m) return { g, model, rank, wheels: [] };
     const d = new THREE.Mesh(geos.shell, depthOnly);
     d.renderOrder = FADE_DEPTH + 2;
     const c = new THREE.Mesh(geos.shell, m.shell);
     c.renderOrder = FADE_COLOUR + 2;
     g.add(d, c);
+    const wheels = geos.wheels.map((wheel) => {
+      const w = makeWheel(g, wheel, m.shell, FADE_DEPTH + 2);
+      w.part.renderOrder = FADE_COLOUR + 2;
+      return w;
+    });
     scene.add(g);
-    return { g, model, rank };
+    return { g, model, rank, wheels };
   };
 
   // Dynamic strips: your brake band and lane tint, and the draft tunnel.
@@ -1943,6 +1981,8 @@ export const createGlView = (
       const rollT = -steer * 0.35 - turn * p.drift * 0.07;
       p.roll += (rollT - p.roll) * ease(0.25, dt);
       placeCar(o.g, c.s, p.lat, yawOff, p.roll, c.me ? ex.spin : 0);
+      // Use unwrapped race distance so the camera's lap reset keeps the wheels in phase.
+      rollWheels(o.wheels, c.s + back);
     }
     for (const [k, o] of cars) if (!seen.has(k)) o.g.visible = false;
     for (const k of poses.keys()) if (!seen.has(k)) poses.delete(k);
@@ -1968,6 +2008,7 @@ export const createGlView = (
       }
       o.g.visible = true;
       placeCar(o.g, g.s, latOf(g.x), 0, 0, 0);
+      rollWheels(o.wheels, g.s + back);
     }
     for (const [k, o] of ghosts) if (!gSeen.has(k)) o.g.visible = false;
 
