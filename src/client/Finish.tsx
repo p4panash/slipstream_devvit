@@ -1,7 +1,7 @@
 // The finish screen: over the race, which keeps going behind it. One hero (your race place, your
 // time, your rank today), one highlight, a row into the leaderboard, your car's day in a line, and
 // the actions: Practice (or Race again while your ranked race is still open) and Customize car.
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type { SubmitResult } from '../shared/api';
 import type { Recording } from '../shared/recording';
 import { formatGap, formatTime } from '../shared/recording';
@@ -49,6 +49,8 @@ export const Finish = ({
   onAgain,
   onBoard,
   onCustomize,
+  intro,
+  onIntro,
 }: {
   result: Result;
   online: boolean;
@@ -59,10 +61,20 @@ export const Finish = ({
   onAgain: () => void;
   onBoard: () => void;
   onCustomize: () => void;
+  /** The entrance (the FINISH band, the panel rising) plays once per race, not on coming back. */
+  intro: boolean;
+  onIntro: () => void;
 }) => {
   const { rec, ranked, place, of, story, rank, boardSize, leader, saved } =
     result;
   const go = useRef<HTMLButtonElement>(null);
+  // Decided when the screen opens: back from the leaderboard, the panel is simply there.
+  const [playIntro] = useState(intro);
+  useEffect(() => {
+    if (playIntro) onIntro();
+    // Once, when the screen opens.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
   useEffect(() => {
     go.current?.focus({ preventScroll: true });
   }, []);
@@ -99,10 +111,16 @@ export const Finish = ({
 
   return (
     <>
-      <div className="finish-flag" aria-hidden="true">
-        <span>Finish</span>
-      </div>
-      <section className="finish" aria-label="Race result">
+      {playIntro && (
+        <div className="finish-flag" aria-hidden="true">
+          <span>Finish</span>
+        </div>
+      )}
+      <section
+        className="finish"
+        data-intro={playIntro ? 1 : 0}
+        aria-label="Race result"
+      >
         <div className="fin-hero">
           <div className="fin-place">
             {!ranked && <span className="badge">Practice</span>}

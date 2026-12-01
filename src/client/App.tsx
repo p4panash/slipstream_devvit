@@ -151,6 +151,8 @@ export const App = ({ pack, online }: { pack: DayPack; online: boolean }) => {
   const [attempts, setAttempts] = useState(pack.me.attempts);
   const [phase, setPhase] = useState<Phase>({ k: 'grid' });
   const [overlay, setOverlay] = useState<Overlay>(null);
+  // The race whose finish entrance has played (closing the leaderboard doesn't play it again).
+  const [introDone, setIntroDone] = useState<Recording | null>(null);
   const [go, setGo] = useState(false);
   const [startLane, setStartLane] = useState(1);
   const [raceKey, setRaceKey] = useState(0);
@@ -565,6 +567,8 @@ export const App = ({ pack, online }: { pack: DayPack; online: boolean }) => {
           onAgain={again}
           onBoard={() => setOverlay('board')}
           onCustomize={() => setOverlay('customize')}
+          intro={introDone !== phase.result.rec}
+          onIntro={() => setIntroDone(phase.result.rec)}
         />
       )}
 
