@@ -40,6 +40,8 @@ Testers found the hints unclear, and on desktop the racing-line hint ("← for t
 - **Change lane** (`lanes`, a new id: old `lane` flags are ignored): 2 s after GO on the start straight ("Find a gap and pass the cars ahead"), or the first time you're held behind a car for 0.75 s ("Stuck behind a car? Pull out and pass"). Any lane change counts as done.
 - **Brake**: the first braking point on lap 1 (the pace note's amber warning); it takes over from the lane hint.
 - **Drop a trap**: when you pick one up.
+- **Slingshot** (`sling`, added back 2 Dec at the user's request): when you're drafting and the slingshot is ready ("Change lane to slingshot"); firing it is done.
+- **Brake, again:** every second corner you slide wide at (or into the snow) in a race brings the brake hint back at the next braking point, on any lap, even if it's done ("You slid wide: brake earlier, before the red band"). These don't count toward the twice-a-session cap.
 - Gone: the racing-line, slingshot and boxed-in hints. A hint not acted on shows at most twice a **session** (was per race). Phone: the card is under your car; a wide screen: beside the road on the right.
 - How to play lines: change lane, brake, slipstream, traps, real redditors.
 - **Testing resets** (post menu, moderators): "Reset my race today" (`resetMyRace`: off the board and out of later fields, car's day cleared; the run stays in `ss:recs` and the attempt count stays, so the next run gets a new id) and "Reset my tutorials" (`resetMyHints`: every `hint:*` flag). Close and reopen the post after either. Local glimpse: `?reset=hints`.

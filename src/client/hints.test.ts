@@ -1,6 +1,9 @@
 import { describe, expect, test } from 'vitest';
 import type { HintId } from '../shared/api';
 import type { InputKey } from '../shared/recording';
+import { lineup } from '../shared/lineup';
+import { makeDriver } from '../shared/driver';
+import { expertSkill, houseDrivers, placeField } from '../shared/pool';
 import { createRace, step } from '../shared/sim';
 import { makeTrack } from '../shared/track';
 import { hintHtml, newHintState, stepHints } from './hints';
@@ -8,12 +11,15 @@ import { hintHtml, newHintState, stepHints } from './hints';
 const track = makeTrack('2026-12-01');
 
 /** Drives with no inputs (flat out) unless `act` says otherwise, until it says stop. */
+const field = placeField(lineup([], houseDrivers(track), [], 'h').field, 1);
+
 const drive = (
   seen: HintId[],
   act: (show: HintId | null, tick: number) => InputKey[] | 'stop',
-  shown: Partial<Record<HintId, number>> = {}
+  shown: Partial<Record<HintId, number>> = {},
+  withField = false
 ) => {
-  const r = createRace(track, [], undefined, 1);
+  const r = createRace(track, withField ? field : [], undefined, 1);
   const st = newHintState(shown);
   const seq: HintId[] = [];
   const done: HintId[] = [];
@@ -64,7 +70,10 @@ describe('hints', () => {
   });
 
   test('hints already done on this platform never show', () => {
-    const { seq } = drive(['brake', 'lanes', 'trap'], () => []);
+    // Braking normally (so no slides bring the brake hint back).
+    const { seq } = drive(['brake', 'lanes', 'trap', 'sling'], (_s, tick) =>
+      tick > 60 * 4 ? 'stop' : []
+    );
     expect(seq).toEqual([]);
   });
 
@@ -72,6 +81,38 @@ describe('hints', () => {
     const shown: Partial<Record<HintId, number>> = {};
     for (let race = 0; race < 3; race++) drive(['lanes'], () => [], shown);
     expect(shown.brake).toBe(2);
+  });
+
+  test('the slingshot hint comes when the slingshot is ready, and firing it clears it', () => {
+    // The expert autopilot in a field of bots drafts on the straights.
+    const r = createRace(track, field, undefined, 1);
+    const drive = makeDriver(track, expertSkill(track, 'quick'), 'h');
+    const st = newHintState();
+    const seen = new Set<HintId>(['lanes', 'brake', 'trap']);
+    let at = -1;
+    let done = false;
+    while (r.me.finishTick < 0 && !done) {
+      const h = stepHints(st, r, seen);
+      if (h.done === 'sling') done = true;
+      if (h.show === 'sling' && at < 0) at = r.tick;
+      // Shown: pull out (the autopilot's own lane change fires it too).
+      step(r, at >= 0 && r.tick === at + 1 ? ['L', 'R'] : drive(r));
+    }
+    expect(at).toBeGreaterThan(0);
+    expect(done).toBe(true);
+  });
+
+  test('the brake hint comes back, done or not, after sliding wide twice in a race', () => {
+    // Flat out, never braking: the car slides wide at corners.
+    const { r, seq } = drive(['lanes', 'brake', 'trap', 'sling'], () => []);
+    const slides = new Set(
+      r.log
+        .filter((e) => e.k === 'slide' || e.k === 'verge')
+        .map((e) => `${e.lap}:${e.seg}`)
+    );
+    expect(slides.size).toBeGreaterThanOrEqual(2);
+    expect(seq).toContain('brake');
+    expect(hintHtml('brake', 'touch', 'slid')).toContain('slid wide');
   });
 
   test('wording follows the platform', () => {

@@ -1,18 +1,25 @@
-// In-race hints, for the three controls: change lane, brake, drop a trap. Each appears when its
+// In-race hints, for the controls: change lane, brake, drop a trap, and the slingshot. Each appears when its
 // moment arrives, says what to do in a few big words (with a moving hand, or keys on desktop) and
 // why, and leaves when you do it (or when the moment passes). Never a pause, never a button. One
 // at a time, with a quiet gap between them. A hint done on a platform isn't shown there again
-// (saved by the caller); one not acted on shows at most twice a session.
+// (saved by the caller); one not acted on shows at most twice a session. The brake hint comes back,
+// done or not, when you keep sliding wide: every second slide in a race.
 // Pure over the race state, so it's tested without a screen.
 import type { HintId } from '../shared/api';
 import { brakeTarget } from '../shared/line';
-import { BRAKE, SLIDE_TOLERANCE, S_PER_M, TICK_HZ } from '../shared/physics';
+import {
+  BRAKE,
+  SLIDE_TOLERANCE,
+  SLING_MIN,
+  S_PER_M,
+  TICK_HZ,
+} from '../shared/physics';
 import type { Race } from '../shared/sim';
 import { cornersPerLap, nextCorner } from '../shared/track';
 import type { Platform } from './platform';
 
 /** The order they're checked in when two are due at once (braking can't wait). */
-const ORDER: readonly HintId[] = ['brake', 'trap', 'lanes'];
+const ORDER: readonly HintId[] = ['brake', 'trap', 'sling', 'lanes'];
 /** A hint not acted on shows at most this often per session. */
 const MAX_SHOWS = 2;
 /** Quiet time after a hint goes (ticks). */
@@ -23,9 +30,12 @@ const LANES_AT = 120;
 const LANES_FOR = 300;
 /** Held behind a car this long, the lane hint shows (again) (ticks). */
 const HELD = 45;
+/** Slides wide (or into the snow) in a race that bring the brake hint back. */
+const SLIDES_AGAIN = 2;
 
-/** Why the lane hint showed: the start straight, or stuck behind a car. */
-export type LanesWhy = 'start' | 'held';
+/** Why a hint showed: the lane hint on the start straight or stuck behind a car; the brake hint
+ *  again after sliding wide. */
+export type HintWhy = 'start' | 'held' | 'slid';
 
 export type HintState = {
   active: HintId | null;
@@ -33,7 +43,7 @@ export type HintState = {
   since: number;
   /** Your lane when it appeared. */
   lane0: number;
-  lanesWhy: LanesWhy;
+  why: HintWhy;
   /** Where the brake hint's moment ends (the corner, race S units). */
   untilS: number;
   /** How often each was shown, this session (shared across races by the caller). */
@@ -42,6 +52,11 @@ export type HintState = {
   /** Ticks you've been held up in a row. */
   heldFor: number;
   lastTick: number;
+  /** Corners you slid wide at this race (lap:segment), and how many had been when the brake
+   *  hint last came back. */
+  slid: Set<string>;
+  slidAtRearm: number;
+  logSeen: number;
 };
 
 export const newHintState = (
@@ -50,13 +65,20 @@ export const newHintState = (
   active: null,
   since: 0,
   lane0: 0,
-  lanesWhy: 'start',
+  why: 'start',
   untilS: 0,
   shown,
   quietUntil: 0,
   heldFor: 0,
   lastTick: 0,
+  slid: new Set(),
+  slidAtRearm: 0,
+  logSeen: 0,
 });
+
+/** You keep sliding wide: the brake hint is due again, done or not. */
+const brakeAgain = (st: HintState): boolean =>
+  st.slid.size - st.slidAtRearm >= SLIDES_AGAIN;
 
 export type HintStep = {
   /** The hint to show now (null: none). */
@@ -83,20 +105,25 @@ const brakeDue = (r: Race): { due: boolean; at: number } => {
 
 const isDue = (st: HintState, r: Race, id: HintId): boolean => {
   if (id === 'brake') {
-    if (r.me.s >= r.track.lapLen || r.me.brake) return false;
+    const again = brakeAgain(st);
+    if ((r.me.s >= r.track.lapLen && !again) || r.me.brake) return false;
     const b = brakeDue(r);
-    if (b.due) st.untilS = b.at;
+    if (b.due) {
+      st.untilS = b.at;
+      st.why = again ? 'slid' : 'start';
+    }
     return b.due;
   }
   if (id === 'trap') return r.me.trap;
+  if (id === 'sling') return r.me.draftOf >= 0 && r.me.meter >= SLING_MIN;
   // Lanes: on the start straight soon after GO, or stuck behind a car.
   if (r.me.lc >= 0) return false;
   if (st.heldFor >= HELD) {
-    st.lanesWhy = 'held';
+    st.why = 'held';
     return true;
   }
   if (r.tick >= LANES_AT && r.me.s < r.track.lapLen && !brakeDue(r).due) {
-    st.lanesWhy = 'start';
+    st.why = 'start';
     return true;
   }
   return false;
@@ -105,6 +132,7 @@ const isDue = (st: HintState, r: Race, id: HintId): boolean => {
 const isDone = (st: HintState, r: Race, id: HintId): boolean => {
   if (id === 'brake') return r.me.brake;
   if (id === 'trap') return !r.me.trap;
+  if (id === 'sling') return r.me.boostT > 0;
   return r.me.lc >= 0 || r.me.lane !== st.lane0;
 };
 
@@ -112,6 +140,10 @@ const isOver = (st: HintState, r: Race, id: HintId): boolean => {
   if (r.me.finishTick >= 0) return true;
   if (id === 'brake') return r.me.s >= st.untilS;
   if (id === 'trap') return r.tick - st.since > 360;
+  if (id === 'sling')
+    return (
+      (r.me.draftOf < 0 && r.me.meter < SLING_MIN) || r.tick - st.since > 360
+    );
   return r.tick - st.since > LANES_FOR;
 };
 
@@ -119,7 +151,8 @@ const show = (st: HintState, r: Race, id: HintId): HintStep => {
   st.active = id;
   st.since = r.tick;
   st.lane0 = r.me.lane;
-  st.shown[id] = (st.shown[id] ?? 0) + 1;
+  if (id === 'brake' && brakeAgain(st)) st.slidAtRearm = st.slid.size;
+  else st.shown[id] = (st.shown[id] ?? 0) + 1;
   return { show: id, done: null };
 };
 
@@ -127,7 +160,9 @@ const canShow = (
   st: HintState,
   seen: ReadonlySet<HintId>,
   id: HintId
-): boolean => !seen.has(id) && (st.shown[id] ?? 0) < MAX_SHOWS;
+): boolean =>
+  (id === 'brake' && brakeAgain(st)) ||
+  (!seen.has(id) && (st.shown[id] ?? 0) < MAX_SHOWS);
 
 /** One frame: what to show, and whether a hint's action was just done. */
 export const stepHints = (
@@ -138,6 +173,12 @@ export const stepHints = (
   const dt = Math.max(0, r.tick - st.lastTick);
   st.lastTick = r.tick;
   st.heldFor = r.me.blockedBy >= 0 ? st.heldFor + dt : 0;
+  // Your slides wide and into the snow, one per corner.
+  for (; st.logSeen < r.log.length; st.logSeen++) {
+    const e = r.log[st.logSeen];
+    if (e && (e.k === 'slide' || e.k === 'verge'))
+      st.slid.add(`${e.lap}:${e.seg}`);
+  }
   // Braking can't wait: a due brake hint takes over from any other.
   if (
     st.active &&
@@ -190,7 +231,7 @@ const hand = (g: 'swipe' | 'down' | 'hold'): string =>
 export const hintHtml = (
   id: HintId,
   p: Platform,
-  why: LanesWhy = 'start'
+  why: HintWhy = 'start'
 ): string => {
   const touch = p === 'touch';
   const [art, action, reason] =
@@ -198,20 +239,28 @@ export const hintHtml = (
       ? [
           touch ? hand('hold') : keys(['Space'], true),
           touch ? 'Hold to brake' : 'Hold Space to brake',
-          'Corner ahead: slow down before the red band',
+          why === 'slid'
+            ? 'You slid wide: brake earlier, before the red band'
+            : 'Corner ahead: slow down before the red band',
         ]
-      : id === 'trap'
+      : id === 'sling'
         ? [
-            touch ? hand('down') : keys(['Enter']),
-            touch ? 'Swipe down to drop it' : 'Press Enter to drop it',
-            'You picked up a trap: leave it for the cars behind',
-          ]
-        : [
             touch ? hand('swipe') : keys(['←', '→']),
-            touch ? 'Swipe to change lane' : 'Change lane',
-            why === 'held'
-              ? 'Stuck behind a car? Pull out and pass'
-              : 'Find a gap and pass the cars ahead',
-          ];
+            'Change lane to slingshot',
+            "You're in their slipstream: pull out and shoot past",
+          ]
+        : id === 'trap'
+          ? [
+              touch ? hand('down') : keys(['Enter']),
+              touch ? 'Swipe down to drop it' : 'Press Enter to drop it',
+              'You picked up a trap: leave it for the cars behind',
+            ]
+          : [
+              touch ? hand('swipe') : keys(['←', '→']),
+              touch ? 'Swipe to change lane' : 'Change lane',
+              why === 'held'
+                ? 'Stuck behind a car? Pull out and pass'
+                : 'Find a gap and pass the cars ahead',
+            ];
   return `<span class="hint-art">${art}</span><span class="hint-words"><b>${action}</b><small>${reason}</small></span>`;
 };

@@ -314,7 +314,7 @@ export const Stage = ({
     let finishedAt = 0;
     const hintSt: HintState = newHintState(hintRef.current.shown);
     let hintShown: HintId | null = null;
-    let hintWhy = hintSt.lanesWhy;
+    let hintWhy = hintSt.why;
     const banner = (text: string, ms: number): void => {
       const b = bannerEl.current;
       if (!b) return;
@@ -683,16 +683,13 @@ export const Stage = ({
         if (hc.on && m.started && !m.frozen && !m.driver) {
           const hs = stepHints(hintSt, r, hc.seen);
           if (hs.done) hc.onDone(hs.done);
-          if (
-            hs.show !== hintShown ||
-            (hs.show && hintSt.lanesWhy !== hintWhy)
-          ) {
+          if (hs.show !== hintShown || (hs.show && hintSt.why !== hintWhy)) {
             hintShown = hs.show;
-            hintWhy = hintSt.lanesWhy;
+            hintWhy = hintSt.why;
             const el = hintEl.current;
             if (el) {
               if (hs.show) {
-                el.innerHTML = hintHtml(hs.show, hc.platform, hintSt.lanesWhy);
+                el.innerHTML = hintHtml(hs.show, hc.platform, hintSt.why);
                 el.dataset.hint = hs.show;
                 el.classList.add('show');
               } else el.classList.remove('show');
