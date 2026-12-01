@@ -13,6 +13,7 @@ import { ROAD_HALF_M, buildGeo, latOf, pointAt } from './geometry';
 import { racingLines } from '../shared/line';
 import type { CarGeos, CarModelId } from './cars';
 import { carGeos } from './cars';
+import { alpineRidges, alpineSky, alpineSnow } from './alpine';
 import { loadProps } from './packs';
 import type { DrawCar, Frame, FrameExtras, Palette } from './frame';
 
@@ -55,12 +56,8 @@ const frameBack = (f: Frame, back: number): Frame => {
 const AHEAD_M = 340;
 const KERB_M = 0.9;
 const VERGE_M = 26;
+const VALLEY_Y = -5;
 const CAR_W = 1.9;
-/**
- * What this map's roadside has. The snowy mountain circuit has no grandstands (the user found them
- * too much here); a track-themed map can turn them on (Racing Kit model, placement below).
- */
-const SCENERY = { stands: false };
 const CAM_BACK = 8;
 const CAM_H = 6.2;
 const LOOK_M = 9;
@@ -99,6 +96,58 @@ const canvasTexture = (
   return t;
 };
 
+/** A soft sky, mountain horizon and snow bounce for the car finishes. */
+const carReflections = (dark: boolean): THREE.CubeTexture => {
+  const zenith = new THREE.Color(dark ? 0x45496f : 0x6593bc);
+  const horizon = new THREE.Color(dark ? 0xc49daa : 0xc4ddeb);
+  const ridge = new THREE.Color(dark ? 0x68677e : 0x71899c);
+  const snow = new THREE.Color(dark ? 0xa2aabe : 0xd3e0eb);
+  const road = new THREE.Color(dark ? 0x555868 : 0x778490);
+  const size = 32;
+  const faces = [
+    (u: number, v: number) => [1, -v, -u],
+    (u: number, v: number) => [-1, -v, u],
+    (u: number, v: number) => [u, 1, v],
+    (u: number, v: number) => [u, -1, -v],
+    (u: number, v: number) => [u, -v, 1],
+    (u: number, v: number) => [-u, -v, -1],
+  ];
+  const dir = new THREE.Vector3();
+  const c = new THREE.Color();
+  const smooth = THREE.MathUtils.smoothstep;
+  const cube = new THREE.CubeTexture(
+    faces.map((face) => {
+      const pixels = new Uint8Array(size * size * 4);
+      for (let y = 0; y < size; y++) {
+        for (let x = 0; x < size; x++) {
+          dir
+            .fromArray(face((2 * x + 1) / size - 1, (2 * y + 1) / size - 1))
+            .normalize();
+          const az = Math.atan2(dir.z, dir.x);
+          const skyline =
+            0.06 + 0.09 * Math.cos(az * 3) + 0.05 * Math.sin(az * 5);
+          c.copy(road)
+            .lerp(snow, smooth(dir.y, -0.8, -0.24))
+            .lerp(ridge, smooth(dir.y, -0.22, -0.035))
+            .lerp(horizon, smooth(dir.y, skyline - 0.085, skyline + 0.12))
+            .lerp(zenith, smooth(dir.y, 0.15, 0.95))
+            .convertLinearToSRGB();
+          pixels.set(
+            [c.r * 255, c.g * 255, c.b * 255, 255],
+            (x + y * size) * 4
+          );
+        }
+      }
+      return new THREE.DataTexture(pixels, size, size);
+    })
+  );
+  cube.colorSpace = THREE.SRGBColorSpace;
+  cube.generateMipmaps = true;
+  cube.minFilter = THREE.LinearMipmapLinearFilter;
+  cube.needsUpdate = true;
+  return cube;
+};
+
 /**
  * Gentle cosmetic hills: a height field over the map (x, z in metres), not along the lap, so two
  * stretches of road that pass close together (a hairpin's legs, the parallel straights) sit at
@@ -120,11 +169,11 @@ type Prop = {
     | 'pine'
     | 'pineB'
     | 'birch'
-    | 'lamp'
     | 'chevron'
     | 'chalet'
     | 'bank'
-    | 'stand';
+    | 'rock'
+    | 'rail';
   matrix: THREE.Matrix4;
 };
 
@@ -215,31 +264,39 @@ export const createGlView = (
   const headingAt = (m: number): number => pointAt(geo, m).h;
 
   const scene = new THREE.Scene();
-  const skyLow = colour(pal.skyLow);
-  const hazeC = colour(pal.haze);
-  const fogC = skyLow.clone().lerp(hazeC, 0.6);
-  scene.fog = new THREE.Fog(fogC, 90, 330);
-  const sky = canvasTexture(4, 256, (c) => {
-    const g = c.createLinearGradient(0, 0, 0, 256);
-    g.addColorStop(0, pal.skyTop);
-    g.addColorStop(0.55, pal.skyLow);
-    g.addColorStop(1, `#${fogC.getHexString()}`);
-    c.fillStyle = g;
-    c.fillRect(0, 0, 4, 256);
-  });
-  if (sky) scene.background = keep(sky);
+  const horizon = new THREE.Color(dark ? 0xb18a9a : 0xb9d4e4);
+  const fogC = new THREE.Color(dark ? 0xaaaac2 : 0xc3d6e5);
+  scene.fog = new THREE.Fog(fogC, 95, 385);
+  const startHeading = headingAt(0);
+  const sunDir = new THREE.Vector3(-0.65, dark ? 0.37 : 0.8, 0.67)
+    .applyAxisAngle(new THREE.Vector3(0, 1, 0), -startHeading)
+    .normalize();
+  const sky = new THREE.Mesh(
+    keep(new THREE.SphereGeometry(1240, 24, 16)),
+    keep(
+      alpineSky(
+        new THREE.Color(dark ? 0x363c72 : 0x508bc1),
+        horizon,
+        sunDir,
+        dark
+      )
+    )
+  );
+  sky.frustumCulled = false;
+  sky.renderOrder = -1;
+  scene.add(sky);
   scene.add(
     new THREE.HemisphereLight(
-      dark ? 0xb8b0ff : 0xffffff,
-      dark ? 0x403868 : 0xb8c8e0,
-      dark ? 1.6 : 2.2
+      dark ? 0xc2d0ff : 0xe9f3ff,
+      dark ? 0x66678a : 0x9caec2,
+      dark ? 1.65 : 1.85
     )
   );
   const sun = new THREE.DirectionalLight(
-    dark ? 0xffc0a0 : 0xffffff,
-    dark ? 0.9 : 1.4
+    dark ? 0xffc19b : 0xfff0d7,
+    dark ? 1.3 : 1.45
   );
-  sun.position.set(-0.5, 1, 0.35);
+  sun.position.copy(sunDir);
   scene.add(sun);
 
   const camera = new THREE.PerspectiveCamera(70, 1, 0.3, 1400);
@@ -274,33 +331,56 @@ export const createGlView = (
   type Edge = number | ((m: number) => number);
   const edgeAt = (e: Edge, m: number): number =>
     typeof e === 'number' ? e : e(m);
-  const ribbon = (
-    l0: Edge,
-    l1: Edge,
-    y0: number,
-    y1: number,
-    vLen: number
+  type RibbonEdge = {
+    lateral: Edge;
+    height: Edge;
+    paint?: (m: number) => THREE.Color;
+  };
+  const ribbonGeometry = (
+    paths: RibbonEdge[][],
+    repeat: number
   ): THREE.BufferGeometry => {
-    const pos = new Float32Array((nSeg + 1) * 2 * 3);
-    const uv = new Float32Array((nSeg + 1) * 2 * 2);
+    const stride = paths.reduce((n, path) => n + path.length, 0);
+    const pos = new Float32Array((nSeg + 1) * stride * 3);
+    const uv = new Float32Array((nSeg + 1) * stride * 2);
+    const colors = paths[0]?.[0]?.paint && new Float32Array(pos.length);
     const idx: number[] = [];
     for (let k = 0; k <= nSeg; k++) {
       const m = mStart + k * STEP;
-      const a = wp(m, edgeAt(l0, m), y0);
-      const b = wp(m, edgeAt(l1, m), y1);
-      pos.set([a.x, a.y, a.z, b.x, b.y, b.z], k * 6);
-      uv.set([0, m / vLen, 1, m / vLen], k * 4);
-      if (k < nSeg) {
-        const i = k * 2;
-        idx.push(i, i + 2, i + 1, i + 1, i + 2, i + 3);
+      let i = k * stride;
+      for (const path of paths) {
+        for (const [j, edge] of path.entries()) {
+          const point = wp(m, edgeAt(edge.lateral, m), edgeAt(edge.height, m));
+          point.toArray(pos, i * 3);
+          uv.set([j / (path.length - 1), m / repeat], i * 2);
+          if (colors) edge.paint?.(m).toArray(colors, i * 3);
+          if (j < path.length - 1 && k < nSeg)
+            idx.push(i, i + stride, i + 1, i + 1, i + stride, i + stride + 1);
+          i++;
+        }
       }
     }
     const g = new THREE.BufferGeometry();
     g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
     g.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
     g.setIndex(idx);
+    if (colors) g.setAttribute('color', new THREE.BufferAttribute(colors, 3));
     return keep(g);
   };
+  const ribbon = (
+    left: Edge,
+    right: Edge,
+    repeat: number
+  ): THREE.BufferGeometry =>
+    ribbonGeometry(
+      [
+        [
+          { lateral: left, height: 0 },
+          { lateral: right, height: 0 },
+        ],
+      ],
+      repeat
+    );
   const tex = (t: THREE.CanvasTexture | null): THREE.CanvasTexture | null => {
     if (!t) return null;
     t.anisotropy = maxAniso;
@@ -310,198 +390,279 @@ export const createGlView = (
     t.generateMipmaps = true;
     return keep(t);
   };
-  // Road texture: 16 m wide × 6 m long, with edge lines and dashed lane lines (2 m of every 6 m).
-  const roadTex = tex(
-    canvasTexture(512, 256, (c) => {
-      c.fillStyle = pal.roadA;
-      c.fillRect(0, 0, 512, 256);
-      const pxM = 512 / (LANES * LANE_WIDTH_M);
-      c.fillStyle = pal.edge;
-      c.fillRect(2, 0, 0.2 * pxM, 256);
-      c.fillRect(512 - 2 - 0.2 * pxM, 0, 0.2 * pxM, 256);
-      c.fillStyle = pal.lane;
-      for (let l = 1; l < LANES; l++) {
-        const x = l * LANE_WIDTH_M * pxM;
-        c.fillRect(x - 0.08 * pxM, 0, 0.16 * pxM, 256 / 3);
-      }
-    })
+  const half = ROAD_HALF_M;
+  const asphalt = (extra: boolean): THREE.CanvasTexture | null => {
+    const width = extra ? 128 : 512;
+    const pxM = width / (extra ? LANE_WIDTH_M + 0.3 : LANES * LANE_WIDTH_M);
+    return tex(
+      canvasTexture(width, 256, (c) => {
+        const grit = makeRng(`asphalt:${track.seed}:${extra}`);
+        c.fillStyle = dark ? '#343849' : '#4a5360';
+        c.fillRect(0, 0, width, 256);
+        // Longitudinal wear runs through the repeat. Its edges fade before the taper joins.
+        for (let lane = 0; lane < (extra ? 1 : LANES); lane++) {
+          for (const offset of [-0.74, 0.74]) {
+            const x =
+              (lane * LANE_WIDTH_M +
+                LANE_WIDTH_M / 2 +
+                offset +
+                (extra ? 0.3 : 0)) *
+              pxM;
+            const gradient = c.createLinearGradient(x - 13, 0, x + 13, 0);
+            gradient.addColorStop(0, 'transparent');
+            gradient.addColorStop(0.5, 'rgba(10,15,22,0.13)');
+            gradient.addColorStop(1, 'transparent');
+            c.fillStyle = gradient;
+            c.fillRect(x - 13, 0, 26, 256);
+          }
+        }
+        for (const tone of [
+          'rgba(220,230,240,0.047)',
+          'rgba(12,18,24,0.077)',
+        ]) {
+          c.fillStyle = tone;
+          for (let i = 0; i < width * 19; i++)
+            c.fillRect(
+              grit.int(width),
+              grit.int(256),
+              1 + grit.int(2),
+              1 + grit.int(3)
+            );
+        }
+        c.fillStyle = pal.lane;
+        if (extra) c.fillRect(7, 0, 4, 256 / 3);
+        else {
+          for (let l = 1; l < LANES; l++) {
+            const x = l * LANE_WIDTH_M * pxM;
+            c.fillRect(x - 0.08 * pxM, 0, 0.16 * pxM, 256 / 3);
+          }
+          c.fillStyle = pal.edge;
+          c.fillRect(2, 0, 0.2 * pxM, 256);
+        }
+      })
+    );
+  };
+  const roadSurface = (
+    map: THREE.Texture | null,
+    bias: number,
+    color = 0xffffff
+  ) =>
+    keep(
+      new THREE.MeshBasicMaterial({
+        map,
+        color,
+        side: THREE.DoubleSide,
+        polygonOffset: true,
+        polygonOffsetFactor: bias,
+        polygonOffsetUnits: bias,
+      })
+    );
+  const roadMesh = new THREE.Mesh(
+    ribbon(-half, half, 6),
+    roadSurface(asphalt(false), -1)
+  );
+  const roadRight = (m: number) => half + extraAt(m);
+  const extraMesh = new THREE.Mesh(
+    ribbon((m) => half - (0.3 * extraAt(m)) / LANE_WIDTH_M, roadRight, 6),
+    roadSurface(asphalt(true), -2)
+  );
+  // A single continuous edge line follows the full shoulder through both tapers.
+  const rightPaint = new THREE.Mesh(
+    ribbon(
+      (m) =>
+        roadRight(m) -
+        THREE.MathUtils.lerp(0.2625, 0.26875, extraAt(m) / LANE_WIDTH_M),
+      (m) =>
+        roadRight(m) -
+        THREE.MathUtils.lerp(0.0625, 0.10078, extraAt(m) / LANE_WIDTH_M),
+      6
+    ),
+    roadSurface(null, -3, colour(pal.edge).getHex())
   );
   const kerbTex = tex(
     canvasTexture(4, 64, (c) => {
       c.fillStyle = pal.kerbA;
       c.fillRect(0, 0, 4, 32);
-      c.fillStyle = pal.kerbB;
+      c.fillStyle = dark ? '#dedfe9' : '#f1eee5';
       c.fillRect(0, 32, 4, 32);
     })
   );
-  const roadMat = keep(
-    new THREE.MeshBasicMaterial({
-      map: roadTex,
-      side: THREE.DoubleSide,
-      polygonOffset: true,
-      polygonOffsetFactor: -1,
-      polygonOffsetUnits: -1,
-    })
-  );
   const kerbMat = keep(
-    new THREE.MeshBasicMaterial({ map: kerbTex, side: THREE.DoubleSide })
+    new THREE.MeshBasicMaterial({
+      map: kerbTex,
+      vertexColors: true,
+      side: THREE.DoubleSide,
+    })
   );
+  const corners = track.segments.filter((g) => g.kind === 'corner');
+  const bendWeight = (m: number): number => {
+    const p = ((m % lapM) + lapM) % lapM;
+    return Math.max(
+      0,
+      ...corners.map((g) => {
+        const mid = (g.start + g.len / 2) / S_PER_M;
+        const d =
+          Math.min(Math.abs(p - mid), lapM - Math.abs(p - mid)) -
+          g.len / (2 * S_PER_M);
+        return 1 - THREE.MathUtils.smoothstep(d, 1, 14);
+      })
+    );
+  };
+  const shoulder = new THREE.Color(dark ? 0x62697c : 0x8795a3);
+  kerbMat.onBeforeCompile = (shader) => {
+    shader.uniforms.shoulder = { value: shoulder };
+    shader.fragmentShader =
+      'uniform vec3 shoulder;\n' +
+      shader.fragmentShader.replace(
+        '#include <color_fragment>',
+        'diffuseColor.rgb = mix(shoulder, diffuseColor.rgb, vColor.r) * vColor.g;'
+      );
+  };
   const snowMat = keep(
-    new THREE.MeshBasicMaterial({
-      color: colour(pal.snowA),
-      side: THREE.DoubleSide,
-      polygonOffset: true,
-      polygonOffsetFactor: 2,
-      polygonOffsetUnits: 2,
-    })
+    alpineSnow(
+      new THREE.Color(dark ? 0xc4cbe0 : 0xe8eff4),
+      new THREE.Color(dark ? 0x929fbc : 0xb7cddd)
+    )
   );
-  const half = ROAD_HALF_M;
-  const roadMesh = new THREE.Mesh(ribbon(-half, half, 0, 0, 6), roadMat);
-  // The extra lane (lane 4, beside lane 3) where the road has one: it opens over TAPER_M before
-  // it starts and closes over TAPER_M after it ends; the right-hand kerb and verges move out with it.
-  const extraLane = keep(
-    new THREE.MeshBasicMaterial({
-      map: tex(
-        canvasTexture(128, 256, (c) => {
-          c.fillStyle = pal.roadA;
-          c.fillRect(0, 0, 128, 256);
-          c.fillStyle = pal.lane;
-          c.fillRect(7, 0, 4, 256 / 3);
-          c.fillStyle = pal.edge;
-          c.fillRect(128 - 8, 0, 5, 256);
-        })
-      ),
-      side: THREE.DoubleSide,
-      polygonOffset: true,
-      polygonOffsetFactor: -2,
-      polygonOffsetUnits: -2,
-    })
-  );
-  const extraMesh = new THREE.Mesh(
-    ribbon(
-      (m) => half - (0.3 * extraAt(m)) / LANE_WIDTH_M,
-      (m) => half + extraAt(m),
-      0,
-      0,
-      6
-    ),
-    extraLane
-  );
-  const kerbL = new THREE.Mesh(ribbon(-half - KERB_M, -half, 0, 0, 8), kerbMat);
-  const kerbR = new THREE.Mesh(
-    ribbon(
-      (m) => half + extraAt(m),
-      (m) => half + KERB_M + extraAt(m),
-      0,
-      0,
-      8
-    ),
-    kerbMat
-  );
-  // The verges fall away from the road, so where a hairpin's legs come close the road stays on top.
-  // The snow banks fall 1.6 m in the first 8 m, then to 3 m down 26 m out.
+  const ribbons = [roadMesh, extraMesh, rightPaint];
   const e = half + KERB_M;
-  const vergeL = new THREE.Mesh(ribbon(-e - 8, -e, -1.6, -0.02, 50), snowMat);
-  const vergeR = new THREE.Mesh(
-    ribbon(
-      (m) => e + extraAt(m),
-      (m) => e + 8 + extraAt(m),
-      -0.02,
-      -1.6,
-      50
-    ),
-    snowMat
+  const vergeLat = (m: number, side: number, distance: number): number =>
+    side * (e + distance) + (side > 0 ? extraAt(m) : 0);
+  const snowOffsets = [0, 1.35, 7, 15, VERGE_M];
+  const snowHeight = (m: number, row: number): number => {
+    const { x, y: z } = pointAt(geo, m);
+    const relief =
+      Math.sin(x * 0.21 + z * 0.15) * 0.24 + Math.cos(z * 0.13) * 0.14;
+    return [-0.07, -0.22, -1.55 + relief, -2.95 + relief, VALLEY_Y - hill(m)][
+      row
+    ]!;
+  };
+  const vergeHeight = (m: number, distance: number): number => {
+    const row = snowOffsets.findIndex((d) => d > distance);
+    if (row < 0) return VALLEY_Y;
+    const t =
+      (distance - snowOffsets[row - 1]!) /
+      (snowOffsets[row]! - snowOffsets[row - 1]!);
+    return (
+      hill(m) +
+      THREE.MathUtils.lerp(snowHeight(m, row - 1), snowHeight(m, row), t)
+    );
+  };
+  const snowTones = [0.63, 0.74, 1, 0.9, 1].map((v) =>
+    new THREE.Color().setScalar(v)
   );
-  const farL = new THREE.Mesh(
-    ribbon(-e - VERGE_M, -e - 8, -3, -1.6, 50),
-    snowMat
+  const sides = [-1, 1];
+  const kerbPaint =
+    (shade: number) =>
+    (m: number): THREE.Color =>
+      new THREE.Color().setRGB(bendWeight(m), shade, 1);
+  const kerbs = sides.map((side): RibbonEdge[] => {
+    const edge = (m: number) => (side < 0 ? -half : roadRight(m));
+    return [
+      { lateral: edge, height: 0, paint: kerbPaint(1) },
+      {
+        lateral: (m) => edge(m) + side * 0.67,
+        height: 0.045,
+        paint: kerbPaint(1),
+      },
+      {
+        lateral: (m) => vergeLat(m, side, 0),
+        height: -0.07,
+        paint: kerbPaint(0.72),
+      },
+    ];
+  });
+  const banks = sides.map((side) =>
+    snowOffsets.map((distance, row): RibbonEdge => ({
+      lateral: (m) => vergeLat(m, side, distance),
+      height: (m) => snowHeight(m, row),
+      paint: () => snowTones[row]!,
+    }))
   );
-  const farR = new THREE.Mesh(
-    ribbon(
-      (m) => e + 8 + extraAt(m),
-      (m) => e + VERGE_M + extraAt(m),
-      -1.6,
-      -3,
-      50
-    ),
-    snowMat
+  ribbons.push(
+    new THREE.Mesh(ribbonGeometry(kerbs, 8), kerbMat),
+    new THREE.Mesh(ribbonGeometry(banks, 50), snowMat)
   );
-  const ribbons = [
-    roadMesh,
-    extraMesh,
-    kerbL,
-    kerbR,
-    vergeL,
-    vergeR,
-    farL,
-    farR,
-  ];
+  const ribbonIndices = ribbons.map((r) => r.geometry.index!.count / nSeg);
   for (const r of ribbons) {
     r.frustumCulled = false;
     scene.add(r);
   }
-  // Snow beyond the verges: a big plane under everything, following the camera.
-  const ground = new THREE.Mesh(
-    keep(new THREE.PlaneGeometry(2400, 2400)),
-    keep(new THREE.MeshBasicMaterial({ color: colour(pal.snowA) }))
-  );
-  ground.rotation.x = -Math.PI / 2;
-  scene.add(ground);
 
-  // ---- Far mountains: a ring around the camera, past the fog. ----
-  const ridge = new THREE.Group();
-  {
-    const rr = makeRng(`ridge:${track.seed}`);
-    const farC = colour(pal.ridgeFar);
-    const nearC = colour(pal.ridgeNear);
-    const snowC = colour(pal.ridgeSnow);
-    const parts: THREE.BufferGeometry[] = [];
-    for (let k = 0; k < 40; k++) {
-      const a = (k / 40) * Math.PI * 2 + rr.int(100) / 400;
-      const near = k % 2 === 1;
-      const r = near ? 900 : 1100;
-      const hgt = (near ? 70 : 120) + rr.int(near ? 50 : 110);
-      const wid = (near ? 110 : 150) + rr.int(60);
-      const x = Math.cos(a) * r;
-      const z = Math.sin(a) * r;
-      parts.push(
-        tint(
-          placed(
-            new THREE.ConeGeometry(wid, hgt, 4),
-            x,
-            hgt / 2 - 5,
-            z,
-            1,
-            1,
-            1,
-            rr.int(100) / 50
-          ),
-          near ? nearC : farC
-        )
-      );
-      if (!near && hgt > 160)
-        parts.push(
-          tint(
-            placed(
-              new THREE.ConeGeometry(wid * 0.3, hgt * 0.3, 4),
-              x,
-              hgt - hgt * 0.15 - 5,
-              z,
-              1,
-              1,
-              1,
-              rr.int(100) / 50
-            ),
-            snowC
-          )
-        );
-    }
-    const mesh = new THREE.Mesh(
-      keep(merged(parts)),
-      keep(new THREE.MeshBasicMaterial({ vertexColors: true, fog: false }))
-    );
-    ridge.add(mesh);
+  // Include all rendered laps, since the sampled course need not close to the exact metre.
+  const bounds = new THREE.Box3();
+  const roadSamples: { p: THREE.Vector3; halfWidth: number }[] = [];
+  for (let m = mStart; m <= mEnd; m += 2) {
+    const p = wp(m, extraAt(m) / 2);
+    roadSamples.push({ p, halfWidth: e + extraAt(m) / 2 });
+    bounds.expandByPoint(p);
   }
+  // Test the footprint against the swept shoulder, including neighboring straights and tapers.
+  const clearsRoad = (p: THREE.Vector3, radius: number): boolean => {
+    for (let i = 1; i < roadSamples.length; i++) {
+      const a = roadSamples[i - 1]!;
+      const b = roadSamples[i]!;
+      const dx = b.p.x - a.p.x;
+      const dz = b.p.z - a.p.z;
+      const x = p.x - a.p.x;
+      const z = p.z - a.p.z;
+      const t = THREE.MathUtils.clamp(
+        (x * dx + z * dz) / (dx * dx + dz * dz),
+        0,
+        1
+      );
+      const width = THREE.MathUtils.lerp(a.halfWidth, b.halfWidth, t);
+      if ((x - t * dx) ** 2 + (z - t * dz) ** 2 < (width + radius) ** 2)
+        return false;
+    }
+    return true;
+  };
+  const roadside = (
+    m: number,
+    side: number,
+    distance: number
+  ): THREE.Vector3 => {
+    const p = wp(m, vergeLat(m, side, distance));
+    p.y = vergeHeight(m, distance);
+    return p;
+  };
+  const centre = bounds.getCenter(new THREE.Vector3());
+  centre.y = VALLEY_Y;
+  const innerRadius =
+    Math.max(...roadSamples.map(({ p }) => p.distanceTo(centre))) +
+    e +
+    VERGE_M +
+    18;
+  const groundGeo = keep(new THREE.PlaneGeometry(2600, 2600));
+  groundGeo.rotateX(-Math.PI / 2);
+  groundGeo.setAttribute(
+    'color',
+    new THREE.Float32BufferAttribute(new Float32Array(12).fill(1), 3)
+  );
+  const ground = new THREE.Mesh(groundGeo, snowMat);
+  ground.position.copy(centre);
+  scene.add(ground);
+  const ridge = new THREE.Mesh(
+    keep(
+      alpineRidges(
+        track.seed,
+        centre,
+        innerRadius,
+        wp(0),
+        startHeading,
+        sunDir,
+        fogC,
+        dark
+      )
+    ),
+    keep(
+      new THREE.MeshBasicMaterial({
+        vertexColors: true,
+        fog: false,
+        side: THREE.DoubleSide,
+      })
+    )
+  );
   scene.add(ridge);
 
   // ---- Scenery: instanced low-poly props, refilled each frame with the ones near the camera. ----
@@ -516,15 +677,14 @@ export const createGlView = (
       })
     );
   const C = {
-    pine: colour(pal.pine),
-    pineHi: colour(pal.pineHi),
+    pine: new THREE.Color(0x243e38),
+    pineHi: new THREE.Color(0x36554a),
     snow: colour(pal.pineSnow),
     trunk: colour(pal.trunk),
     post: colour(pal.post),
-    lamp: colour(pal.lampHead),
     edge: colour(pal.edge),
-    chalet: colour(pal.chalet),
-    roof: colour(pal.chaletRoof),
+    chalet: new THREE.Color(dark ? 0x86543b : 0xa36946),
+    roof: new THREE.Color(0x35404c),
     window: colour(pal.window),
     bank: colour(pal.snowA),
   };
@@ -548,33 +708,71 @@ export const createGlView = (
       C.pineHi
     ),
   ]);
-  const lampGeo = merged([
-    tint(placed(new THREE.CylinderGeometry(0.1, 0.12, 6, 5), 0, 3, 0), C.post),
-    tint(placed(new THREE.BoxGeometry(1.7, 0.16, 0.16), 0.8, 6, 0), C.post),
-    tint(placed(new THREE.BoxGeometry(0.7, 0.22, 0.4), 1.4, 5.9, 0), C.lamp),
-  ]);
+  const roofSlope = Math.atan2(1.7, 3.5);
+  const gable = new THREE.Shape();
+  gable.moveTo(-3, 0);
+  gable.lineTo(3, 0);
+  gable.lineTo(0, 1.46);
+  gable.closePath();
+  const gableGeo = new THREE.ExtrudeGeometry(gable, {
+    depth: 8,
+    bevelEnabled: false,
+  });
+  gableGeo.rotateY(Math.PI / 2);
+  gableGeo.translate(-4, 3.45, 0);
   const chaletGeo = merged([
-    tint(placed(new THREE.BoxGeometry(9, 4.2, 6), 0, 2.1, 0), C.chalet),
-    tint(
-      placed(new THREE.BoxGeometry(1.4, 1.3, 0.1), -2.5, 2.6, 3.02),
-      C.window
-    ),
-    tint(
-      placed(new THREE.BoxGeometry(1.4, 1.3, 0.1), 2.5, 2.6, 3.02),
-      C.window
-    ),
-    tint(
-      placed(
-        new THREE.CylinderGeometry(0.01, 5.2, 3.6, 4, 1),
-        0,
-        6,
-        0,
-        1.25,
-        1,
-        0.85,
-        Math.PI / 4
-      ),
-      C.roof
+    tint(placed(new THREE.BoxGeometry(8.35, 1.5, 6.35), 0, -0.27, 0), C.roof),
+    tint(placed(new THREE.BoxGeometry(8, 3.15, 6), 0, 1.875, 0), C.chalet),
+    tint(gableGeo, C.chalet),
+    ...[-1, 1].flatMap((side) => {
+      const roof = new THREE.BoxGeometry(8.8, 0.23, 3.94).rotateX(
+        side * roofSlope
+      );
+      const cap = new THREE.BoxGeometry(8.64, 0.15, 3.87).rotateX(
+        side * roofSlope
+      );
+      return [
+        tint(placed(roof, 0, 4.32, side * 1.75), C.roof),
+        tint(placed(cap, 0, 4.5, side * 1.72), C.snow),
+        tint(
+          placed(
+            new THREE.BoxGeometry(1.42, 1.14, 0.11),
+            -2.02,
+            2.06,
+            side * 3.02
+          ),
+          C.roof
+        ),
+        tint(
+          placed(
+            new THREE.BoxGeometry(1.17, 0.86, 0.12),
+            -2.02,
+            2.06,
+            side * 3.06
+          ),
+          C.window
+        ),
+        tint(
+          placed(
+            new THREE.BoxGeometry(1.13, 2.05, 0.11),
+            1.4,
+            1.47,
+            side * 3.02
+          ),
+          C.trunk
+        ),
+      ];
+    }),
+  ]);
+  const rockGeo = tint(
+    placed(new THREE.IcosahedronGeometry(1, 0), 0, 0.26, 0, 1.35, 0.71, 0.92),
+    new THREE.Color(dark ? 0x515b76 : 0x596a7d)
+  );
+  const railGeo = merged([
+    tint(placed(new THREE.BoxGeometry(0.16, 0.24, 3), 0, 0.78, 0), C.roof),
+    tint(placed(new THREE.BoxGeometry(0.19, 0.055, 3), 0, 0.88, 0), C.post),
+    ...[-1.2, 1.2].map((z) =>
+      tint(placed(new THREE.BoxGeometry(0.13, 0.95, 0.14), 0, 0.33, z), C.roof)
     ),
   ]);
   const bankGeo = merged([
@@ -615,7 +813,7 @@ export const createGlView = (
     chevTex.anisotropy = maxAniso;
     keep(chevTex);
   }
-  const boardGeo = keep(new THREE.PlaneGeometry(2.2, 1.3));
+  const boardGeo = new THREE.PlaneGeometry(2.2, 1.3);
   const boardMat = keep(
     new THREE.MeshBasicMaterial({ map: chevTex, side: THREE.DoubleSide })
   );
@@ -624,142 +822,156 @@ export const createGlView = (
   const boards: Prop[] = [];
   {
     const prng = makeRng(`chase-props:${track.seed}`);
-    const tmpl: {
+    type Template = {
       m: number;
-      lat: number;
+      side: number;
+      distance: number;
       kind: Prop['kind'];
       size: number;
-      dir: number;
-    }[] = [];
-    // Grandstands line the start straight (both sides, 70 m before the line to 30 m after it).
-    const STANDS_FROM = -70;
-    const STANDS_TO = 30;
-    const nearLine = (m: number): boolean => {
-      if (!SCENERY.stands) return false;
-      const d = ((m % lapM) + lapM) % lapM;
-      return d > lapM + STANDS_FROM - 12 || d < STANDS_TO + 12;
+      yaw: number;
+      radius?: number;
     };
-    for (let m = STANDS_FROM; SCENERY.stands && m <= STANDS_TO; m += 11)
-      for (const side of [-1, 1])
-        tmpl.push({
-          m: (m + lapM) % lapM,
-          lat: side * (half + 9),
-          kind: 'stand',
-          size: 1,
-          dir: side,
-        });
-    for (let m = 0; m < lapM; m += 4) {
-      for (const side of [-1, 1]) {
-        const roll = prng.int(100);
-        if (roll < 38) continue;
-        const lat = side * (half + 4 + prng.int(260) / 10);
-        if (nearLine(m) && Math.abs(lat) < half + 18) continue;
-        const kind: Prop['kind'] =
-          roll < 60
-            ? 'pine'
-            : roll < 82
-              ? 'pineB'
-              : roll < 94
-                ? 'birch'
-                : 'bank';
-        tmpl.push({
-          m: m + prng.int(30) / 10,
-          lat,
-          kind,
-          size: 0.8 + prng.int(60) / 100,
-          dir: 1,
-        });
+    const tmpl: Template[] = [];
+    // The start approach stays open around the gantry and marshal hut.
+    for (const side of [-1, 1]) {
+      for (
+        let stand = 40 + prng.int(20);
+        stand < lapM - 28;
+        stand += 38 + prng.int(43)
+      ) {
+        const first = 6 + prng.int(7);
+        const trees: Prop['kind'][] = [
+          'pine',
+          'pineB',
+          'pine',
+          'pineB',
+          'birch',
+        ];
+        const treeCount = 5 + prng.int(4);
+        for (let k = 0; k < treeCount; k++) {
+          const kind = trees[prng.int(trees.length)]!;
+          tmpl.push({
+            m: stand + k * 3.8 + prng.next() * 2,
+            side,
+            distance: first + prng.next() * 12,
+            kind,
+            size: 0.74 + prng.next() * 0.46,
+            yaw: prng.next() * Math.PI * 2,
+            radius: 2.6,
+          });
+        }
+        if (prng.next() < 0.6)
+          for (let k = 0; k < 3; k++)
+            tmpl.push({
+              m: stand - 9 + k * 2.7,
+              side,
+              distance: 4 + prng.next() * 4,
+              kind: k === 2 ? 'bank' : 'rock',
+              size: 0.55 + prng.next() * 0.55,
+              yaw: prng.next() * Math.PI * 2,
+              radius: k === 2 ? 3 : 1.6,
+            });
       }
     }
-    for (let m = 6; m < lapM; m += 34 + prng.int(8)) {
-      const side = prng.int(2) === 0 ? -1 : 1;
-      tmpl.push({
-        m,
-        lat: side * (half + 2),
-        kind: 'lamp',
-        size: 1,
-        dir: side,
-      });
-    }
-    for (let k = 0; k < 3; k++) {
-      const m = prng.int(Math.floor(lapM));
-      const side = prng.int(2) === 0 ? -1 : 1;
-      tmpl.push({
-        m,
-        lat: side * (half + 16 + prng.int(10)),
-        kind: 'chalet',
-        size: 1,
-        dir: side,
-      });
-    }
-    for (const g of track.segments) {
-      if (g.kind !== 'corner') continue;
-      const a = g.start / S_PER_M - 14;
-      const b = (g.start + g.len) / S_PER_M - 4;
-      const side = g.dir === 'R' ? -1 : 1;
-      for (let m = a; m < b; m += 7)
-        tmpl.push({
-          m,
-          lat: side * (half + KERB_M + 0.9),
-          kind: 'chevron',
+    const hut = [1, -1]
+      .flatMap((side) =>
+        [18, 12, 24, -10].map((m): Template => ({
+          m: (m + lapM) % lapM,
+          side,
+          distance: 7.8,
+          kind: 'chalet',
           size: 1,
-          dir: g.dir === 'R' ? 1 : -1,
+          yaw: Math.PI / 2,
+          radius: 5.5,
+        }))
+      )
+      .find((t) => clearsRoad(roadside(t.m, t.side, t.distance), t.radius!));
+    if (hut) tmpl.push(hut);
+    const openingBend = corners[0];
+    if (openingBend) {
+      const side = openingBend.dir === 'R' ? -1 : 1;
+      const start = openingBend.start / S_PER_M;
+      for (let i = 0; i < 5; i++)
+        tmpl.push({
+          m: start - 9 + i * 5.2,
+          side,
+          distance: 19 + prng.next() * 5,
+          kind: i % 2 ? 'pine' : 'pineB',
+          size: 0.8 + prng.next() * 0.32,
+          yaw: prng.next() * Math.PI * 2,
+          radius: 2.65,
         });
     }
-    // Road points on every lap, to keep scenery off any stretch of road (hairpin legs come close).
-    const roadPts: { x: number; z: number; m: number }[] = [];
-    for (let m = mStart; m <= mEnd; m += 2) {
-      const p = pointAt(geo, m);
-      roadPts.push({ x: p.x, z: p.y, m });
+    for (const g of corners) {
+      const start = g.start / S_PER_M;
+      const end = (g.start + g.len) / S_PER_M;
+      const side = g.dir === 'R' ? -1 : 1;
+      for (let m = start - 14; m < end - 4; m += 7)
+        tmpl.push({
+          m,
+          side,
+          distance: 0.9,
+          kind: 'chevron',
+          size: g.dir === 'R' ? 1 : -1,
+          yaw: 0,
+        });
+      if (g.len / S_PER_M < 15) continue;
+      for (let m = start + 2; m < Math.min(end - 2, start + 23); m += 3.1)
+        tmpl.push({
+          m,
+          side,
+          distance: 2.15,
+          kind: 'rail',
+          size: 1,
+          yaw: 0,
+          radius: 0.42,
+        });
     }
-    const clear = (x: number, z: number, r: number, m: number): boolean =>
-      roadPts.every(
-        (q) =>
-          Math.abs(q.m - m) < 6 ||
-          (q.x - x) * (q.x - x) + (q.z - z) * (q.z - z) >
-            (half + KERB_M + 1.2 + r) ** 2
-      );
-    for (let lap = -1; lap <= 3; lap++) {
-      for (const t of tmpl) {
-        const m = t.m + lap * lapM;
-        if (m < mStart + 2 || m > mEnd - 2) continue;
-        // Props on the right stand back from the extra lane where there is one.
-        const p = wp(m, t.lat > 0 ? t.lat + extraAt(m) : t.lat);
-        const r =
-          t.kind === 'chalet' || t.kind === 'stand'
-            ? 6
-            : t.kind === 'pine' || t.kind === 'pineB'
-              ? 2
-              : 0.5;
-        if (t.kind !== 'chevron' && !clear(p.x, p.z, r, m)) continue;
-        const h = headingAt(m);
-        const mat = new THREE.Matrix4();
-        if (t.kind === 'chevron') {
-          // Boards face back down the road, toward the cars; mirrored for left-hand corners.
-          const q = new THREE.Quaternion().setFromEuler(
-            new THREE.Euler(0, -h, 0)
+    // Choose fixtures once, and use the same positions and orientations relative to each lap.
+    const positions = (t: Template, m: number) => {
+      const p = roadside(m, t.side, t.distance);
+      const yaw = -headingAt(m) + t.yaw;
+      return { p, yaw };
+    };
+    for (const t of tmpl) {
+      const copies = [-1, 0, 1, 2, 3]
+        .map((lap) => t.m + lap * lapM)
+        .filter((m) => m >= mStart + 2 && m <= mEnd - 2);
+      if (
+        t.radius !== undefined &&
+        copies.some((m) => {
+          const { p, yaw } = positions(t, m);
+          const r = t.radius!;
+          if (!clearsRoad(p, r)) return true;
+          if (t.kind !== 'rail') return false;
+          // The beam is straight even where the verge curves. Check its actual endpoints.
+          const axis = new THREE.Vector3(
+            Math.sin(yaw) * 1.5,
+            0,
+            Math.cos(yaw) * 1.5
           );
-          mat.compose(
-            new THREE.Vector3(p.x, p.y, p.z),
-            q,
-            new THREE.Vector3(t.dir, 1, 1)
+          return (
+            !clearsRoad(p.clone().add(axis), r) ||
+            !clearsRoad(p.clone().sub(axis), r)
           );
-          boards.push({ m, kind: 'chevron', matrix: mat });
-          continue;
-        }
-        // Lamps and stands face the road (their +x toward it).
-        const yaw =
-          t.kind === 'lamp' || t.kind === 'stand'
-            ? -h + (t.dir > 0 ? Math.PI : 0)
-            : t.kind === 'chalet'
-              ? -h
-              : prng.int(628) / 100;
-        mat.compose(
-          new THREE.Vector3(p.x, p.y - 0.05, p.z),
-          new THREE.Quaternion().setFromEuler(new THREE.Euler(0, yaw, 0)),
-          new THREE.Vector3(t.size, t.size, t.size)
+        })
+      )
+        continue;
+      for (const m of copies) {
+        const { p, yaw } = positions(t, m);
+        const q = new THREE.Quaternion().setFromEuler(
+          new THREE.Euler(0, yaw, 0)
         );
-        props.push({ m, kind: t.kind, matrix: mat });
+        const matrix = new THREE.Matrix4();
+        if (t.kind === 'chevron') {
+          matrix.compose(p, q, new THREE.Vector3(t.size, 1, 1));
+          boards.push({ m, kind: t.kind, matrix });
+        } else {
+          p.y -=
+            t.kind === 'rail' || t.kind === 'chalet' ? 0.06 : 0.22 * t.size;
+          matrix.compose(p, q, new THREE.Vector3().setScalar(t.size));
+          props.push({ m, kind: t.kind, matrix });
+        }
       }
     }
     props.sort((a, b) => a.m - b.m);
@@ -770,7 +982,7 @@ export const createGlView = (
     mat: THREE.Material,
     n: number
   ): THREE.InstancedMesh => {
-    const im = new THREE.InstancedMesh(keep(g), mat, n);
+    const im = keep(new THREE.InstancedMesh(keep(g), mat, n));
     im.count = 0;
     im.frustumCulled = false;
     scene.add(im);
@@ -781,11 +993,11 @@ export const createGlView = (
     pine: instanced(pineGeo, propMat, 300),
     pineB: instanced(pineGeo.clone(), propMat, 200),
     birch: instanced(birchGeo, propMat, 120),
-    lamp: instanced(lampGeo, propMat, 40),
     chalet: instanced(chaletGeo, propMat, 8),
     bank: instanced(bankGeo, propMat, 80),
     chevron: instanced(postGeo, propMat, 80),
-    stand: instanced(new THREE.BufferGeometry(), propMat, 40),
+    rock: instanced(rockGeo, propMat, 80),
+    rail: instanced(railGeo, propMat, 160),
   };
   // Models from the packs replace the drawn shapes as they arrive (shared by every view: not ours
   // to dispose).
@@ -795,8 +1007,6 @@ export const createGlView = (
       [pools.pineB, geos.pineB],
       [pools.birch, geos.birch],
       [pools.bank, geos.bank],
-      [pools.lamp, geos.lamp],
-      [pools.stand, geos.stand],
     ];
     for (const [im, g] of swaps) if (g) im.geometry = g;
   });
@@ -893,39 +1103,81 @@ export const createGlView = (
     }),
     false
   );
-  const banner = canvasTexture(512, 64, (c) => {
-    c.fillStyle = pal.banner;
-    c.fillRect(0, 0, 512, 64);
-    c.fillStyle = pal.bannerText;
-    c.font = '900 44px system-ui, sans-serif';
+  const banner = canvasTexture(384, 64, (c) => {
+    c.fillStyle = '#283744';
+    c.fillRect(0, 0, 384, 64);
+    c.fillStyle = '#8293a1';
+    c.fillRect(0, 0, 384, 3);
+    c.fillRect(0, 61, 384, 3);
+    c.fillStyle = '#f1f3eb';
+    c.font = '800 43px system-ui, sans-serif';
     c.textAlign = 'center';
     c.textBaseline = 'middle';
-    c.fillText('SLIPSTREAM', 256, 34);
+    c.fillText('SLIPSTREAM', 192, 34);
   });
   if (banner) keep(banner);
-  const bannerMat = keep(new THREE.MeshBasicMaterial({ map: banner }));
+  const bannerMat = keep(
+    new THREE.MeshBasicMaterial({ map: banner, side: THREE.DoubleSide })
+  );
+  const plaqueGeo = keep(new THREE.PlaneGeometry(7.1, 1.18));
   const gantryMat = lit();
+  const gantryM = 1;
+  const left = -e - 2.3;
+  const right = e + 2.3 + extraAt(gantryM);
+  const span = right - left;
+  const mid = (right + left) / 2;
+  const beamY = 6.1;
+  const fixture = keep(
+    merged([
+      tint(
+        placed(new THREE.BoxGeometry(span + 0.55, 0.42, 0.39), mid, beamY, 0),
+        C.roof
+      ),
+      ...[-1, 1].map((side) =>
+        tint(
+          placed(
+            new THREE.BoxGeometry(0.66, 0.22, 0.46),
+            mid + side * 4.5,
+            beamY - 0.29,
+            0
+          ),
+          new THREE.Color(0x252b34)
+        )
+      ),
+    ])
+  );
+  const leg = keep(tint(new THREE.BoxGeometry(0.32, 1, 0.38), C.roof));
+  const footing = keep(tint(new THREE.BoxGeometry(0.65, 0.47, 0.66), C.post));
   for (let lap = -1; lap <= 3; lap++) {
     const m = lap * lapM;
     const line = decal(m, m + 2, -half, half, chequer, 0.03, 1);
     scene.add(line);
     fixed.push({ m, obj: line });
-    const g = new THREE.Group();
-    const span = 2 * (half + 1.4);
-    const post = keep(tint(new THREE.BoxGeometry(0.5, 7.6, 0.5), C.post));
-    const l = new THREE.Mesh(post, gantryMat);
-    l.position.set(-span / 2, 3.8, 0);
-    const r = new THREE.Mesh(post, gantryMat);
-    r.position.set(span / 2, 3.8, 0);
-    const b = new THREE.Mesh(
-      keep(new THREE.BoxGeometry(span + 0.5, 1.5, 0.4)),
-      bannerMat
+
+    const centreM = m + gantryM;
+    const p = wp(centreM);
+    const yaw = -headingAt(centreM);
+    const axis = new THREE.Vector3(Math.cos(yaw), 0, -Math.sin(yaw));
+    const feet = [left, right].map((lat) =>
+      p.clone().addScaledVector(axis, lat)
     );
-    b.position.set(0, 7.1, 0);
-    g.add(l, r, b);
-    const p = wp(m + 1);
+    if (feet.some((foot) => !clearsRoad(foot, 0.51))) continue;
+    const g = new THREE.Group();
+    g.add(new THREE.Mesh(fixture, gantryMat));
+    const plaque = new THREE.Mesh(plaqueGeo, bannerMat);
+    plaque.position.set(mid, beamY, 0.225);
+    g.add(plaque);
+    for (const lat of [left, right]) {
+      const base = vergeHeight(centreM, 2.3) - p.y;
+      const post = new THREE.Mesh(leg, gantryMat);
+      post.scale.y = beamY - base;
+      post.position.set(lat, (beamY + base) / 2, 0);
+      const foot = new THREE.Mesh(footing, gantryMat);
+      foot.position.set(lat, base + 0.08, 0);
+      g.add(post, foot);
+    }
     g.position.copy(p);
-    g.rotation.y = -headingAt(m);
+    g.rotation.y = yaw;
     scene.add(g);
     fixed.push({ m, obj: g });
   }
@@ -1237,7 +1489,7 @@ export const createGlView = (
   const geosOf = (id: CarModelId): CarGeos | null => carGeos(id);
   const shadowTex = canvasTexture(64, 64, (c) => {
     const g = c.createRadialGradient(32, 32, 4, 32, 32, 32);
-    g.addColorStop(0, 'rgba(0,0,0,0.55)');
+    g.addColorStop(0, 'rgba(7,11,18,0.65)');
     g.addColorStop(1, 'rgba(0,0,0,0)');
     c.fillStyle = g;
     c.fillRect(0, 0, 64, 64);
@@ -1253,11 +1505,22 @@ export const createGlView = (
   );
   const shadowGeo = keep(new THREE.PlaneGeometry(CAR_W * 1.5, carL * 1.15));
   shadowGeo.rotateX(-Math.PI / 2);
+  const reflections = keep(carReflections(dark));
   const detailMat = keep(
-    new THREE.MeshLambertMaterial({ color: 0xffffff, vertexColors: true })
+    new THREE.MeshPhongMaterial({
+      vertexColors: true,
+      specular: 0x202328,
+      shininess: 28,
+    })
   );
   const glassMat = keep(
-    new THREE.MeshBasicMaterial({ color: colour(pal.glass) })
+    new THREE.MeshBasicMaterial({
+      color: colour(pal.glass).multiplyScalar(0.7),
+      vertexColors: true,
+      envMap: reflections,
+      combine: THREE.MixOperation,
+      reflectivity: dark ? 0.12 : 0.14,
+    })
   );
   const headMat = keep(
     new THREE.MeshBasicMaterial({ color: colour(pal.headlight) })
@@ -1275,20 +1538,46 @@ export const createGlView = (
   );
   const FADE_DEPTH = 5;
   const FADE_COLOUR = 6;
+  // From the shaded lower edge to a warm internal reflector and the lens's upper lip.
+  const lensRows = [
+    [153, 85, 100],
+    [204, 139, 151],
+    [224, 172, 181],
+    [229, 188, 180],
+    [235, 190, 166],
+    [255, 242, 192],
+    [240, 218, 183],
+    [177, 108, 120],
+  ];
+  const lensMap = keep(
+    new THREE.DataTexture(
+      new Uint8Array(lensRows.flatMap((rgb) => [...rgb, 255])),
+      1,
+      lensRows.length
+    )
+  );
+  lensMap.magFilter = lensMap.minFilter = THREE.LinearFilter;
+  lensMap.needsUpdate = true;
+  const runningLight = colour(pal.tail).multiplyScalar(1.54);
+  const brakeLight = colour(pal.brake);
   const makeCar = (model: CarModelId, geos: CarGeos): CarObj => {
     const g = new THREE.Group();
-    // Paint with a little gloss, so the body reads as a car's and not as plastic.
     const body = keep(
       new THREE.MeshPhongMaterial({
-        color: 0xffffff,
-        specular: 0x3a3a3a,
-        shininess: 48,
+        vertexColors: true,
+        specular: 0x3c3e42,
+        shininess: 38,
+        envMap: reflections,
+        combine: THREE.AddOperation,
+        reflectivity: dark ? 0.026 : 0.034,
         transparent: true,
       })
     );
     const tail = keep(
       new THREE.MeshBasicMaterial({
-        color: colour(pal.tail),
+        color: runningLight,
+        map: lensMap,
+        vertexColors: true,
         transparent: true,
       })
     );
@@ -1578,8 +1867,7 @@ export const createGlView = (
     camLook.lerp(look, ease(0.35, dt));
     camera.position.copy(camPos);
     camera.lookAt(camLook);
-    ground.position.set(camPos.x, -5, camPos.z);
-    ridge.position.set(camPos.x, ground.position.y, camPos.z);
+    sky.position.copy(camPos);
 
     // What's near enough to draw.
     // Exactly one lap: up to AHEAD_M in front and the rest of the loop behind, each place once.
@@ -1587,8 +1875,10 @@ export const createGlView = (
     const m1 = focus + AHEAD_M;
     const s0 = segOf(m0);
     const s1 = segOf(m1);
-    for (const r of ribbons)
-      r.geometry.setDrawRange(s0 * 6, Math.max(0, s1 - s0) * 6);
+    for (const [i, r] of ribbons.entries()) {
+      const count = ribbonIndices[i]!;
+      r.geometry.setDrawRange(s0 * count, Math.max(0, s1 - s0) * count);
+    }
     fillProps(m0, m1);
     for (const x of fixed) x.obj.visible = x.m < m1 && (x.to ?? x.m) >= m0;
     for (const c of crates) {
@@ -1656,7 +1946,7 @@ export const createGlView = (
       }
       for (const d of o.depth) d.visible = op < 1;
       for (const m of o.parts) m.renderOrder = op < 1 ? FADE_COLOUR : 0;
-      o.tail.color.copy(colour(c.braking ? pal.brake : pal.tail));
+      o.tail.color.copy(c.braking ? brakeLight : runningLight);
       o.g.visible = true;
       const p = poseOf(c, dt);
       const mid = c.s / S_PER_M - carL / 2;
