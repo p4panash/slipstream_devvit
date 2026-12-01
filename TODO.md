@@ -64,6 +64,8 @@
   (`?view=champions`); its button leaves the results. Ideas for when it comes back: a TV-style
   broadcast (timing tower, podium), "Race the champions" (you start behind the top 5), and a post
   at day rollover with yesterday's champions.
+- **Day difficulty** (the user, 2 Dec): harder days drop driving aids, starting with the BRAKE
+  label over the brake band (`gl.ts`, the overlay), then maybe the band itself.
 
 ## Open
 

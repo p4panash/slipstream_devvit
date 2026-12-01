@@ -43,10 +43,10 @@ const ENV =
     ? 'dusk'
     : 'day';
 
-/** Five red lights, one every half second, then all out: go. */
-const LIGHTS = 5;
-const LIGHT_MS = 500;
-const HOLD_MS = 700;
+/** The start lights, a traffic light: red, then yellow, then green: go. */
+const LAMPS = ['red', 'yellow', 'green'];
+/** Red and yellow each stay on this long. */
+const LIGHT_MS = 1000;
 
 type Phase =
   | { k: 'grid' }
@@ -348,21 +348,18 @@ export const App = ({ pack, online }: { pack: DayPack; online: boolean }) => {
     setPhase({ k: 'count', n: 1 });
   }, [online, nextRanked]);
 
-  // The start lights: one more every half second, then all out and go.
+  // The start lights: red, yellow, then green and go.
   useEffect(() => {
     if (phase.k !== 'count') return;
     sfx.beep(false);
-    const id = window.setTimeout(
-      () => {
-        if (phase.n < LIGHTS) setPhase({ k: 'count', n: phase.n + 1 });
-        else {
-          sfx.beep(true);
-          setGo(true);
-          setPhase({ k: 'race' });
-        }
-      },
-      phase.n < LIGHTS ? LIGHT_MS : HOLD_MS
-    );
+    const id = window.setTimeout(() => {
+      if (phase.n < LAMPS.length - 1) setPhase({ k: 'count', n: phase.n + 1 });
+      else {
+        sfx.beep(true);
+        setGo(true);
+        setPhase({ k: 'race' });
+      }
+    }, LIGHT_MS);
     return () => window.clearTimeout(id);
   }, [phase]);
   useEffect(() => {
@@ -554,8 +551,14 @@ export const App = ({ pack, online }: { pack: DayPack; online: boolean }) => {
       {(phase.k === 'count' || go) && (
         <div className="lights" data-go={go ? 1 : 0} aria-live="assertive">
           <div className="lights-row">
-            {Array.from({ length: LIGHTS }, (_, i) => (
-              <i key={i} data-on={phase.k === 'count' && i < phase.n ? 1 : 0} />
+            {LAMPS.map((c, i) => (
+              <i
+                key={c}
+                data-c={c}
+                data-on={
+                  (phase.k === 'count' ? i === phase.n - 1 : i === 2) ? 1 : 0
+                }
+              />
             ))}
           </div>
           {go && <b className="go">Go!</b>}

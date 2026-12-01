@@ -2148,6 +2148,41 @@ export const createGlView = (
       }
       tctx.restore();
     }
+    // BRAKE over your lane's brake band, so it reads at a glance. (Harder days may drop it.)
+    // It fades as the band reaches your car's nose, so it's never drawn over the car.
+    const labelA = bl ? Math.min(1, (bl.m - 1.6 - meS / S_PER_M - 1) / 6) : 0;
+    if (bl && labelA > 0) {
+      const lat = latOf(bl.lane * 100);
+      const hw = LANE_WIDTH_M / 2;
+      const a = toScreen(bl.m - 0.8, lat - hw, 0);
+      const b = toScreen(bl.m - 0.8, lat + hw, 0);
+      if (a.ok && b.ok && a.y > 64 && a.y < h - 70) {
+        const lane = Math.hypot(b.x - a.x, b.y - a.y);
+        const size = Math.max(10, Math.min(22, lane * 0.26));
+        const x = (a.x + b.x) / 2;
+        const y = (a.y + b.y) / 2 - size * 0.9;
+        tctx.save();
+        tctx.font = `italic 800 ${size}px 'Barlow Condensed', system-ui, sans-serif`;
+        tctx.textAlign = 'center';
+        tctx.textBaseline = 'middle';
+        const tw = tctx.measureText('BRAKE').width + size * 0.9;
+        tctx.globalAlpha =
+          labelA * (bl.urgent ? 0.8 + 0.2 * Math.sin(f.time * 8) : 1);
+        tctx.fillStyle = pal.brakeBand;
+        tctx.beginPath();
+        tctx.roundRect(
+          x - tw / 2,
+          y - size * 0.62,
+          tw,
+          size * 1.24,
+          size * 0.3
+        );
+        tctx.fill();
+        tctx.fillStyle = '#fff';
+        tctx.fillText('BRAKE', x, y + size * 0.04);
+        tctx.restore();
+      }
+    }
     if (f.showTags) drawTags(tctx, w, h, f, meS, toScreen);
   };
 
