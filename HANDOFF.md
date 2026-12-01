@@ -38,11 +38,13 @@ Plan and the user's decisions: `plans/ui-overhaul.md`. Done in this pass:
 Testers found the hints unclear, and on desktop the racing-line hint ("← for the racing line") kept coming back. Now only the three controls, each a big card: a moving hand (touch) or the keys (desktop), the action in big letters, and a short why.
 
 - **Change lane** (`lanes`, a new id: old `lane` flags are ignored): 2 s after GO on the start straight ("Find a gap and pass the cars ahead"), or the first time you're held behind a car for 0.75 s ("Stuck behind a car? Pull out and pass"). Any lane change counts as done.
-- **Brake**: the first braking point on lap 1 (the pace note's amber warning); it takes over from the lane hint.
+- **Brake**: the first braking point on lap 1 (the pace note's amber warning). Not within 1 s of the corner (it would only flash).
 - **Drop a trap**: when you pick one up.
 - **Slingshot** (`sling`, added back 2 Dec at the user's request): when you're drafting and the slingshot is ready ("Change lane to slingshot"); firing it is done.
 - **Brake, again:** every second corner you slide wide at (or into the snow) in a race brings the brake hint back at the next braking point, on any lap, even if it's done ("You slid wide: brake earlier, before the red band"). These don't count toward the twice-a-session cap.
-- Gone: the racing-line, slingshot and boxed-in hints. A hint not acted on shows at most twice a **session** (was per race). Phone: the card is under your car; a wide screen: beside the road on the right.
+- **A queue, never a cut-off** (user feedback 2 Dec: hints overlapped and dismissed each other): a hint due while another is up (or in the 1 s quiet after one) waits in `HintState.queue`, in the order it came due (braking first), and shows after, if it still makes sense then (re-checked). While the brake hint is still to come, no other hint starts if a braking point is within about 3 s at full speed, so the brake hint isn't stuck behind one.
+- **Done stays a moment:** when you do the action, the card stays 1.5 s, green with a tick and a well done ("Nice braking: do it before every red band"; `HintStep.ok`, `data-ok` on `.hint`), then goes. A hint that goes without being done rests 10 s before it can come back.
+- Gone: the racing-line and boxed-in hints. A hint not acted on shows at most twice a **session** (was per race). Phone: the card is under your car; a wide screen: beside the road on the right.
 - How to play lines: change lane, brake, slipstream, traps, real redditors.
 - **Testing resets** (post menu, moderators): "Reset my race today" (`resetMyRace`: off the board and out of later fields, car's day cleared; the run stays in `ss:recs` and the attempt count stays, so the next run gets a new id) and "Reset my tutorials" (`resetMyHints`: every `hint:*` flag). Close and reopen the post after either. Local glimpse: `?reset=hints`.
 

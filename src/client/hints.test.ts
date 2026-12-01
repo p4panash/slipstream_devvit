@@ -64,9 +64,58 @@ describe('hints', () => {
     expect(done).toContain('brake');
   });
 
-  test('braking takes over from the lane hint', () => {
-    const { seq } = drive([], (_s, tick) => (tick > 60 * 15 ? 'stop' : []));
-    expect(seq.slice(0, 2)).toEqual(['lanes', 'brake']);
+  test('a hint never cuts another off: each goes before the next comes', () => {
+    // Flat out, nothing done yet: several hints come due, close together.
+    const r = createRace(track, field, undefined, 1);
+    const st = newHintState();
+    let prev: HintId | null = null;
+    const seq: HintId[] = [];
+    while (r.me.finishTick < 0) {
+      step(r, []);
+      const h = stepHints(st, r, new Set());
+      if (h.show && prev && h.show !== prev)
+        throw new Error(`${prev} cut off by ${h.show}`);
+      if (h.show && h.show !== prev) seq.push(h.show);
+      prev = h.show;
+    }
+    expect(new Set(seq).size).toBeGreaterThanOrEqual(2);
+  });
+
+  test('a hint due while another is up waits in the queue, then shows', () => {
+    const r = createRace(track, [], undefined, 1);
+    const st = newHintState();
+    const seen = new Set<HintId>(['brake', 'sling']);
+    const seq: HintId[] = [];
+    let prev: HintId | null = null;
+    while (r.me.finishTick < 0 && r.tick < 60 * 30) {
+      step(r, []);
+      const h = stepHints(st, r, seen);
+      // A trap picked up while the lane hint is up.
+      if (h.show === 'lanes' && r.tick === st.since + 30) r.me.trap = true;
+      if (h.show && h.show !== prev) seq.push(h.show);
+      prev = h.show;
+      if (seq.length === 2) break;
+    }
+    expect(seq).toEqual(['lanes', 'trap']);
+  });
+
+  test('done, the card stays a moment, ticked, then goes', () => {
+    let at = -1;
+    const frames: { show: HintId | null; ok: boolean; tick: number }[] = [];
+    const r = createRace(track, [], undefined, 1);
+    const st = newHintState();
+    while (r.tick < 60 * 30) {
+      step(r, at >= 0 && r.tick > at ? ['B'] : []);
+      const h = stepHints(st, r, new Set(['lanes']));
+      if (h.show === 'brake' && at < 0) at = r.tick;
+      if (at >= 0) frames.push({ show: h.show, ok: h.ok, tick: r.tick });
+      if (at >= 0 && !h.show) break;
+    }
+    const ok = frames.filter((f) => f.ok);
+    expect(ok.length).toBeGreaterThanOrEqual(60);
+    expect(ok.every((f) => f.show === 'brake')).toBe(true);
+    expect(frames[frames.length - 1]?.show).toBeNull();
+    expect(hintHtml('brake', 'touch', 'start', true)).toContain('Nice braking');
   });
 
   test('hints already done on this platform never show', () => {

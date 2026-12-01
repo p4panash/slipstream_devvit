@@ -450,6 +450,38 @@ button:disabled {
   opacity: 1;
   transform: none;
 }
+/* Done: the card turns green with a tick drawn in, for a moment. */
+.hint[data-ok='1'] {
+  border-color: var(--good);
+}
+.hint[data-ok='1'] .hint-art {
+  background: color-mix(in srgb, var(--good) 16%, transparent);
+  animation: h-ok 0.35s cubic-bezier(0.2, 1.6, 0.4, 1);
+}
+.tick {
+  width: 96px;
+  height: 64px;
+}
+.tick path {
+  fill: none;
+  stroke: var(--good);
+  stroke-width: 7;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  stroke-dasharray: 50;
+  stroke-dashoffset: 50;
+  animation: tick-draw 0.3s 0.05s ease-out forwards;
+}
+@keyframes h-ok {
+  from {
+    transform: scale(0.8);
+  }
+}
+@keyframes tick-draw {
+  to {
+    stroke-dashoffset: 0;
+  }
+}
 .hint-art {
   flex: none;
   display: grid;
@@ -1357,8 +1389,13 @@ button:disabled {
   .hk .kc,
   .pn-brake,
   .meter-label,
-  .trap-slot {
+  .trap-slot,
+  .hint[data-ok='1'] .hint-art,
+  .tick path {
     animation: none !important;
+  }
+  .tick path {
+    stroke-dashoffset: 0;
   }
   .finish-flag {
     display: none;

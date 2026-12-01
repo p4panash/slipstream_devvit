@@ -315,6 +315,7 @@ export const Stage = ({
     const hintSt: HintState = newHintState(hintRef.current.shown);
     let hintShown: HintId | null = null;
     let hintWhy = hintSt.why;
+    let hintOk = false;
     const banner = (text: string, ms: number): void => {
       const b = bannerEl.current;
       if (!b) return;
@@ -678,19 +679,29 @@ export const Stage = ({
           splitUntil = 0;
           hudSplit.current.textContent = '';
         }
-        // Hints: one at a time, at their moment, gone when done.
+        // Hints: one at a time, at their moment; done, ticked for a moment, then gone.
         const hc = hintRef.current;
         if (hc.on && m.started && !m.frozen && !m.driver) {
           const hs = stepHints(hintSt, r, hc.seen);
           if (hs.done) hc.onDone(hs.done);
-          if (hs.show !== hintShown || (hs.show && hintSt.why !== hintWhy)) {
+          if (
+            hs.show !== hintShown ||
+            (hs.show && (hintSt.why !== hintWhy || hs.ok !== hintOk))
+          ) {
             hintShown = hs.show;
             hintWhy = hintSt.why;
+            hintOk = hs.ok;
             const el = hintEl.current;
             if (el) {
               if (hs.show) {
-                el.innerHTML = hintHtml(hs.show, hc.platform, hintSt.why);
+                el.innerHTML = hintHtml(
+                  hs.show,
+                  hc.platform,
+                  hintSt.why,
+                  hs.ok
+                );
                 el.dataset.hint = hs.show;
+                el.dataset.ok = hs.ok ? '1' : '0';
                 el.classList.add('show');
               } else el.classList.remove('show');
             }
