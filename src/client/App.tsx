@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { makeDriver } from '../shared/driver';
 import { LANES, LAPS, S_PER_M } from '../shared/physics';
 import type { DayPack, SubmitResult } from '../shared/api';
+import type { CarDayTally } from '../shared/verify';
 import type { Day } from '../shared/pool';
 import { asGhost, expertSkill, placeField, topRuns } from '../shared/pool';
 import type { InputKey, Placed, Recording } from '../shared/recording';
@@ -19,7 +20,7 @@ import { displayName, raceStory } from '../shared/story';
 import { corners, makeTrack, nextCorner } from '../shared/track';
 import type { Scene } from './frame';
 import { lineup } from '../shared/lineup';
-import { sendRun } from './net';
+import { sendRun, startRace } from './net';
 import { isMuted, setMuted, sfx, unlock } from './sound';
 import { Stage } from './Stage';
 import { colourFor, isMine } from './visuals';
@@ -260,6 +261,7 @@ export const App = ({ pack, online }: { pack: DayPack; online: boolean }) => {
 
   const begin = (): void => {
     unlock();
+    if (online) startRace();
     setPhase({ k: 'count', n: 3 });
   };
   useEffect(() => {
@@ -282,11 +284,12 @@ export const App = ({ pack, online }: { pack: DayPack; online: boolean }) => {
       if (e.key !== 'Enter' || e.repeat) return;
       e.preventDefault();
       unlock();
+      if (online) startRace();
       setPhase({ k: 'count', n: 3 });
     };
     window.addEventListener('keydown', kd);
     return () => window.removeEventListener('keydown', kd);
-  }, [phase.k]);
+  }, [phase.k, online]);
 
   const preStart = (k: InputKey): void => {
     setStartLane((l) =>
@@ -396,6 +399,19 @@ export const App = ({ pack, online }: { pack: DayPack; online: boolean }) => {
             {ghosts.length > 0 &&
               ` The see-through ghost${ghosts.length === 1 ? ' is' : 's are'} today's top ${ghosts.length === 1 ? 'run' : ghosts.length}, starting with you.`}
           </p>
+          {pack.me.yesterday && (
+            <p className="carday-line">
+              <b>Yesterday</b> #{pack.me.yesterday.rank} of{' '}
+              {pack.me.yesterday.boardSize} ·{' '}
+              {formatTime(pack.me.yesterday.bestMs)}.{' '}
+              {tallyText(pack.me.yesterday.carDay, 'Your car')}
+            </p>
+          )}
+          {pack.me.carDay && (
+            <p className="carday-line">
+              <b>Today so far</b> {tallyText(pack.me.carDay, 'Your car')}
+            </p>
+          )}
           <p className="how">
             <span>Swipe ← → to change lane, slide on for more</span>
             <span>Hold to brake to your lane's number</span>
@@ -427,6 +443,7 @@ export const App = ({ pack, online }: { pack: DayPack; online: boolean }) => {
           onChampions={() => setPhase({ k: 'champions' })}
           poolSize={day.pool.length}
           online={online}
+          carDay={pack.me.carDay}
         />
       )}
       {phase.k === 'champions' && (
@@ -451,12 +468,14 @@ const Results = ({
   onChampions,
   poolSize,
   online,
+  carDay,
 }: {
   result: Result;
   onAgain: () => void;
   onChampions: () => void;
   poolSize: number;
   online: boolean;
+  carDay: CarDayTally | null;
 }) => {
   const {
     rec,
@@ -532,6 +551,7 @@ const Results = ({
       </ol>
       <div className="carday">
         <b>Your car's day</b>
+        {carDay && <span>So far: {tallyText(carDay, 'Your car')}</span>}
         {!online ? (
           <span>
             Local glimpse: nothing is saved. On Reddit, your run joins the next
@@ -544,7 +564,8 @@ const Results = ({
         ) : saved.improved ? (
           <span>
             Saved. Your car joins the next drivers' fields at your pace: it can
-            tow them, or hold them up.
+            tow them, or hold them up. Check back later today, or tomorrow, for
+            how it did.
           </span>
         ) : (
           <span>
@@ -572,4 +593,21 @@ const Results = ({
       </small>
     </div>
   );
+};
+
+/** "Your car raced 7 times: won 2, podium 5, towed others for 4.1 s … It beat u/a. Its traps spun u/c." */
+const tallyText = (t: CarDayTally | null, who: string): string => {
+  if (!t || t.raced === 0) return `${who} hasn't been in anyone's race yet.`;
+  const parts = [
+    `${who} raced ${t.raced} time${t.raced === 1 ? '' : 's'}: won ${t.won}, podium ${t.podiums}, towed others for ${(t.towedMs / 1000).toFixed(1)} s and held them up for ${(t.heldMs / 1000).toFixed(1)} s.`,
+  ];
+  if (t.beat.length)
+    parts.push(
+      `It beat ${t.beat.map((n) => displayName(n, false)).join(', ')}.`
+    );
+  if (t.trapped.length)
+    parts.push(
+      `Its traps spun ${t.trapped.map((n) => displayName(n, false)).join(', ')}.`
+    );
+  return parts.join(' ');
 };

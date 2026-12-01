@@ -2155,18 +2155,26 @@ export const createGlView = (
     lastTags = shown;
   };
 
+  let warming: Promise<void> | null = null;
   return {
     render,
     warm: async () => {
-      try {
-        await renderer.compileAsync(scene, camera);
-      } catch (e) {
-        console.warn('shader warm-up skipped', e);
-      }
+      // Without parallel compiling, compileAsync blocks just like the first frame: no gain.
+      if (!renderer.extensions.has('KHR_parallel_shader_compile')) return;
+      warming = renderer.compileAsync(scene, camera).then(
+        () => undefined,
+        (e: unknown) => console.warn('shader warm-up skipped', e)
+      );
+      await warming;
     },
     dispose: () => {
-      for (const d of disposables) d.dispose();
-      renderer.dispose();
+      const free = (): void => {
+        for (const d of disposables) d.dispose();
+        renderer.dispose();
+      };
+      // three polls the compile on its own timer: freeing the materials under it throws.
+      if (warming) void warming.then(free);
+      else free();
     },
   };
 };

@@ -1,11 +1,25 @@
 import { context, redis, reddit } from '@devvit/web/server';
-import type { DayPack, Me, SubmitResult, Summary } from '../../shared/api';
+import type {
+  DayPack,
+  Me,
+  SubmitResult,
+  Summary,
+  Yesterday,
+} from '../../shared/api';
 import { parseRecording, seedOf } from '../../shared/api';
 import type { RacingLines } from '../../shared/line';
 import { racingLines } from '../../shared/line';
 import { houseDrivers } from '../../shared/pool';
 import type { Recording } from '../../shared/recording';
 import { makeTrack } from '../../shared/track';
+import type { CarDayTally } from '../../shared/verify';
+import {
+  addRace,
+  carRaces,
+  emptyTally,
+  ownerOf,
+  verifyRun,
+} from '../../shared/verify';
 
 const keys = {
   /** The day's precomputed parts (racing lines and the bots' runs). */
@@ -18,6 +32,12 @@ const keys = {
   tries: (seed: string) => `ss:tries:${seed}`,
   /** trap id → 1, for every trap hit today. */
   spent: (seed: string) => `ss:spent:${seed}`,
+  /** run id → every run that was ever someone's best today (fields name runs by id). */
+  recs: (seed: string) => `ss:recs:${seed}`,
+  /** userId → when their latest race started (ms), for the real-time check. */
+  start: (seed: string) => `ss:start:${seed}`,
+  /** userId → their car's day (JSON CarDayTally). */
+  carday: (seed: string) => `ss:carday:${seed}`,
   /** seed → post id. */
   posts: 'ss:posts',
 };
@@ -74,22 +94,78 @@ export const seedForPost = (): string => {
     : seedOf(Date.now());
 };
 
+const isNum = (v: unknown): v is number =>
+  typeof v === 'number' && Number.isFinite(v);
+const isNames = (v: unknown): v is string[] =>
+  Array.isArray(v) && v.every((x) => typeof x === 'string');
+
+const parseTally = (raw: string | undefined | null): CarDayTally | null => {
+  const v = readJson(raw);
+  if (typeof v !== 'object' || v === null) return null;
+  const t = emptyTally();
+  if (!('raced' in v) || !isNum(v.raced)) return null;
+  t.raced = v.raced;
+  if ('won' in v && isNum(v.won)) t.won = v.won;
+  if ('podiums' in v && isNum(v.podiums)) t.podiums = v.podiums;
+  if ('towedMs' in v && isNum(v.towedMs)) t.towedMs = v.towedMs;
+  if ('heldMs' in v && isNum(v.heldMs)) t.heldMs = v.heldMs;
+  if ('beat' in v && isNames(v.beat)) t.beat = v.beat;
+  if ('trapped' in v && isNames(v.trapped)) t.trapped = v.trapped;
+  return t;
+};
+
+/** The day before a seed (YYYY-MM-DD, UTC). */
+export const dayBefore = (seed: string): string =>
+  seedOf(Date.parse(`${seed}T12:00:00Z`) - 24 * 3600 * 1000);
+
+const yesterdayOf = async (
+  seed: string,
+  userId: string
+): Promise<Yesterday | null> => {
+  const y = dayBefore(seed);
+  const [best, rank, size, tally] = await Promise.all([
+    redis.zScore(keys.board(y), userId),
+    redis.zRank(keys.board(y), userId),
+    redis.zCard(keys.board(y)),
+    redis.hGet(keys.carday(y), userId),
+  ]);
+  if (typeof best !== 'number') return null;
+  return {
+    seed: y,
+    rank: (rank ?? 0) + 1,
+    boardSize: size,
+    bestMs: best,
+    carDay: parseTally(tally),
+  };
+};
+
 const prefixOf = (userId: string | undefined): string =>
   userId ? `${userId}.` : 'guest.';
 
 const myInfo = async (seed: string): Promise<Me> => {
   const { userId, username } = context;
   if (!userId)
-    return { name: null, prefix: prefixOf(undefined), attempts: 0, best: null };
-  const [tries, raw] = await Promise.all([
+    return {
+      name: null,
+      prefix: prefixOf(undefined),
+      attempts: 0,
+      best: null,
+      carDay: null,
+      yesterday: null,
+    };
+  const [tries, raw, tally, yesterday] = await Promise.all([
     redis.hGet(keys.tries(seed), userId),
     redis.hGet(keys.runs(seed), userId),
+    redis.hGet(keys.carday(seed), userId),
+    yesterdayOf(seed, userId),
   ]);
   return {
     name: username ?? null,
     prefix: prefixOf(userId),
     attempts: Number(tries ?? '0') || 0,
     best: parseRecording(readJson(raw)),
+    carDay: parseTally(tally),
+    yesterday,
   };
 };
 
@@ -158,11 +234,37 @@ export const getSummary = async (seed: string): Promise<Summary> => {
   };
 };
 
+/** A race has started (the countdown): the clock the real-time check runs against. */
+export const startRun = async (seed: string): Promise<void> => {
+  const { userId } = context;
+  if (!userId) return;
+  await redis.hSet(keys.start(seed), { [userId]: String(Date.now()) });
+  await redis.expire(keys.start(seed), DAY_TTL_S);
+};
+
+/** A run can't arrive sooner after its start than this share of its own race time. */
+const REAL_TIME_SHARE = 0.95;
+/** A start older than this is stale (the run would have finished long ago). */
+const START_MAX_AGE_MS = 20 * 60 * 1000;
+
+const ALL_KEYS = [
+  keys.runs,
+  keys.board,
+  keys.tries,
+  keys.spent,
+  keys.recs,
+  keys.carday,
+];
+
 /**
- * Saves a finished run: its trap hits count for everyone after; the run itself replaces your
- * car in other players' fields only if it beat your best. Sanity checks only: the run must be on
- * this day's circuit, carry your id and name, and not be impossibly fast (well ahead of PaceBot,
- * the bot on the racing line).
+ * Saves a finished run, if it checks out:
+ * - it's on this post's day, carries your id, and arrives no sooner after its race started
+ *   (`startRun`) than the race itself takes: a run can't be computed offline and posted at once;
+ * - every car in its field is a run the server knows (a bot, or someone's best today);
+ * - replayed from its inputs against that field, the server gets the same finish to the tick.
+ *   The server keeps its own replay, so nothing else the client says about the run is trusted.
+ * Then: its trap hits are spent for everyone; it becomes your car in others' fields if it's your
+ * best; and each real car in its field gets this race added to its owner's car's day.
  */
 export const submitRun = async (
   seed: string,
@@ -179,16 +281,56 @@ export const submitRun = async (
   });
   if (!userId || !username)
     return refuse('Log in to put your time on the board');
-  const rec = parseRecording(body);
-  if (!rec) return refuse('That run could not be read');
-  if (rec.seed !== seed) return refuse('That run was on another day');
-  if (!rec.id.startsWith(prefixOf(userId)) || rec.house)
+  const claimed = parseRecording(body);
+  if (!claimed) return refuse('That run could not be read');
+  if (claimed.seed !== seed) return refuse('That run was on another day');
+  if (!claimed.id.startsWith(prefixOf(userId)) || claimed.house)
     return refuse('That run is not yours');
+
+  // Real time: the race must have taken as long as it says.
+  const startedRaw = await redis.hGet(keys.start(seed), userId);
+  const started = Number(startedRaw ?? 'NaN');
+  const now = Date.now();
+  if (!Number.isFinite(started) || now - started > START_MAX_AGE_MS)
+    return refuse(
+      'This race was not started on the server; race again to post a time'
+    );
+  if (now - started < claimed.timeMs * REAL_TIME_SHARE)
+    return refuse('That run arrived faster than it could be driven');
+  await redis.hDel(keys.start(seed), [userId]);
+
+  // The field, as the server knows it.
   const parts = await dayParts(seed);
-  const pace = Math.min(...parts.house.map((h) => h.timeMs));
-  if (rec.timeMs < Math.floor(pace * 0.8))
-    return refuse('That time is not possible');
-  const run: Recording = { ...rec, name: username };
+  const houseById = new Map(parts.house.map((h) => [h.id, h]));
+  const realIds = claimed.field.filter((id) => !houseById.has(id));
+  const realRaws = realIds.length
+    ? await redis.hMGet(keys.recs(seed), realIds)
+    : [];
+  const realById = new Map<string, Recording>();
+  realRaws.forEach((raw) => {
+    const r = parseRecording(readJson(raw));
+    if (r) realById.set(r.id, r);
+  });
+  const field: Recording[] = [];
+  for (const id of claimed.field) {
+    const r = houseById.get(id) ?? realById.get(id);
+    if (!r || ownerOf(id) === userId)
+      return refuse('That run raced cars the server does not know');
+    field.push(r);
+  }
+  // Only traps the server knows were spent count as spent.
+  const spentMap = (await redis.hGetAll(keys.spent(seed))) ?? {};
+  const spent = claimed.spent.filter((id) => id in spentMap);
+
+  const track = makeTrack(seed);
+  const verdict = verifyRun(track, claimed, field, spent, username);
+  if (!verdict.ok) {
+    console.warn(
+      `run refused (${verdict.reason}): ${userId} ${claimed.id} ${claimed.timeMs} ms`
+    );
+    return refuse('That run did not replay the same on the server');
+  }
+  const run = verdict.rec;
 
   await redis.hIncrBy(keys.tries(seed), userId, 1);
   if (run.hits.length)
@@ -199,14 +341,24 @@ export const submitRun = async (
   const prev = await redis.zScore(keys.board(seed), userId);
   const improved = typeof prev !== 'number' || run.timeMs < prev;
   if (improved) {
-    await redis.hSet(keys.runs(seed), { [userId]: JSON.stringify(run) });
+    const json = JSON.stringify(run);
+    await redis.hSet(keys.runs(seed), { [userId]: json });
+    await redis.hSet(keys.recs(seed), { [run.id]: json });
     await redis.zAdd(keys.board(seed), { member: userId, score: run.timeMs });
   }
-  await Promise.all(
-    [keys.runs, keys.board, keys.tries, keys.spent].map((k) =>
-      redis.expire(k(seed), DAY_TTL_S)
-    )
-  );
+
+  // Each real car in the field: this race joins its owner's car's day.
+  for (const c of carRaces(verdict.race)) {
+    const owner = ownerOf(c.runId);
+    if (!owner || houseById.has(c.runId)) continue;
+    const t =
+      parseTally(await redis.hGet(keys.carday(seed), owner)) ?? emptyTally();
+    await redis.hSet(keys.carday(seed), {
+      [owner]: JSON.stringify(addRace(t, c, username)),
+    });
+  }
+
+  await Promise.all(ALL_KEYS.map((k) => redis.expire(k(seed), DAY_TTL_S)));
   const [rank, size] = await Promise.all([
     redis.zRank(keys.board(seed), userId),
     redis.zCard(keys.board(seed)),

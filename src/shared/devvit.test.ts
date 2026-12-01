@@ -1,7 +1,17 @@
 import { describe, expect, test } from 'vitest';
 import { parseRecording } from './api';
 import { lineup } from './lineup';
-import { HOUSE, houseDrivers, simulateDay } from './pool';
+import {
+  HOUSE,
+  expertSkill,
+  houseDrivers,
+  placeField,
+  simulateDay,
+} from './pool';
+import { makeDriver } from './driver';
+import type { Recording } from './recording';
+import { DEFAULT_OPTS, runRace, toRecording } from './sim';
+import { addRace, carRaces, emptyTally, ownerOf, verifyRun } from './verify';
 import { makeTrack } from './track';
 
 const track = makeTrack('2026-12-01');
@@ -68,5 +78,67 @@ describe('parseRecording', () => {
     ).toBeNull();
     expect(parseRecording({ ...real[0], timeMs: 'fast' })).toBeNull();
     expect(parseRecording({ ...real[0], s: [1, 2], x: [1] })).toBeNull();
+  });
+});
+
+describe('verifyRun', () => {
+  const field = lineup(real.slice(0, 3), house, [], 'v').field;
+  const startLane = 2;
+  const spent = simulateDay(track, 12).spent;
+  const live = runRace(
+    track,
+    placeField(field, startLane),
+    makeDriver(track, expertSkill(track, 'quick'), 'player'),
+    DEFAULT_OPTS,
+    startLane,
+    spent
+  );
+  const claimed: Recording = JSON.parse(
+    JSON.stringify(toRecording(live, 't2_me.1', 'me', false))
+  );
+
+  test('an honest run replays to the same finish; the server keeps its own copy', () => {
+    const v = verifyRun(track, claimed, field, spent, 'realname');
+    expect(v.ok).toBe(true);
+    if (v.ok) {
+      expect(v.rec.timeMs).toBe(claimed.timeMs);
+      expect(v.rec.name).toBe('realname');
+    }
+  });
+
+  test('a faked time is refused', () => {
+    const fake = { ...claimed, timeMs: claimed.timeMs - 3000 };
+    expect(verifyRun(track, fake, field, spent, 'x').ok).toBe(false);
+  });
+
+  test('edited inputs are refused (the replay finishes elsewhere)', () => {
+    const brakes = claimed.inputs.filter((e) => e.k !== 'B' && e.k !== 'b');
+    const fake = { ...claimed, inputs: brakes };
+    expect(verifyRun(track, fake, field, spent, 'x').ok).toBe(false);
+  });
+
+  test('a different field is refused', () => {
+    const other = [...field.slice(0, -1), house[house.length - 1]!];
+    const v = verifyRun(track, claimed, other, spent, 'x');
+    // Swapping a car changes the race unless that car never mattered; it must not pass silently
+    // with the claimed ids, which the server resolves itself.
+    if (v.ok) expect(other.map((r) => r.id)).not.toEqual(claimed.field);
+    expect(verifyRun(track, claimed, field.slice(1), spent, 'x').ok).toBe(
+      false
+    );
+  });
+
+  test("its field's cars get the race on their car's day", () => {
+    const v = verifyRun(track, claimed, field, spent, 'me');
+    expect(v.ok).toBe(true);
+    if (!v.ok) return;
+    const cs = carRaces(v.race);
+    expect(cs).toHaveLength(field.length);
+    expect(new Set(cs.map((c) => c.place)).size).toBeGreaterThan(1);
+    let t = emptyTally();
+    for (const c of cs) t = addRace(t, c, 'me');
+    expect(t.raced).toBe(field.length);
+    expect(t.won).toBeLessThanOrEqual(1);
+    expect(ownerOf('t2_abc.12')).toBe('t2_abc');
   });
 });

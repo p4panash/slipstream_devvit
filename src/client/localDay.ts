@@ -30,6 +30,13 @@ export const localPack = async (
     runs: day.pool,
     boardSize: day.pool.length,
     spent: day.spent,
-    me: { name: null, prefix: 'me-', attempts: 0, best: null },
+    me: {
+      name: null,
+      prefix: 'me-',
+      attempts: 0,
+      best: null,
+      carDay: null,
+      yesterday: null,
+    },
   };
 };

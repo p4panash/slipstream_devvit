@@ -632,3 +632,13 @@ button {
   display: block;
   margin-top: 4px;
 }
+
+/* Your car's day (yesterday, today so far) on the start card. */
+.carday-line {
+  font-size: 13px;
+  color: var(--muted);
+}
+.carday-line b {
+  color: var(--text);
+  margin-right: 4px;
+}

@@ -1,5 +1,6 @@
 // The client–server contract for the Devvit app.
 import type { RacingLines } from './line';
+import type { CarDayTally } from './verify';
 import type {
   DroppedTrap,
   Fx,
@@ -34,6 +35,18 @@ export type Me = {
   attempts: number;
   /** Your best run today, if any. */
   best: Recording | null;
+  /** Your car's day so far: its races in other players' fields today (null before any). */
+  carDay: CarDayTally | null;
+  /** How yesterday went, if you raced it. */
+  yesterday: Yesterday | null;
+};
+
+export type Yesterday = {
+  seed: string;
+  rank: number;
+  boardSize: number;
+  bestMs: number;
+  carDay: CarDayTally | null;
 };
 
 /** The feed card's light summary (no recordings). */

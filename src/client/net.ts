@@ -58,3 +58,8 @@ export const sendRun = async (rec: Recording): Promise<SubmitResult | null> => {
     return null;
   }
 };
+
+/** Tells the server a race is starting (its clock for the real-time check). Fire and forget. */
+export const startRace = (): void => {
+  void fetch('/api/start', { method: 'POST' }).catch(() => {});
+};

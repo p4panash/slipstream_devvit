@@ -1,5 +1,11 @@
 import { Hono } from 'hono';
-import { getDay, getSummary, seedForPost, submitRun } from '../core/day';
+import {
+  getDay,
+  getSummary,
+  seedForPost,
+  startRun,
+  submitRun,
+} from '../core/day';
 
 export const api = new Hono();
 
@@ -20,6 +26,17 @@ api.get('/summary', async (c) => {
   } catch (error) {
     console.error('summary failed:', error);
     return c.json({ error: 'Could not load the summary' }, 500);
+  }
+});
+
+/** The countdown has started: the server's clock for the real-time check. */
+api.post('/start', async (c) => {
+  try {
+    await startRun(seedForPost());
+    return c.json({ ok: true });
+  } catch (error) {
+    console.error('start failed:', error);
+    return c.json({ ok: false }, 500);
   }
 });
 
