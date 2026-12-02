@@ -90,14 +90,8 @@ const FameRow = ({ r }: { r: StandingRow }) => (
 
 const EMPTY: Record<Which, string> = {
   today: 'No one has raced today yet.',
-  week: 'No points yet this week: the top 10 of each day score.',
-  fame: 'No trophies yet: the top 3 of each finished day get one.',
-};
-
-const NOTE: Record<Which, string | null> = {
-  today: null,
-  week: 'Each day’s top 10 score 25, 18, 15, 12, 10, 8, 6, 4, 2, 1. Today’s points are provisional until the day ends.',
-  fame: 'Gold, silver and bronze for each finished day’s top 3.',
+  week: 'No points yet this week.',
+  fame: 'No trophies yet.',
 };
 
 export const Leaderboard = ({
@@ -186,7 +180,6 @@ export const Leaderboard = ({
           {v.myRank ? ` · you're #${v.myRank}` : ''}
         </p>
         <ol className="lb">{rows}</ol>
-        {NOTE[which] && <p className="lb-note">{NOTE[which]}</p>}
       </>
     );
   })();
