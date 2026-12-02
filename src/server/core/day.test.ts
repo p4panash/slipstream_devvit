@@ -460,6 +460,10 @@ describe('demo data', () => {
   test('only on the dev subreddit', () => {
     fake.context.subredditName = 'SlipstreamRace';
     expect(demoAllowed()).toBe(false);
+    fake.context.subredditName = 'SlipstreamRace_devs';
+    expect(demoAllowed()).toBe(false);
+    fake.context.subredditName = 'slipstreamrace_dev2';
+    expect(demoAllowed()).toBe(true);
     fake.context.subredditName = 'SlipstreamRace_dev';
     expect(demoAllowed()).toBe(true);
   });

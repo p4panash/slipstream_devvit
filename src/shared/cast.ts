@@ -1,4 +1,4 @@
-// The demo cast (r/SlipstreamRace_dev only, for recording the submission video): made-up drivers
+// The demo cast (dev subreddits only, for recording the submission video): made-up drivers
 // with Reddit's default avatars and their own cars, from fast to slow. Hard-coded, so every load of
 // the demo data looks the same. The server races them on real days (`server/core/demo.ts`).
 import type { SkillTier } from './driver';

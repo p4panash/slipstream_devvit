@@ -1,4 +1,4 @@
-// Demo data (r/SlipstreamRace_dev only), for recording the submission video: the cast
+// Demo data (dev subreddits only), for recording the submission video: the cast
 // (`shared/cast.ts`) races this week's days so far, as real runs: the server's own sim drives each
 // at its skill against the field of runs already in, so they race in your grid as ghosts, tow you
 // and hold you up, and lay tyre marks. Each day gets a post if it has none; finished days close
@@ -62,9 +62,9 @@ const readState = async (): Promise<DemoState | null> => {
 const IDS = CAST.map((_, i) => castId(i));
 const NAMES = CAST.map((d) => d.name);
 
-/** Only the dev subreddit: demo data must never fake a public leaderboard. */
+/** Only a dev subreddit (`…_dev`, `…_dev2`): demo data must never fake a public leaderboard. */
 export const demoAllowed = (): boolean =>
-  (context.subredditName ?? '').toLowerCase().endsWith('_dev');
+  /_dev\d*$/i.test(context.subredditName ?? '');
 
 /** The cast races one day: those who turn up (half as many today), in turn, as real runs. */
 const raceDay = async (date: string, today: string): Promise<number> => {

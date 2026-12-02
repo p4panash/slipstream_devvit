@@ -78,7 +78,7 @@ menu.post('/reset-hints', async (c) => {
   }
 });
 
-// --- Demo data (r/SlipstreamRace_dev only): a cast on this week's boards, for the video ---
+// --- Demo data (dev subreddits only): a cast on this week's boards, for the video ---
 
 menu.post('/load-demo', async (c) => {
   if (!demoAllowed())
