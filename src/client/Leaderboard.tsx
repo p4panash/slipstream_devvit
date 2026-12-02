@@ -11,6 +11,7 @@ import type {
 import { formatTime } from '../shared/recording';
 import { displayName } from '../shared/story';
 import { fetchBoard, fetchStandings } from './net';
+import { sampleStandings } from './sampleStandings';
 import { Avatar, Panel, Plate } from './ui';
 
 type Which = 'today' | 'week' | 'fame';
@@ -127,10 +128,10 @@ export const Leaderboard = ({
     };
   }, [which, online]);
 
-  const current: Loaded | 'loading' | null = !online
+  const current: Loaded | 'loading' = !online
     ? which === 'today'
       ? { which, view: localToday }
-      : null
+      : { which, view: sampleStandings(which) }
     : loaded?.which === which
       ? loaded
       : which === 'today'
@@ -139,12 +140,6 @@ export const Leaderboard = ({
 
   const body = (() => {
     if (current === 'loading') return <p className="lb-empty">Loading…</p>;
-    if (!current)
-      return (
-        <p className="lb-empty">
-          On Reddit, this board fills up as redditors race.
-        </p>
-      );
     if (!current.view || current.view.size === 0)
       return <p className="lb-empty">{EMPTY[which]}</p>;
     const v = current.view;

@@ -31,6 +31,13 @@ const fake = vi.hoisted(() => {
       .sort((a, b) => a.score - b.score);
   const redis = {
     get: async (k: string) => str.get(k),
+    del: async (...ks: string[]) => {
+      for (const k of ks) {
+        str.delete(k);
+        hashes.delete(k);
+        zsets.delete(k);
+      }
+    },
     set: async (k: string, v: string) => void str.set(k, v),
     expire: async () => {},
     // A transaction: queued sets apply at exec (no other writer in these tests).
@@ -99,13 +106,18 @@ const fake = vi.hoisted(() => {
     userId?: string | undefined;
     username?: string | undefined;
     postData?: unknown;
+    subredditName?: string | undefined;
   } = {};
+  const jobs: string[] = [];
+  const posts: string[] = [];
   const reset = (): void => {
     str.clear();
     hashes.clear();
     zsets.clear();
+    jobs.length = 0;
+    posts.length = 0;
   };
-  return { redis, context, reset };
+  return { redis, context, reset, jobs, posts };
 });
 
 vi.mock('@devvit/web/server', () => ({
@@ -115,6 +127,16 @@ vi.mock('@devvit/web/server', () => ({
     // "racer" has a Reddit avatar; others don't.
     getSnoovatarUrl: async (name: string) =>
       name === 'racer' ? 'https://example.test/racer.png' : undefined,
+    submitCustomPost: async (p: { postData: { seed: string } }) => {
+      fake.posts.push(p.postData.seed);
+      return { id: `t3_${fake.posts.length}` };
+    },
+  },
+  scheduler: {
+    runJob: async (j: { name: string }) => {
+      fake.jobs.push(j.name);
+      return 'job';
+    },
   },
 }));
 
@@ -132,6 +154,7 @@ const {
 } = await import('./day');
 
 const { closeDay, getFame, getWeek } = await import('./standings');
+const { clearDemo, demoAllowed, demoStep, loadDemo } = await import('./demo');
 
 const SEED = '2026-12-01';
 const track = makeTrack(SEED);
@@ -422,5 +445,71 @@ describe('a past race (a moderator picks the date, difficulty, track and time)',
     expect(day.seed).toBe(PAST);
     expect(day.closed).toBe(false);
     expect((await getDay('2026-11-20')).closed).toBe(true);
+  });
+});
+
+describe('demo data', () => {
+  const NOW = Date.parse('2026-12-02T15:00:00Z'); // a Wednesday: Monday and Tuesday are over
+
+  /** Loads the demo and runs its jobs to the end, as the scheduler would. */
+  const loadAll = async (): Promise<void> => {
+    await loadDemo(NOW);
+    while (await demoStep(NOW));
+  };
+
+  test('only on the dev subreddit', () => {
+    fake.context.subredditName = 'SlipstreamRace';
+    expect(demoAllowed()).toBe(false);
+    fake.context.subredditName = 'SlipstreamRace_dev';
+    expect(demoAllowed()).toBe(true);
+  });
+
+  test("the cast races this week's days as real runs; finished days close with them", async () => {
+    vi.setSystemTime(NOW);
+    // A real player won Monday before the demo.
+    await fake.redis.zAdd('ss:board:2026-11-30', { member: 't2_me', score: 1 });
+    await fake.redis.hSet('ss:runs:2026-11-30', {
+      t2_me: JSON.stringify({ name: 'racer' }),
+    });
+    await loadAll();
+    expect(fake.jobs.length).toBeGreaterThan(0);
+    expect(fake.posts).toEqual(['2026-11-30', '2026-12-01', '2026-12-02']);
+    // Today: about half the cast, as runs the client can race against.
+    const today = await getDay('2026-12-02');
+    expect(today.boardSize).toBeGreaterThanOrEqual(4);
+    expect(today.boardSize).toBeLessThan(16);
+    expect(today.runs.every((r) => r.timeMs > 30_000)).toBe(true);
+    expect(today.wear?.runs).toBe(today.boardSize);
+    // Monday: the real winner keeps first (1 ms), the cast fills the rest; it's closed.
+    const week = await getWeek(NOW);
+    expect(week.size).toBeGreaterThan(5);
+    expect(week.top.find((r) => r.name === 'racer')?.points).toBe(25);
+    const fame = await getFame(NOW);
+    expect(fame.top[0]?.name).toBe('apex_hunter_');
+    expect(fame.top.find((r) => r.name === 'racer')?.gold).toBe(1);
+  });
+
+  test('clearing takes the cast off and leaves real totals as if it had never raced', async () => {
+    vi.setSystemTime(NOW);
+    await fake.redis.zAdd('ss:board:2026-11-30', {
+      member: 't2_me',
+      score: 90_000,
+    });
+    await fake.redis.hSet('ss:runs:2026-11-30', {
+      t2_me: JSON.stringify({ name: 'racer' }),
+    });
+    await loadAll();
+    // Slower than the cast on Monday: not first while the demo is loaded.
+    expect(
+      (await getWeek(NOW)).top.find((r) => r.name === 'racer')?.points ?? 0
+    ).toBeLessThan(25);
+    expect(await clearDemo(NOW)).toBe(true);
+    expect(await clearDemo(NOW)).toBe(false);
+    expect((await getDay('2026-12-02')).boardSize).toBe(0);
+    expect((await getDay('2026-12-02')).wear).toBeNull();
+    const week = await getWeek(NOW);
+    expect(week.top.map((r) => [r.name, r.points])).toEqual([['racer', 25]]);
+    const fame = await getFame(NOW);
+    expect(fame.top.map((r) => [r.name, r.gold])).toEqual([['racer', 1]]);
   });
 });

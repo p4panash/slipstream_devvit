@@ -61,6 +61,12 @@ export const addMedal = (m: Medals, place: number): Medals => ({
   bronze: m.bronze + (place === 3 ? 1 : 0),
 });
 
+export const removeMedal = (m: Medals, place: number): Medals => ({
+  gold: Math.max(0, m.gold - (place === 1 ? 1 : 0)),
+  silver: Math.max(0, m.silver - (place === 2 ? 1 : 0)),
+  bronze: Math.max(0, m.bronze - (place === 3 ? 1 : 0)),
+});
+
 /** Like a medal table: gold first, then silver, then bronze. */
 export const fameScore = (m: Medals): number =>
   -(m.gold * 1_000_000 + m.silver * 1_000 + m.bronze);

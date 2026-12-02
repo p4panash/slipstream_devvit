@@ -18,6 +18,7 @@ import {
   fromWeekScore,
   mondayOf,
   readMedals,
+  removeMedal,
   storeMedals,
   weekScore,
 } from '../../shared/standings';
@@ -74,6 +75,41 @@ export const closeDay = async (date: string): Promise<boolean> => {
     Object.fromEntries(ids.map((id, i) => [id, nameOf(raws[i])]))
   );
   await redis.expire(standingKeys.week(monday), WEEK_TTL_S);
+  return true;
+};
+
+/**
+ * Undoes a closed day's points and trophies (from its board as it is now), so its board can change
+ * and the day be closed again: the demo data does this, so real players' totals stay right.
+ * False if the day wasn't closed.
+ */
+export const reopenDay = async (date: string): Promise<boolean> => {
+  if (!(await redis.hGet(standingKeys.closed, date))) return false;
+  const top = await redis.zRange(keys.board(date), 0, POINTS.length - 1, {
+    by: 'rank',
+  });
+  const monday = mondayOf(date);
+  for (const [i, r] of top.entries()) {
+    const place = i + 1;
+    await redis.zIncrBy(standingKeys.week(monday), r.member, -weekScore(place));
+    if (place <= 3) {
+      const m = removeMedal(
+        readMedals(await redis.hGet(standingKeys.fame, r.member)),
+        place
+      );
+      if (m.gold + m.silver + m.bronze === 0) {
+        await redis.hDel(standingKeys.fame, [r.member]);
+        await redis.zRem(standingKeys.fameRank, [r.member]);
+      } else {
+        await redis.hSet(standingKeys.fame, { [r.member]: storeMedals(m) });
+        await redis.zAdd(standingKeys.fameRank, {
+          member: r.member,
+          score: fameScore(m),
+        });
+      }
+    }
+  }
+  await redis.hDel(standingKeys.closed, [date]);
   return true;
 };
 

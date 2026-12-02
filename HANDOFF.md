@@ -33,6 +33,32 @@ Plan and the user's decisions: `plans/ui-overhaul.md`. Done in this pass:
 - **Race of Champions:** dropped from the UI (TODO "Later"); `?view=champions` still works.
 - **Not done yet:** your ranked run as a ghost in practice; avatars on the leaderboard (colour discs for now); a phone check of all of it; `docs/screens` are from before the overhaul.
 
+## The week: difficulty, week boards, past races, demo data (2 Dec)
+
+Plan: `plans/week-boards-demo.md` (the user's choices: 3-step difficulty, Day + Sunset, week board by points, past-date posts standalone).
+
+- **Each day from its seed** (`dayOf`, `src/shared/day.ts`): the difficulty by weekday (UTC): **Easy Mon–Tue, Medium Wed–Thu, Hard Fri–Sun**. The place and time (40% Sunset) are random per date (the Alpine → Coast → City rotation and `SCENE_OFFSET` are gone). A past-date post's seed names its own settings: `2026-11-20~hard.city.sunset`.
+- **Difficulty** (Medium is exactly as before):
+  - Easy: no chicane or double apex, one hazard a lap, house bots a tier slower; the road shows the racing line, brake bands and BRAKE labels.
+  - Medium: the line and bands, no BRAKE labels.
+  - Hard: double apex and chicanes more often, up to three hazards (the third after the crate row, 15 m from the others; about half the Hard days have room for it), house bots a tier faster; no line, no bands, no labels.
+  - Player-facing text never says the aids go at weekends (the user's call): the difficulty chip says it.
+  - `ss:parts` is now `ss:parts:v2:{seed}` (lines and house bots cached before were for the old circuits).
+- **Time:** a Sunset day is the dusk scene whatever Reddit's theme (`data-env`); the menus still follow Reddit. `?time=day|sunset` and `?difficulty=` on the local page (`?theme=dark` no longer changes the scene).
+- **Labels:** Track · Time · difficulty chip under the feed card's circuit and on the start card (`dayTags.ts`).
+- **Standings** (`src/server/core/standings.ts`, rules in `src/shared/standings.ts`):
+  - A day closes at the end of its date (UTC): the midnight job closes yesterday; reading the standings closes any of the last 8 days it missed (`ss:closed`). Top 10 get week points 25, 18, 15, 12, 10, 8, 6, 4, 2, 1; top 3 a gold, silver or bronze.
+  - **This week:** closed days plus today's top 10 as provisional points ("+N today"); ties by wins, then podiums. `ss:week:{monday}` (5 weeks).
+  - **Hall of fame:** like a medal table. `ss:fame` (counts), `ss:fame:rank` (sort), `ss:names`.
+  - A finished day's post still opens, but every race is practice (`DayPack.closed`; the server refuses ranked runs on it). This replaced "a post can be ranked for 8 days".
+  - Leaderboard tabs: Today, This week, Hall of fame (Yesterday went). The local glimpse shows the cast as sample week and fame boards.
+- **"Post a past race"** (subreddit menu, moderators): a form with the date (last 30 days), difficulty (that weekday's or one), track and time (one or random). Its own board, open to ranked races, never in the week or fame. Title: "Slipstream · Friday 20 November rerun: Hard, City at sunset".
+- **Demo data** (subreddit menu, `_dev` subreddits only; `src/server/core/demo.ts`, cast in `src/shared/cast.ts`):
+  - "Load demo data": 16 made-up drivers (Reddit default avatars, their own cars) race this week's days so far as real runs (the server's sim, against the runs already in), one day per scheduler job (`demo-day`). Missing posts are created. Today gets about half the cast. Finished days close with them; the hall of fame gets their earlier trophies.
+  - "Clear demo data": everything listed in `ss:demo` comes off; finished days are reopened and closed again (`reopenDay`), so real players' points and trophies come out as if the cast never raced; tyre marks are rebuilt from the remaining runs. The posts stay.
+- **Tests:** `scene.test.ts` (day settings, difficulty), `standings.test.ts`, `cast.test.ts`, server tests for closing, provisional points, finished days, past races, demo load and clear.
+- **Deploy:** most dates now have a different circuit. Deploy just after 00:00 UTC, or runs stored for today replay on another circuit.
+
 ## Three places: Alpine, Coast, City (3 Dec)
 
 Plans: `plans/env-coast.md`, `plans/env-city.md` (the user's ask: a tropical place with palms, and an urban street circuit with a short tunnel).

@@ -3,6 +3,12 @@
 Proposed 2 Dec 2026, from the user's feedback round after v0.0.14. Decisions the user made:
 3-step difficulty, Day + Sunset only, week board by points, past-date posts standalone.
 
+**Done 2 Dec** (see HANDOFF "The week"). Changes: Hard days get up to three hazards (about half
+have room for the third); the Yesterday tab went; the local glimpse shows the cast as sample week
+and fame boards; finished days are reopened and closed again by the demo, so real totals stay
+right. Not done: calibration runs of each difficulty with `tools/` (the tests check the order:
+Easy house bots slower, Hard faster).
+
 ## 1. What a day is
 
 - **Every day has four things, the same for everyone:** the circuit, the place (Alpine, Coast,

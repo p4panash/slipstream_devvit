@@ -55,6 +55,20 @@
         "endpoint": "/internal/menu/post-past-race"
       },
       {
+        "label": "Load demo data",
+        "description": "Slipstream (dev subreddit only): a cast of made-up drivers races this week's days, for recording the demo",
+        "location": "subreddit",
+        "forUserType": "moderator",
+        "endpoint": "/internal/menu/load-demo"
+      },
+      {
+        "label": "Clear demo data",
+        "description": "Slipstream (dev subreddit only): takes the demo cast's races, points and trophies back off",
+        "location": "subreddit",
+        "forUserType": "moderator",
+        "endpoint": "/internal/menu/clear-demo"
+      },
+      {
         "label": "Reset my race today",
         "description": "Slipstream (testing): take your race off this post's board; your next race is ranked again",
         "location": "post",
@@ -81,6 +95,9 @@
       "daily-post": {
         "endpoint": "/internal/scheduler/daily-post",
         "cron": "1 0 * * *"
+      },
+      "demo-day": {
+        "endpoint": "/internal/scheduler/demo-day"
       }
     }
   },

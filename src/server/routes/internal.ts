@@ -21,6 +21,7 @@ import {
   resetMyRace,
   seedOfMenuPost,
 } from '../core/day';
+import { clearDemo, demoAllowed, demoStep, loadDemo } from '../core/demo';
 import { closeOpenDays } from '../core/standings';
 
 const postUrl = (postId: string): string =>
@@ -74,6 +75,42 @@ menu.post('/reset-hints', async (c) => {
   } catch (error) {
     console.error('reset hints failed:', error);
     return c.json<UiResponse>({ showToast: 'Reset failed; see the logs' });
+  }
+});
+
+// --- Demo data (r/SlipstreamRace_dev only): a cast on this week's boards, for the video ---
+
+menu.post('/load-demo', async (c) => {
+  if (!demoAllowed())
+    return c.json<UiResponse>({
+      showToast: 'Demo data is for the dev subreddit only',
+    });
+  try {
+    const dates = await loadDemo();
+    return c.json<UiResponse>({
+      showToast: `Loading demo data: ${dates.length} day${dates.length === 1 ? '' : 's'}, about ${dates.length * 5} s. Reopen the posts after.`,
+    });
+  } catch (error) {
+    console.error('load demo failed:', error);
+    return c.json<UiResponse>({ showToast: 'Loading failed; see the logs' });
+  }
+});
+
+menu.post('/clear-demo', async (c) => {
+  if (!demoAllowed())
+    return c.json<UiResponse>({
+      showToast: 'Demo data is for the dev subreddit only',
+    });
+  try {
+    const had = await clearDemo();
+    return c.json<UiResponse>({
+      showToast: had
+        ? 'Demo data cleared (the posts stay: delete them by hand if you like)'
+        : 'No demo data to clear',
+    });
+  } catch (error) {
+    console.error('clear demo failed:', error);
+    return c.json<UiResponse>({ showToast: 'Clearing failed; see the logs' });
   }
 });
 
@@ -208,6 +245,20 @@ forms.post('/past-race', async (c) => {
 });
 
 export const scheduler = new Hono();
+
+/** Demo data: the cast races one day per job (queued by "Load demo data"). */
+scheduler.post('/demo-day', async (c) => {
+  try {
+    const step = await demoStep();
+    if (step)
+      console.log(
+        `demo-day: ${step.date}, ${step.raced} raced, ${step.left} days left`
+      );
+  } catch (error) {
+    console.error('demo-day failed:', error);
+  }
+  return c.json<TaskResponse>({});
+});
 
 /** 00:00 UTC: yesterday closes (week points and trophies), and the new day's circuit gets its post. */
 scheduler.post('/daily-post', async (c) => {

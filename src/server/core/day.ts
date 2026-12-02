@@ -103,7 +103,7 @@ const readJson = (raw: string | undefined | null): unknown => {
 };
 
 /** The day's racing lines and bots, found once (about a third of a second) and kept in Redis. */
-const dayParts = async (seed: string): Promise<Parts> => {
+export const dayParts = async (seed: string): Promise<Parts> => {
   const cached = readJson(await redis.get(keys.parts(seed)));
   if (isParts(cached)) return cached;
   const track = makeTrack(seed);
@@ -255,7 +255,7 @@ export const saveHint = async (body: unknown): Promise<boolean> => {
   return true;
 };
 
-const prefixOf = (userId: string | undefined): string =>
+export const prefixOf = (userId: string | undefined): string =>
   userId ? `${userId}.` : 'guest.';
 
 const myInfo = async (seed: string): Promise<Me> => {
@@ -501,6 +501,40 @@ const layRubber = async (
   }
 };
 
+/**
+ * Saves a ranked run that has passed every check (or a demo driver's): the player's run for the
+ * day, its recording for later fields, the board, the attempt, its tyre marks. False if the player
+ * already has one (the first to arrive wins).
+ */
+export const storeRun = async (
+  seed: string,
+  userId: string,
+  run: Recording,
+  track: Track
+): Promise<boolean> => {
+  const json = JSON.stringify(run);
+  if (!(await redis.hSetNX(keys.runs(seed), userId, json))) return false;
+  await redis.hSet(keys.recs(seed), { [run.id]: json });
+  await redis.zAdd(keys.board(seed), { member: userId, score: run.timeMs });
+  await redis.hIncrBy(keys.tries(seed), userId, 1);
+  await layRubber(seed, track, run);
+  await Promise.all(ALL_KEYS.map((k) => redis.expire(k(seed), DAY_TTL_S)));
+  return true;
+};
+
+/** The day's tyre marks rebuilt from the runs it still has (after demo runs are taken off). */
+export const rebuildWear = async (seed: string): Promise<void> => {
+  const track = makeTrack(seed);
+  let w = emptyWear(wearRows(track));
+  const recs = (await redis.hGetAll(keys.recs(seed))) ?? {};
+  for (const raw of Object.values(recs)) {
+    const r = parseRecording(readJson(raw));
+    if (r) w = addWear(w, wearOf(track, r));
+  }
+  if (w.runs > 0) await redis.set(keys.wear(seed), storeWear(w));
+  else await redis.del(keys.wear(seed));
+};
+
 /** Today's tyre marks for the day pack (null before any run). */
 const wearPack = async (
   seed: string,
@@ -598,13 +632,8 @@ export const submitRun = async (
   const run = verdict.rec;
 
   // One ranked race: the first to get here wins, even if two arrive together.
-  const json = JSON.stringify(run);
-  if (!(await redis.hSetNX(keys.runs(seed), userId, json))) return already();
-  await redis.hSet(keys.recs(seed), { [run.id]: json });
-  await redis.zAdd(keys.board(seed), { member: userId, score: run.timeMs });
+  if (!(await storeRun(seed, userId, run, track))) return already();
   await cacheAvatar(username);
-  await redis.hIncrBy(keys.tries(seed), userId, 1);
-  await layRubber(seed, track, run);
 
   // Each real car in the field: this race joins its owner's car's day.
   for (const c of carRaces(verdict.race)) {
@@ -617,7 +646,6 @@ export const submitRun = async (
     });
   }
 
-  await Promise.all(ALL_KEYS.map((k) => redis.expire(k(seed), DAY_TTL_S)));
   const [rank, size] = await Promise.all([
     redis.zRank(keys.board(seed), userId),
     redis.zCard(keys.board(seed)),

@@ -42,15 +42,26 @@ Code: `src/shared/lineup.ts` (`lineup`) and `src/shared/pool.ts` (`rivalSlots`, 
 
 ## Three places to race
 
-The circuit changes every day, and so does the place: snowy Alpine passes, a Coast circuit
-round an island with palms, beach huts and the sea, and a City street circuit between barriers
-and buildings, with a short tunnel where the light drops and the engine echoes. Everyone races
-the same place on the same day, and the driving is identical in all three, so the leaderboard
-stays fair.
+The circuit changes every day, and so do the place and the time: snowy Alpine passes, a Coast
+circuit round an island with palms, beach huts and the sea, or a City street circuit between
+barriers and buildings, with a short tunnel where the light drops and the engine echoes; at
+midday or at sunset. Everyone races the same day, so the leaderboard stays fair.
 
-Code: `sceneOf` in `src/shared/track.ts`, `src/client/scenes.ts` (looks, the tunnel),
+The week gets harder: Easy on Monday and Tuesday (the racing line and BRAKE marks on the road,
+gentler corners), Medium midweek, Hard from Friday to Sunday (tighter corners, more hazards,
+faster bots, and you find the line yourself).
+
+Code: `dayOf` in `src/shared/day.ts`, `src/client/scenes.ts` (looks, the tunnel),
 `src/client/props.ts` (palms, huts, buildings and more, all drawn in code). Tested in
 `src/shared/scene.test.ts` and `src/client/scenes.test.ts`.
+
+## Today, this week, all time
+
+Each day's board closes at midnight UTC. Its top 10 score points for the week (25, 18, 15 … 1,
+like a race weekend), and its top 3 win gold, silver and bronze for the Hall of fame, sorted like
+a medal table. Today's places show as provisional points, so the week board moves while you race.
+
+Code: `src/server/core/standings.ts`, rules in `src/shared/standings.ts`, tested.
 
 ## The track wears in
 
