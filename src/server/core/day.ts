@@ -46,8 +46,11 @@ import {
 } from '../../shared/verify';
 
 const keys = {
-  /** The day's precomputed parts (racing lines and the bots' runs). */
-  parts: (seed: string) => `ss:parts:${seed}`,
+  /**
+   * The day's precomputed parts (racing lines and the bots' runs). Versioned: v2 when the circuit
+   * and the house bots began to follow the day's difficulty (parts cached before would be stale).
+   */
+  parts: (seed: string) => `ss:parts:v2:${seed}`,
   /** userId → that player's ranked run today (JSON): their first finished race. */
   runs: (seed: string) => `ss:runs:${seed}`,
   /** Board: userId scored by their ranked race's time (ms). */

@@ -35,6 +35,7 @@ import {
 } from './props';
 import { loadProps } from './packs';
 import { dayWear } from './visuals';
+import type { Aids } from '../shared/day';
 import type { SceneId } from '../shared/track';
 import { sceneLook, tunnelOf } from './scenes';
 import { WEAR_COLS, WEAR_COL_X, WEAR_ROW_M, WEAR_X0 } from '../shared/wear';
@@ -243,7 +244,8 @@ export const createGlView = (
   track: Track,
   pal: Palette,
   dark: boolean,
-  place: SceneId = 'alpine'
+  place: SceneId = 'alpine',
+  aids: Aids = { line: true, bands: true, labels: true }
 ): GlView | null => {
   const look = sceneLook(place, dark);
   // City: a tunnel over part of one straight (`tunnelOf`; built further down).
@@ -1678,7 +1680,8 @@ export const createGlView = (
   const LIFT_BEFORE_M = 10;
   const LINE_W = 0.5;
   const PIECE_M = 8;
-  for (const g of racingLines(track).guides) {
+  // (Not on a Hard day: you find the line yourself.)
+  for (const g of aids.line ? racingLines(track).guides : []) {
     // The engine moves across in straight steps; the paint follows a smoothed curve through them.
     let lats = g.path.map((p) => latOf(p.x));
     for (let pass = 0; pass < 3; pass++)
@@ -2838,7 +2841,8 @@ export const createGlView = (
     tintStrip.visible = false;
     bandStrip.visible = false;
     draftStrip.visible = false;
-    const bl = f.brakeLine;
+    // Not on a Hard day: you judge the braking yourself.
+    const bl = aids.bands ? f.brakeLine : null;
     if (bl) {
       const lat = latOf(bl.lane * 100);
       const hw = LANE_WIDTH_M / 2 - 0.15;
@@ -2930,10 +2934,10 @@ export const createGlView = (
       }
       tctx.restore();
     }
-    // BRAKE over your lane's brake band, so it reads at a glance. (Harder days may drop it.)
+    // BRAKE over your lane's brake band, so it reads at a glance (Easy days only).
     // It fades as the band reaches your car's nose, so it's never drawn over the car.
     const labelA = bl ? Math.min(1, (bl.m - 1.6 - meS / S_PER_M - 1) / 6) : 0;
-    if (bl && labelA > 0) {
+    if (aids.labels && bl && labelA > 0) {
       const lat = latOf(bl.lane * 100);
       const hw = LANE_WIDTH_M / 2;
       const a = toScreen(bl.m - 0.8, lat - hw, 0);

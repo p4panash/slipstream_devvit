@@ -37,6 +37,7 @@ import type {
   Skid,
 } from './frame';
 import { readPalette } from './frame';
+import type { Aids } from '../shared/day';
 import type { SceneId } from '../shared/track';
 import { sceneLook } from './scenes';
 import type { HintId } from '../shared/api';
@@ -81,10 +82,12 @@ type Props = {
   ghostsOn: boolean;
   /** Called with a key the player pressed before the start (to pick a lane). */
   onPreStart?: (k: InputKey) => void;
-  /** The race's environment: the scene's colours ("day"; "dusk" for later races). */
+  /** The race's environment: the scene's colours ("day"; "dusk" on a Sunset day). */
   env: string;
   /** The day's place (Alpine, Coast, City): the scenery. */
   place: SceneId;
+  /** What the road shows on the day's difficulty: the racing line, brake bands, BRAKE labels. */
+  aids: Aids;
   /** In-race hints: on for live races, worded for the platform, minus those already done. */
   hints: HintCfg;
   /** Day rank by time of each run (pool runs only; house drivers have none). */
@@ -113,6 +116,7 @@ export const Stage = ({
   onPreStart,
   env,
   place,
+  aids,
   hints,
   rankOf,
 }: Props) => {
@@ -286,7 +290,8 @@ export const Stage = ({
       scene.track,
       readPalette(el),
       env === 'dusk',
-      place
+      place,
+      aids
     );
     // The game is drawn with WebGL only.
     setNoGl(!gl);
@@ -935,7 +940,7 @@ export const Stage = ({
       gl?.dispose();
     };
     // The loop reads the latest mode from a ref; restart only for a new scene or environment.
-  }, [scene, env, place]);
+  }, [scene, env, place, aids]);
 
   const champions = mode.k === 'champions';
   return (

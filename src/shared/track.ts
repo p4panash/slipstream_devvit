@@ -1,3 +1,5 @@
+import type { Difficulty, SceneId } from './day';
+import { dayOf } from './day';
 import {
   EXTRA_LANE,
   HAZARD_FROM_LINE,
@@ -170,26 +172,9 @@ export const makeCorner = (
 export const insideLane = (c: Corner): number =>
   c.dir === 'R' ? LANES - 1 : 0;
 
-/**
- * Where today's race is: one place per day, the same for everyone, rotating Alpine, Coast, City.
- * Only the scenery and the names change: the circuit and every rule are the same everywhere.
- */
-export type SceneId = 'alpine' | 'coast' | 'city';
-export const SCENES: readonly SceneId[] = ['alpine', 'coast', 'city'];
-/** The rotation's offset: 8 Dec 2026 (the hackathon deadline) is a Coast day. */
-const SCENE_OFFSET = 1;
-
-/** Today's scene from the seed's date (UTC); a seed that isn't a date (tests, tools) is Alpine. */
-export const sceneOf = (seed: string): SceneId => {
-  const ms = /^\d{4}-\d{2}-\d{2}$/.test(seed)
-    ? Date.parse(`${seed}T00:00:00Z`)
-    : NaN;
-  if (!Number.isFinite(ms)) return 'alpine';
-  const day = Math.floor(ms / 86_400_000);
-  const at =
-    (((day - Date.UTC(2026, 11, 8) / 86_400_000 + SCENE_OFFSET) % 3) + 3) % 3;
-  return SCENES[at] ?? 'alpine';
-};
+/** The place (re-exported from `day.ts`, where a day's settings come from its seed). */
+export type { SceneId } from './day';
+export { SCENES, sceneOf } from './day';
 
 /** Corner and straight names per scene (each list the same length, so the circuit is the same). */
 type Names = { bends: readonly string[]; straights: readonly string[] };
@@ -454,12 +439,36 @@ type Layout = {
 };
 const layoutOf = (seed: string): Layout => {
   const l = makeRng(`layout:${seed}`);
+  const day = dayOf(seed);
   const shape = l.int(100) < 60 ? 'paperclip' : 'rectangle';
   const m = l.int(100);
+  // Easy: no chicane and no double apex. Hard: the tight ones more often, no kinks.
   const mid: Middle =
-    m < 40 ? 'esses' : m < 60 ? 'chicane' : m < 80 ? 'chain' : 'kinks';
-  const double = l.int(100) < 30;
-  return { shape, mid, double, names: NAMES[sceneOf(seed)] };
+    day.difficulty === 'easy'
+      ? m < 50
+        ? 'esses'
+        : m < 80
+          ? 'kinks'
+          : 'chain'
+      : day.difficulty === 'hard'
+        ? m < 30
+          ? 'esses'
+          : m < 65
+            ? 'chicane'
+            : 'chain'
+        : m < 40
+          ? 'esses'
+          : m < 60
+            ? 'chicane'
+            : m < 80
+              ? 'chain'
+              : 'kinks';
+  const d = l.int(100);
+  const double =
+    day.difficulty === 'easy'
+      ? false
+      : d < (day.difficulty === 'hard' ? 60 : 30);
+  return { shape, mid, double, names: NAMES[day.scene] };
 };
 
 /**
@@ -637,6 +646,12 @@ const build = (
   return finishTrack(seed, segments, s, rng);
 };
 
+const HAZARDS_PER_LAP: Record<Difficulty, number> = {
+  easy: 1,
+  medium: 2,
+  hard: 3,
+};
+
 const finishTrack = (
   seed: string,
   segments: Segment[],
@@ -644,7 +659,9 @@ const finishTrack = (
   rng: Rng
 ): Track => {
   const spans = laneSpans(seed, segments);
-  // Two hazards per lap, on straights with room: 15 m in (30 m after the line), 20 m before the
+  const want = HAZARDS_PER_LAP[dayOf(seed).difficulty];
+  // Two hazards per lap (one on an Easy day, three on a Hard one if there's room: the third goes
+  // after the crate row, clear of it, and only 15 m from the others), on straights with room: 15 m in (30 m after the line), 20 m before the
   // braking zone. A hazard in the first HAZARD_FROM_LINE after the line appears from lap 2 (see
   // `hazardOn`), once the field has spread out.
   const hazards: Hazard[] = [];
@@ -654,27 +671,39 @@ const finishTrack = (
   const straights = segments.filter(
     (g): g is Straight => g.kind === 'straight' && hi(g) - lo(g) >= 10 * S_PER_M
   );
-  for (let i = 0; hazards.length < 2 && i < 8 && straights.length > 0; i++) {
-    const st = straights[(i + rng.int(straights.length)) % straights.length];
-    if (!st) continue;
-    const room = hi(st) - lo(st);
-    const at = lo(st) + Math.floor((room / 1000) * rng.int(1000));
-    const kind: HazardKind = rng.int(2) === 0 ? 'oil' : 'cone';
-    const lane = rng.int(LANES);
-    if (hazards.some((h) => Math.abs(h.at - at) < 25 * S_PER_M)) continue;
-    // Not in a lane that's closed there (pointless), nor right where a lane ends.
-    if (
-      spans.some(
-        (sp) =>
-          at > sp.from - 25 * S_PER_M &&
-          at < sp.to + 15 * S_PER_M &&
-          (sp.kind === 'extra' || sp.lane === lane)
+  const place = (
+    target: number,
+    avoid: number[],
+    tries: number,
+    gapM: number
+  ): void => {
+    for (
+      let i = 0;
+      hazards.length < target && i < tries && straights.length > 0;
+      i++
+    ) {
+      const st = straights[(i + rng.int(straights.length)) % straights.length];
+      if (!st) continue;
+      const room = hi(st) - lo(st);
+      const at = lo(st) + Math.floor((room / 1000) * rng.int(1000));
+      const kind: HazardKind = rng.int(2) === 0 ? 'oil' : 'cone';
+      const lane = rng.int(LANES);
+      if (hazards.some((h) => Math.abs(h.at - at) < gapM * S_PER_M)) continue;
+      if (avoid.some((c) => Math.abs(c - at) < 20 * S_PER_M)) continue;
+      // Not in a lane that's closed there (pointless), nor right where a lane ends.
+      if (
+        spans.some(
+          (sp) =>
+            at > sp.from - 25 * S_PER_M &&
+            at < sp.to + 15 * S_PER_M &&
+            (sp.kind === 'extra' || sp.lane === lane)
+        )
       )
-    )
-      continue;
-    hazards.push({ kind, lane, at, len: (kind === 'oil' ? 6 : 1) * S_PER_M });
-  }
-  hazards.sort((a, b) => a.at - b.at);
+        continue;
+      hazards.push({ kind, lane, at, len: (kind === 'oil' ? 6 : 1) * S_PER_M });
+    }
+  };
+  place(Math.min(want, 2), [], 8, 25);
 
   // One crate row per lap, in 2 of the 4 lanes, on a straight of 45 m or more (the longest first),
   // at least 20 m into it, 25 m before its end, and 20 m clear of the hazards. Its own random stream.
@@ -708,6 +737,14 @@ const finishTrack = (
     crates.push({ at, lanes: [a, b].sort((x, y) => x - y) });
     break;
   }
+  if (want > 2)
+    place(
+      want,
+      crates.map((c) => c.at),
+      24,
+      15
+    );
+  hazards.sort((a, b) => a.at - b.at);
   return {
     seed,
     segments,

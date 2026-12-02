@@ -13,7 +13,8 @@ import { createRace, step } from '../shared/sim';
 import { makeTrack } from '../shared/track';
 import { hintHtml, newHintState, stepHints } from './hints';
 
-const track = makeTrack('2026-12-01');
+// A Medium day (Wednesday): its house bots are quick enough to draft behind.
+const track = makeTrack('2026-12-02');
 
 /** Drives with no inputs (flat out) unless `act` says otherwise, until it says stop. */
 const house = houseDrivers(track);

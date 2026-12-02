@@ -1,3 +1,5 @@
+import type { Difficulty } from './day';
+import { dayOf } from './day';
 import type { CornerLine, Skill, SkillTier } from './driver';
 import {
   constPlan,
@@ -323,16 +325,29 @@ export const raceBot = (
     luck
   );
 
+const TIERS: readonly SkillTier[] = ['rookie', 'club', 'quick', 'expert'];
+
+/** The house bots drive a tier slower on an Easy day and a tier faster on a Hard one. */
+export const houseTier = (
+  tier: SkillTier,
+  difficulty: Difficulty
+): SkillTier => {
+  const shift = difficulty === 'easy' ? -1 : difficulty === 'hard' ? 1 : 0;
+  const i = TIERS.indexOf(tier) + shift;
+  return TIERS[Math.max(0, Math.min(TIERS.length - 1, i))] ?? tier;
+};
+
 export const houseDrivers = (track: Track): Recording[] =>
   HOUSE.map((h, i) => {
+    const tier = houseTier(h.tier, dayOf(track.seed).difficulty);
     const bot: Bot = {
       id: `house-${i}`,
       name: h.name,
       house: true,
       skill:
         h.line === 'expert'
-          ? expertSkill(track, h.tier)
-          : tierSkill(h.tier, linePlan(track, h.line)),
+          ? expertSkill(track, tier)
+          : tierSkill(tier, linePlan(track, h.line)),
     };
     return toRecording(raceBot(track, bot, []), bot.id, bot.name, true);
   });

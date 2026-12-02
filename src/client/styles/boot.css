@@ -43,12 +43,43 @@
   color: var(--muted);
 }
 
-.feed-place {
-  margin: 4px 0 0;
-  font: 600 13px/1.2 var(--font-race);
-  letter-spacing: 0.12em;
+.day-tags {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 6px;
+  margin: 6px 0 0;
+  font: 700 14px/1 var(--font-race);
+  letter-spacing: 0.06em;
   text-transform: uppercase;
-  color: var(--accent);
+  color: var(--text);
+}
+
+.day-tag {
+  padding: 5px 9px;
+  border-radius: 999px;
+  background: var(--panel);
+  border: 1px solid var(--panel-line);
+}
+
+.day-key {
+  margin-right: 2px;
+  font-weight: 600;
+  color: var(--muted);
+}
+
+.day-level {
+  color: #fff;
+  border-color: transparent;
+}
+.day-level[data-level='easy'] {
+  background: #1f8a4c;
+}
+.day-level[data-level='medium'] {
+  background: #c27a00;
+}
+.day-level[data-level='hard'] {
+  background: var(--accent);
 }
 
 /* The chequered floor: a faint grid falling away to the horizon. */

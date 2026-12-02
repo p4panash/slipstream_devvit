@@ -31,6 +31,9 @@ import { Stage } from './Stage';
 import { HelpIcon, HowToCard, SoundIcon } from './ui';
 import { avatarUrl } from './avatars';
 import { dayWearRuns, isMine } from './visuals';
+import type { Difficulty, TimeOfDay } from '../shared/day';
+import { DIFFICULTIES, TIMES, aidsOf, dayOf } from '../shared/day';
+import { dayTags } from './dayTags';
 import { pickScene } from './scenes';
 
 const params = new URLSearchParams(window.location.search);
@@ -40,11 +43,13 @@ const AT = params.get('at');
 const MOMENT = params.get('moment');
 /** `?luck=` fixes a race's luck (what boxes give, rivals' items); quick looks use a fixed one. */
 const LUCK = params.get('luck') ?? (VIEW || AT || MOMENT ? 'glimpse' : null);
-/** The race's environment. Day for every race today; `?theme=dark` shows the dusk scene. */
-const ENV =
-  params.get('env') === 'dusk' || params.get('theme') === 'dark'
-    ? 'dusk'
-    : 'day';
+/** `?time=day|sunset` (or the older `?env=dusk`) overrides the day's time on the dev pages. */
+const TIME_OVERRIDE: TimeOfDay | null =
+  TIMES.find((t) => t === params.get('time')) ??
+  (params.get('env') === 'dusk' ? 'sunset' : null);
+/** `?difficulty=easy|medium|hard` overrides what the road shows (the line, brake bands, BRAKE). */
+const DIFFICULTY_OVERRIDE: Difficulty | null =
+  DIFFICULTIES.find((d) => d === params.get('difficulty')) ?? null;
 
 /** The start lights, a traffic light: red, then yellow, then green: go. */
 const LAMPS = ['red', 'yellow', 'green'];
@@ -208,10 +213,6 @@ export const App = ({ pack, online }: { pack: DayPack; online: boolean }) => {
     [platform, serverHints]
   );
 
-  useEffect(() => {
-    document.documentElement.dataset.env = ENV;
-  }, []);
-
   // The day: real runs from the server, bots to fill the field. Nothing is simulated.
   const day = useMemo(
     (): Day => ({
@@ -229,6 +230,16 @@ export const App = ({ pack, online }: { pack: DayPack; online: boolean }) => {
     document.documentElement.dataset.scene = place;
   }, [place]);
   const scene = useMemo((): Scene => ({ track }), [track]);
+  // The day's time (Sunset is the dusk scene, whatever Reddit's theme) and what the road shows.
+  const dayInfo = useMemo(() => dayOf(pack.seed), [pack.seed]);
+  const env = (TIME_OVERRIDE ?? dayInfo.time) === 'sunset' ? 'dusk' : 'day';
+  const aids = useMemo(
+    () => aidsOf(DIFFICULTY_OVERRIDE ?? dayInfo.difficulty),
+    [dayInfo]
+  );
+  useEffect(() => {
+    document.documentElement.dataset.env = env;
+  }, [env]);
 
   // Your one run in the day's pool is your ranked race (practice races never join it).
   const mine = useMemo(() => (rankedRun ? [rankedRun] : []), [rankedRun]);
@@ -484,8 +495,9 @@ export const App = ({ pack, online }: { pack: DayPack; online: boolean }) => {
         <Stage
           key={`live-${raceKey}-${startLane}`}
           scene={scene}
-          env={ENV}
+          env={env}
           place={place}
+          aids={aids}
           ghosts={ghosts}
           ghostsOn
           rankOf={rankOf}
@@ -507,8 +519,9 @@ export const App = ({ pack, online }: { pack: DayPack; online: boolean }) => {
         <Stage
           key="champions"
           scene={scene}
-          env={ENV}
+          env={env}
           place={place}
+          aids={aids}
           ghosts={[]}
           ghostsOn={false}
           rankOf={rankOf}
@@ -547,6 +560,27 @@ export const App = ({ pack, online }: { pack: DayPack; online: boolean }) => {
 
       {phase.k === 'grid' && overlay === null && (
         <div className="grid-bar">
+          <p className="day-tags">
+            {dayTags({
+              scene: place,
+              time: env === 'dusk' ? 'sunset' : 'day',
+              difficulty: DIFFICULTY_OVERRIDE ?? dayInfo.difficulty,
+            }).map((t) =>
+              t.level ? (
+                <span
+                  key={t.value}
+                  className="day-tag day-level"
+                  data-level={t.level}
+                >
+                  {t.value}
+                </span>
+              ) : (
+                <span key={t.value} className="day-tag">
+                  <span className="day-key">{t.label}</span> {t.value}
+                </span>
+              )
+            )}
+          </p>
           <p className="grid-note">
             <span
               className="badge"
