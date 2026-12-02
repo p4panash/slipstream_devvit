@@ -1,150 +1,350 @@
-// Scenery for the Coast and City scenes, drawn in code like the Alpine pines (stacked cones):
-// palms, agaves, beach huts, parasols, a lifeguard tower, white fences and a lighthouse; street
-// lamps, planters, steel barriers, red-and-white blocks, and buildings whose windows are drawn in
-// their shader (so one box geometry, scaled freely, never stretches them). Each geometry stands
-// on y = 0, front toward −z, with vertex colours (instance colours multiply them).
+// Vertex-coloured scenery batched into one mesh per prop. Models are based at y = 0.
 import * as THREE from 'three';
 import { merged, placed, tint } from './mesh';
 
 const C = (hex: number): THREE.Color => new THREE.Color(hex);
 
-/** A palm: a leaning trunk of tapered rings, a crown of drooping fronds and coconuts. */
+/** A tapered leaf with two facets on each side of its raised midrib. */
+const leaf = (
+  base: THREE.Vector3,
+  middle: THREE.Vector3,
+  tip: THREE.Vector3,
+  across: THREE.Vector3,
+  colour: THREE.Color
+): THREE.BufferGeometry => {
+  const edge = middle.clone().addScaledVector(across, 1);
+  const other = middle.clone().addScaledVector(across, -1);
+  const ridge = middle.clone();
+  ridge.y += across.length() * 0.35;
+  const geometry = new THREE.BufferGeometry();
+  geometry.setAttribute(
+    'position',
+    new THREE.Float32BufferAttribute(
+      [
+        base,
+        edge,
+        ridge,
+        edge,
+        tip,
+        ridge,
+        base,
+        ridge,
+        other,
+        ridge,
+        tip,
+        other,
+      ].flatMap((point) => point.toArray()),
+      3
+    )
+  );
+  geometry.computeVertexNormals();
+  return tint(geometry, colour);
+};
+
+/** A curved, continuous trunk with a crown of arching, feathered fronds. */
 export const palmGeometry = (): THREE.BufferGeometry => {
-  const trunk = C(0x9c7b52);
-  const ring = C(0x84663f);
-  const frond = C(0x3f8f42);
-  const frondHi = C(0x5aaa4a);
   const parts: THREE.BufferGeometry[] = [];
-  const lean = (y: number): number => 0.045 * y * y;
-  const segs = 7;
-  const segH = 0.95;
-  for (let i = 0; i < segs; i++) {
-    const r0 = 0.27 - i * 0.018;
-    const g = new THREE.CylinderGeometry(r0 - 0.018, r0, segH, 6);
-    const y = i * segH + segH / 2;
-    parts.push(tint(placed(g, lean(y), y, 0), i % 2 ? ring : trunk));
+  const height = 6.3;
+  const lean = (t: number): number => 1.15 * t * t;
+  const trunk = new THREE.CylinderGeometry(0.16, 0.28, height, 7, 18, true);
+  const positions = trunk.getAttribute('position');
+  const bark: number[] = [];
+  const wood = C(0x9d8166);
+  for (let i = 0; i < positions.count; i++) {
+    const t = positions.getY(i) / height + 0.5;
+    const ring = Math.round(t * 18);
+    const flare = 1 + 0.26 * Math.pow(1 - t, 14);
+    positions.setXYZ(
+      i,
+      positions.getX(i) * flare + lean(t),
+      t * height,
+      positions.getZ(i) * flare
+    );
+    const shade = ring % 3 === 1 ? 0.73 : ring % 3 === 2 ? 1.05 : 0.9;
+    bark.push(wood.r * shade, wood.g * shade, wood.b * shade);
   }
-  const topY = segs * segH;
-  const topX = lean(topY);
-  for (let k = 0; k < 7; k++) {
-    const yaw = (k / 7) * Math.PI * 2;
-    const leaf = new THREE.BoxGeometry(0.55, 0.05, 2.9);
-    leaf.translate(0, 0, 1.45);
-    leaf.rotateX(0.42 + (k % 2) * 0.16);
-    leaf.rotateY(yaw);
-    leaf.translate(topX, topY, 0);
-    parts.push(tint(leaf, k % 2 ? frond : frondHi));
+  trunk.computeVertexNormals();
+  trunk.setAttribute('color', new THREE.Float32BufferAttribute(bark, 3));
+  trunk.deleteAttribute('uv');
+  parts.push(trunk.toNonIndexed());
+
+  const crown = new THREE.Vector3(lean(1), height, 0);
+  parts.push(
+    tint(
+      placed(
+        new THREE.IcosahedronGeometry(0.36, 0),
+        crown.x,
+        crown.y - 0.12,
+        0,
+        0.8,
+        1.6,
+        0.8
+      ),
+      C(0x867141)
+    )
+  );
+  const green = [
+    C(0x467c46),
+    C(0x578b41),
+    C(0x699e4a),
+    C(0x3e754b),
+    C(0x7ca34e),
+  ];
+  for (let k = 0; k < 10; k++) {
+    const yaw = k * 2.4;
+    const young = k >= 7;
+    const direction = new THREE.Vector3(Math.cos(yaw), 0, Math.sin(yaw));
+    const across = new THREE.Vector3(-direction.z, 0, direction.x);
+    const length = (young ? 1.8 : 2.85) + 0.35 * Math.sin(k * 2.7);
+    const rise = young ? 3.05 : 2.55 + 0.35 * Math.cos(k * 1.8);
+    const fall = young ? 2.05 : 3.85 + 0.38 * Math.sin(k * 1.9);
+    const spine = (t: number): THREE.Vector3 => {
+      const point = crown.clone().addScaledVector(direction, length * t);
+      point.y += rise * t - fall * t * t + (young ? 0.15 : -0.02);
+      return point;
+    };
+    const colour = green[k % green.length]!;
+    for (let j = 0; j < 5; j++) {
+      const t = j / 5;
+      parts.push(
+        leaf(
+          spine(t),
+          spine(t + 0.1),
+          spine(t + 0.2),
+          across.clone().multiplyScalar(0.1 * (1 - t) + 0.033),
+          colour
+        )
+      );
+    }
+    const leafletCount = young ? 5 : 8;
+    for (let j = 0; j < leafletCount; j++) {
+      const t = 0.11 + (j / leafletCount) * 0.79;
+      const span = Math.pow(Math.sin(Math.PI * t), 0.8) * (young ? 0.48 : 0.75);
+      for (const side of [-1, 1]) {
+        const base = spine(t + (side > 0 ? 0.018 : 0));
+        const middle = spine(t + 0.075).addScaledVector(
+          across,
+          span * side * 0.57
+        );
+        const tip = spine(t + 0.18).addScaledVector(across, span * side);
+        middle.y -= span * 0.18;
+        tip.y -= span * 0.51;
+        const width = direction
+          .clone()
+          .multiplyScalar((0.093 + 0.04 * (1 - t)) * side);
+        parts.push(leaf(base, middle, tip, width, colour));
+      }
+    }
   }
-  for (let k = 0; k < 3; k++) {
-    const a = (k / 3) * Math.PI * 2;
+  return merged(parts);
+};
+
+/** Fleshy blue-green leaves with raised ribs and curled tips. */
+export const agaveGeometry = (): THREE.BufferGeometry => {
+  const parts: THREE.BufferGeometry[] = [];
+  for (let k = 0; k < 12; k++) {
+    const yaw = k * 2.4;
+    const outer = k < 7;
+    const reach = outer ? 0.94 : 0.52;
+    const direction = new THREE.Vector3(Math.cos(yaw), 0, Math.sin(yaw));
     parts.push(
-      tint(
-        placed(
-          new THREE.IcosahedronGeometry(0.17, 0),
-          topX + Math.cos(a) * 0.22,
-          topY - 0.18,
-          Math.sin(a) * 0.22
+      leaf(
+        new THREE.Vector3(0, 0.06, 0),
+        new THREE.Vector3(
+          direction.x * reach * 0.52,
+          outer ? 0.62 : 0.95,
+          direction.z * reach * 0.52
         ),
-        C(0x6b4a2a)
+        new THREE.Vector3(
+          direction.x * reach,
+          (outer ? 0.53 : 1.46) + 0.12 * Math.sin(k),
+          direction.z * reach
+        ),
+        new THREE.Vector3(-direction.z, 0, direction.x).multiplyScalar(
+          outer ? 0.19 : 0.13
+        ),
+        C([0x477f72, 0x659b85, 0x85ad91][k % 3]!)
       )
     );
   }
   return merged(parts);
 };
 
-/** An agave clump: spiky blue-green leaves fanning out. */
-export const agaveGeometry = (): THREE.BufferGeometry => {
-  const parts: THREE.BufferGeometry[] = [];
-  for (let k = 0; k < 9; k++) {
-    const yaw = (k / 9) * Math.PI * 2;
-    const leaf = new THREE.ConeGeometry(0.16, 1.5, 4);
-    leaf.translate(0, 0.75, 0);
-    leaf.rotateZ(0.55 + (k % 3) * 0.18);
-    leaf.rotateY(yaw);
-    parts.push(tint(leaf, C(k % 2 ? 0x5f8f7a : 0x77a58a)));
-  }
-  parts.push(
-    tint(placed(new THREE.ConeGeometry(0.2, 1.8, 4), 0, 0.9, 0), C(0x5f8f7a))
+/** Beach grass in small, wind-swept clumps. */
+export const duneGrassGeometry = (): THREE.BufferGeometry =>
+  merged(
+    Array.from({ length: 13 }, (_, i) => {
+      const yaw = i * 2.4;
+      const dx = Math.cos(yaw);
+      const dz = Math.sin(yaw);
+      const h = 0.32 + (i % 5) * 0.09;
+      return leaf(
+        new THREE.Vector3(dx * 0.17, 0, dz * 0.17),
+        new THREE.Vector3(dx * 0.28 + 0.1, h * 0.64, dz * 0.28),
+        new THREE.Vector3(dx * 0.52 + 0.34, h, dz * 0.52),
+        new THREE.Vector3(-dz * 0.045, 0, dx * 0.045),
+        C([0x97975c, 0xb5a977, 0x7d8c59][i % 3]!)
+      );
+    })
   );
+
+/** A board-and-batten beach hut with a shaded porch. */
+export const hutGeometry = (): THREE.BufferGeometry => {
+  const box = (
+    w: number,
+    h: number,
+    d: number,
+    x: number,
+    y: number,
+    z: number,
+    hex: number
+  ) => tint(placed(new THREE.BoxGeometry(w, h, d), x, y, z), C(hex));
+  const parts = [
+    box(4.5, 0.28, 4.65, 0, 0.35, -0.35, 0xe7d7b6),
+    box(4.0, 2.4, 3.5, 0, 1.67, 0, 0xffffff),
+    box(4.14, 0.16, 3.58, 0, 2.83, 0, 0xece9df),
+    box(1.02, 1.98, 0.1, 0.97, 1.46, -1.78, 0xf1ece0),
+    box(0.79, 1.77, 0.12, 0.97, 1.43, -1.81, 0x376c78),
+    box(1.35, 0.93, 0.09, -0.88, 1.91, -1.78, 0xf9efe0),
+    box(1.13, 0.7, 0.1, -0.88, 1.91, -1.82, 0x2d555f),
+    box(0.06, 0.7, 0.12, -0.88, 1.91, -1.84, 0xeae3d5),
+    box(1.48, 0.11, 0.22, -0.88, 1.49, -1.83, 0xf9efe0),
+    box(1.32, 0.18, 0.5, 0.97, 0.12, -2.72, 0xb29771),
+  ];
+  for (const side of [-1, 1]) {
+    parts.push(
+      tint(
+        placed(
+          new THREE.BoxGeometry(4.53, 0.16, 2.27).rotateX(side * 0.34),
+          0,
+          3.27,
+          side * 1.05
+        ),
+        C(0x617b83)
+      ),
+      box(0.15, 2.35, 0.15, side * 1.92, 1.6, -2.47, 0xf2eee3)
+    );
+    for (let k = 0; k < 8; k++)
+      parts.push(
+        box(0.025, 2.3, 0.045, side * 2.005, 1.65, (k - 3.5) * 0.46, 0xe8e5d7)
+      );
+  }
+  const ends = new THREE.BufferGeometry();
+  ends.setAttribute(
+    'position',
+    new THREE.Float32BufferAttribute(
+      [
+        -2, 3.03, -1.75, -2, 3.03, 1.75, -2, 3.63, 0, 2, 3.03, 1.75, 2, 3.03,
+        -1.75, 2, 3.63, 0,
+      ],
+      3
+    )
+  );
+  ends.computeVertexNormals();
+  parts.push(tint(ends, C(0xdcded5)));
   return merged(parts);
 };
 
-/** A beach hut: a pastel box (white trim), a pitched roof, a door and a shuttered window. */
-export const hutGeometry = (): THREE.BufferGeometry => {
-  const wall = C(0xffffff);
-  const trim = C(0xf4efe4);
-  const roof = C(0xc85a48);
-  const door = C(0x3b6d8f);
-  const slope = Math.atan2(1.1, 2.1);
-  return merged([
-    tint(placed(new THREE.BoxGeometry(4.6, 0.4, 4.2), 0, 0.2, 0), trim),
-    tint(placed(new THREE.BoxGeometry(4.2, 2.6, 3.8), 0, 1.7, 0), wall),
-    ...[-1, 1].map((side) =>
-      tint(
-        placed(
-          new THREE.BoxGeometry(4.7, 0.18, 2.5).rotateX(side * slope),
-          0,
-          3.45,
-          side * 1.05
-        ),
-        roof
-      )
-    ),
-    tint(placed(new THREE.BoxGeometry(1.0, 1.9, 0.08), 0.9, 1.35, -1.94), door),
-    tint(placed(new THREE.BoxGeometry(1.0, 0.8, 0.08), -1.0, 1.9, -1.94), door),
-  ]);
-};
-
-/** A parasol: a pole and a canopy (the canopy's colour comes from the instance). */
-export const parasolGeometry = (): THREE.BufferGeometry =>
-  merged([
+/** An eight-panel parasol with a scalloped edge. */
+export const parasolGeometry = (blue = false): THREE.BufferGeometry => {
+  const parts = [
     tint(
-      placed(new THREE.CylinderGeometry(0.05, 0.05, 2.4, 5), 0, 1.2, 0),
-      C(0xdedede)
-    ),
-    tint(placed(new THREE.ConeGeometry(1.5, 0.6, 8), 0, 2.35, 0), C(0xffffff)),
-    tint(
-      placed(new THREE.BoxGeometry(0.8, 0.04, 1.8), 0.9, 0.04, 0),
-      C(0xffffff)
-    ),
-  ]);
-
-/** A lifeguard tower: four stilts, a cabin, a ramp and a red roof. */
-export const towerGeometry = (): THREE.BufferGeometry => {
-  const wood = C(0xe9e2d0);
-  const red = C(0xd64532);
-  return merged([
-    ...[-1, 1].flatMap((x) =>
-      [-1, 1].map((z) =>
-        tint(
-          placed(new THREE.BoxGeometry(0.2, 2.6, 0.2), x * 1.2, 1.3, z * 1.2),
-          wood
-        )
-      )
-    ),
-    tint(placed(new THREE.BoxGeometry(3.0, 2.0, 3.0), 0, 3.6, 0), wood),
-    tint(
-      placed(new THREE.BoxGeometry(2.4, 0.9, 0.05), 0, 3.9, -1.53),
-      C(0x36506a)
+      placed(new THREE.CylinderGeometry(0.035, 0.05, 2.38, 6), 0, 1.19, 0),
+      C(0xc9a580)
     ),
     tint(
       placed(
-        new THREE.ConeGeometry(2.5, 1.0, 4),
-        0,
-        5.1,
-        0,
+        new THREE.BoxGeometry(0.92, 0.035, 1.73),
+        0.73,
+        0.035,
+        0.33,
         1,
         1,
         1,
-        Math.PI / 4
+        -0.18
       ),
-      red
+      C(blue ? 0xc98a63 : 0x6aaca7)
     ),
+  ];
+  for (let i = 0; i < 8; i++) {
+    const a = (i * Math.PI) / 4;
+    const b = a + Math.PI / 4;
+    const rim = (angle: number, y: number): number[] => [
+      1.32 * Math.cos(angle),
+      y,
+      1.32 * Math.sin(angle),
+    ];
+    const left = rim(a, 2.12);
+    const right = rim(b, 2.12);
+    const scallop = rim((a + b) / 2, 1.99);
+    const panel = new THREE.BufferGeometry();
+    panel.setAttribute(
+      'position',
+      new THREE.Float32BufferAttribute(
+        [0, 2.52, 0, ...right, ...left, ...left, ...right, ...scallop],
+        3
+      )
+    );
+    panel.computeVertexNormals();
+    parts.push(tint(panel, C(i % 2 ? 0xf8ebd4 : blue ? 0x288eaa : 0xe16e53)));
+  }
+  return merged(parts);
+};
+
+/** The lifeguard station by the grid, with an open deck and stairs. */
+export const towerGeometry = (): THREE.BufferGeometry => {
+  const wood = 0xd7b68a;
+  const frame = 0xf6ebd8;
+  const glass = 0x426e78;
+  const box = (
+    w: number,
+    h: number,
+    d: number,
+    x: number,
+    y: number,
+    z: number,
+    hex: number
+  ) => tint(placed(new THREE.BoxGeometry(w, h, d), x, y, z), C(hex));
+  const parts = [
+    box(3.55, 0.22, 4.0, 0, 2.24, -0.4, wood),
+    box(3.05, 2.28, 2.55, 0, 3.45, 0.37, frame),
+    box(3.52, 0.18, 3.33, 0, 4.58, 0.18, 0xd95741),
     tint(
-      placed(new THREE.BoxGeometry(0.9, 0.08, 3.6).rotateX(0.75), 0, 1.3, -2.6),
-      wood
+      placed(
+        new THREE.CylinderGeometry(1.23, 2.46, 0.68, 4).rotateY(Math.PI / 4),
+        0,
+        4.98,
+        0.18
+      ),
+      C(0xd95741)
     ),
-  ]);
+    box(2.58, 0.95, 0.07, 0, 3.67, -0.93, glass),
+    box(0.09, 0.99, 0.09, 0, 3.67, -0.98, frame),
+  ];
+  for (const side of [-1, 1]) {
+    for (const z of [-1.6, 1.18])
+      parts.push(box(0.22, 2.3, 0.22, side * 1.51, 1.15, z, wood));
+    parts.push(
+      box(0.07, 0.98, 1.85, side * 1.53, 3.67, 0.32, glass),
+      box(0.12, 1.03, 0.11, side * 1.55, 3.67, 0.32, frame),
+      box(0.12, 0.85, 0.12, side * 1.65, 2.69, -2.25, frame),
+      box(0.12, 0.1, 1.42, side * 1.65, 3.08, -1.61, frame),
+      tint(
+        placed(
+          new THREE.BoxGeometry(0.13, 0.19, 3.25).rotateX(0.78),
+          side * 0.66,
+          1.15,
+          -3.48
+        ),
+        C(wood)
+      )
+    );
+  }
+  for (let i = 0; i < 8; i++)
+    parts.push(
+      box(1.38, 0.11, 0.37, 0, 0.25 + 0.27 * i, -4.44 + 0.29 * i, wood)
+    );
+  return merged(parts);
 };
 
 /** A white post-and-rope fence section, 3 m long (along z). */
@@ -198,33 +398,100 @@ export const lighthouseGeometry = (): THREE.BufferGeometry => {
   return merged(parts);
 };
 
-/** A street lamp: a dark post, an arm over the road (toward −x) and a lamp head. */
+/** A tapered street light with a curved arm, facing the road (toward −x). */
 export const lampGeometry = (): THREE.BufferGeometry => {
-  const post = C(0x2f3540);
+  const post = C(0x424957);
+  const arm = new THREE.QuadraticBezierCurve3(
+    new THREE.Vector3(0, 4.65, 0),
+    new THREE.Vector3(0, 6.08, 0),
+    new THREE.Vector3(-1.28, 6.04, 0)
+  );
   return merged([
-    tint(placed(new THREE.CylinderGeometry(0.08, 0.11, 6, 6), 0, 3, 0), post),
-    tint(placed(new THREE.BoxGeometry(1.6, 0.08, 0.08), -0.8, 5.95, 0), post),
-    tint(placed(new THREE.BoxGeometry(0.5, 0.14, 0.26), -1.5, 5.85, 0), post),
     tint(
-      placed(new THREE.BoxGeometry(0.42, 0.04, 0.2), -1.5, 5.76, 0),
-      C(0xfff2c4)
+      placed(new THREE.CylinderGeometry(0.13, 0.2, 0.38, 6), 0, 0.19, 0),
+      post
+    ),
+    tint(
+      placed(new THREE.CylinderGeometry(0.065, 0.116, 4.69, 7), 0, 2.45, 0),
+      post
+    ),
+    tint(new THREE.TubeGeometry(arm, 8, 0.065, 6, false), post),
+    tint(placed(new THREE.BoxGeometry(0.66, 0.12, 0.27), -1.42, 6, 0), post),
+    tint(
+      placed(new THREE.BoxGeometry(0.54, 0.037, 0.21), -1.42, 5.94, 0),
+      C(0xffe6aa)
     ),
   ]);
 };
 
-/** A small tree in a stone planter. */
-export const planterGeometry = (): THREE.BufferGeometry =>
-  merged([
-    tint(placed(new THREE.BoxGeometry(1.4, 0.7, 1.4), 0, 0.35, 0), C(0xb8b0a2)),
+/** A broad-canopied street tree in a raised stone planter. */
+export const planterGeometry = (): THREE.BufferGeometry => {
+  const leaves = [0x53744b, 0x63814d, 0x708c56, 0x597c50];
+  const bark = C(0x745a44);
+  return merged([
     tint(
-      placed(new THREE.CylinderGeometry(0.1, 0.13, 1.6, 5), 0, 1.4, 0),
-      C(0x6b5038)
+      placed(new THREE.BoxGeometry(1.58, 0.64, 1.58), 0, 0.32, 0),
+      C(0x827d73)
     ),
     tint(
-      placed(new THREE.IcosahedronGeometry(1.1, 0), 0, 2.8, 0, 1, 1.1, 1),
-      C(0x4f8a46)
+      placed(new THREE.BoxGeometry(1.72, 0.13, 1.72), 0, 0.63, 0),
+      C(0xbeac91)
+    ),
+    tint(
+      placed(new THREE.BoxGeometry(1.36, 0.04, 1.36), 0, 0.7, 0),
+      C(0x635548)
+    ),
+    tint(
+      placed(new THREE.CylinderGeometry(0.1, 0.17, 1.85, 7), 0, 1.61, 0),
+      bark
+    ),
+    ...[0, 1, 2, 3].flatMap((i) => {
+      const yaw = (i * Math.PI) / 2 + 0.15;
+      const x = Math.cos(yaw);
+      const z = Math.sin(yaw);
+      const ht = 2.7 + 0.25 * Math.sin(i * 3);
+      return [
+        tint(
+          placed(
+            new THREE.CylinderGeometry(0.065, 0.095, 0.92, 5).rotateZ(-0.54),
+            x * 0.23,
+            ht - 0.62,
+            z * 0.23,
+            1,
+            1,
+            1,
+            -yaw
+          ),
+          bark
+        ),
+        tint(
+          placed(
+            new THREE.IcosahedronGeometry(0.98, 1),
+            x * 0.64,
+            ht,
+            z * 0.64,
+            1.06,
+            0.79,
+            1.03
+          ),
+          C(leaves[i]!)
+        ),
+      ];
+    }),
+    tint(
+      placed(
+        new THREE.IcosahedronGeometry(1.08, 1),
+        -0.08,
+        3.25,
+        0.03,
+        1.07,
+        0.74,
+        1.03
+      ),
+      C(0x678550)
     ),
   ]);
+};
 
 /** A steel barrier section on posts, 3 m long (along z). */
 export const barrierGeometry = (): THREE.BufferGeometry => {
@@ -239,75 +506,38 @@ export const barrierGeometry = (): THREE.BufferGeometry => {
   ]);
 };
 
-/** A concrete block with a red and white stripe, 3 m long (the corners' barrier). */
-export const blockGeometry = (): THREE.BufferGeometry =>
-  merged([
-    tint(
-      placed(new THREE.BoxGeometry(0.6, 0.9, 2.96), 0, 0.45, 0),
-      C(0xd9d6cf)
-    ),
-    tint(
-      placed(new THREE.BoxGeometry(0.62, 0.22, 1.48), 0, 0.62, -0.74),
-      C(0xd8352a)
-    ),
-    tint(
-      placed(new THREE.BoxGeometry(0.62, 0.22, 1.48), 0, 0.62, 0.74),
-      C(0xf6f4ef)
+/** A sloping concrete barrier with painted panels on both sides. */
+export const blockGeometry = (): THREE.BufferGeometry => {
+  const profile = new THREE.Shape();
+  profile.moveTo(-0.35, 0);
+  profile.lineTo(-0.35, 0.2);
+  profile.lineTo(-0.17, 0.52);
+  profile.lineTo(-0.13, 0.88);
+  profile.lineTo(0.13, 0.88);
+  profile.lineTo(0.17, 0.52);
+  profile.lineTo(0.35, 0.2);
+  profile.lineTo(0.35, 0);
+  profile.closePath();
+  const concrete = new THREE.ExtrudeGeometry(profile, {
+    depth: 2.94,
+    bevelEnabled: false,
+  });
+  return merged([
+    tint(concrete.translate(0, 0, -1.47), C(0xd0c7bb)),
+    ...[-1, 1].flatMap((side) =>
+      [-1, 1].map((panel) =>
+        tint(
+          placed(
+            new THREE.PlaneGeometry(1.43, 0.24)
+              .rotateX(-0.11)
+              .rotateY((side * Math.PI) / 2),
+            side * 0.151,
+            0.745,
+            panel * 0.735
+          ),
+          C(panel < 0 ? 0xb83833 : 0xe7ddd0)
+        )
+      )
     ),
   ]);
-
-/** A building: a unit box on y = 0 (scaled per instance; windows come from its material). */
-export const buildingGeometry = (): THREE.BufferGeometry =>
-  tint(new THREE.BoxGeometry(1, 1, 1).translate(0, 0.5, 0), C(0xffffff));
-
-/**
- * The buildings' material: walls in the instance's colour, with windows every 2.6 m across and
- * 3 m up, worked out from the world position on each wall (so any size of box gets whole
- * windows), a darker ground floor band, and a roof colour on top. At dusk some windows are lit.
- */
-export const buildingMaterial = (dark: boolean): THREE.MeshLambertMaterial => {
-  const mat = new THREE.MeshLambertMaterial({ vertexColors: true });
-  mat.onBeforeCompile = (shader) => {
-    shader.uniforms.dusk = { value: dark ? 1 : 0 };
-    shader.vertexShader =
-      'varying vec3 vBWorld;\nvarying vec3 vBNormal;\n' +
-      shader.vertexShader.replace(
-        '#include <project_vertex>',
-        `#include <project_vertex>
-        #ifdef USE_INSTANCING
-          mat4 bModel = modelMatrix * instanceMatrix;
-        #else
-          mat4 bModel = modelMatrix;
-        #endif
-        vBWorld = (bModel * vec4(transformed, 1.0)).xyz;
-        vBNormal = normalize(mat3(bModel) * objectNormal);`
-      );
-    shader.fragmentShader =
-      'varying vec3 vBWorld;\nvarying vec3 vBNormal;\nuniform float dusk;\n' +
-      'float bHash(vec2 p) { return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453); }\n' +
-      shader.fragmentShader.replace(
-        '#include <color_fragment>',
-        `#include <color_fragment>
-        vec3 bn = normalize(vBNormal);
-        if (bn.y > 0.5) {
-          diffuseColor.rgb = vec3(0.42, 0.36, 0.33);
-        } else if (bn.y > -0.5) {
-          vec2 t = normalize(vec2(-bn.z, bn.x));
-          float u = dot(vBWorld.xz, t) / 2.6;
-          float v = vBWorld.y / 3.0;
-          vec2 cell = floor(vec2(u, v));
-          vec2 f = fract(vec2(u, v));
-          float win = step(0.28, f.x) * step(f.x, 0.72) * step(0.32, f.y) * step(f.y, 0.82);
-          float lit = step(0.55, bHash(cell + floor(vBWorld.xz * 0.05))) * dusk;
-          vec3 glass = mix(vec3(0.16, 0.2, 0.26), vec3(1.0, 0.82, 0.48), lit);
-          vec3 shutter = diffuseColor.rgb * 0.62;
-          float side = step(0.18, f.x) * step(f.x, 0.28) + step(0.72, f.x) * step(f.x, 0.82);
-          side *= step(0.32, f.y) * step(f.y, 0.82);
-          diffuseColor.rgb = mix(diffuseColor.rgb, shutter, side);
-          diffuseColor.rgb = mix(diffuseColor.rgb, glass, win);
-        }`
-      );
-  };
-  mat.customProgramCacheKey = () => `buildings-${dark ? 1 : 0}`;
-  return mat;
 };

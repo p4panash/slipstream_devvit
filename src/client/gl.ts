@@ -15,14 +15,15 @@ import type { DecalUniforms } from './decals';
 import { setDecal, withDecals } from './decals';
 import { carGeos } from './cars';
 import { alpineRidges, alpineSky, alpineSnow } from './alpine';
+import { buildingGeometry, buildingMaterial, pavementMaterial } from './city';
+import { coastShore, coastWater } from './coast';
 import { coneGeometry, crateGeometry, paintOil, trapGeometry } from './hazards';
 import { merged, placed, tint } from './mesh';
 import {
   agaveGeometry,
   barrierGeometry,
   blockGeometry,
-  buildingGeometry,
-  buildingMaterial,
+  duneGrassGeometry,
   fenceGeometry,
   hutGeometry,
   lampGeometry,
@@ -208,8 +209,10 @@ type PropKind =
   // Coast
   | 'palm'
   | 'agave'
+  | 'duneGrass'
   | 'hut'
   | 'parasol'
+  | 'parasolBlue'
   | 'tower'
   | 'fence'
   // City
@@ -217,13 +220,15 @@ type PropKind =
   | 'planter'
   | 'barrier'
   | 'block'
-  | 'building';
+  | 'building'
+  | 'tiledBuilding';
 type Prop = {
   m: number;
   kind: PropKind;
   matrix: THREE.Matrix4;
-  /** Per-instance colour (buildings, huts, parasols). */
-  colour?: THREE.Color;
+  /** Per-instance colour (buildings and huts). */
+  colour?: THREE.Color | undefined;
+  shadow?: THREE.Matrix4 | undefined;
 };
 /** Props that are straight sections along the road (their ends are checked against it too). */
 const SECTION: ReadonlySet<PropKind> = new Set([
@@ -572,9 +577,9 @@ export const createGlView = (
       THREE.MathUtils.lerp(snowHeight(m, row - 1), snowHeight(m, row), t)
     );
   };
-  const snowTones = [0.63, 0.74, 1, 0.9, 1].map((v) =>
-    new THREE.Color().setScalar(v)
-  );
+  const snowTones = (
+    place === 'city' ? [0.54, 0.57, 0.75, 0.88, 1] : [0.63, 0.74, 1, 0.9, 1]
+  ).map((v) => new THREE.Color().setScalar(v));
   const sides = [-1, 1];
   const kerbPaint =
     (shade: number) =>
@@ -607,6 +612,38 @@ export const createGlView = (
     new THREE.Mesh(ribbonGeometry(kerbs, 8), kerbMat),
     new THREE.Mesh(ribbonGeometry(banks, 50), snowMat)
   );
+  if (place === 'city') {
+    const stone = new THREE.Color(dark ? 0x777385 : 0xb5b0a7);
+    const gutter = new THREE.Color(dark ? 0x535363 : 0x777a7b);
+    const top = new THREE.Color(dark ? 0x92909b : 0xc6c0b5);
+    const paths = sides.flatMap((side): RibbonEdge[][] => {
+      const edge = (
+        distance: number,
+        height: number,
+        colour: THREE.Color
+      ): RibbonEdge => ({
+        lateral: (m) => vergeLat(m, side, distance),
+        height,
+        paint: () => colour,
+      });
+      return [
+        [
+          edge(2.64, -0.084, gutter),
+          edge(3.03, -0.084, gutter),
+          edge(3.12, 0.105, top),
+        ],
+        [
+          edge(3.12, 0.105, top),
+          edge(5.43, 0.095, stone),
+          edge(7.74, 0.075, stone),
+        ],
+        [edge(7.74, 0.075, stone), edge(7.85, -0.1, gutter)],
+      ];
+    });
+    ribbons.push(
+      new THREE.Mesh(ribbonGeometry(paths, 2), keep(pavementMaterial()))
+    );
+  }
 
   // ---- Tyre marks: the rubber today's accepted runs laid (plans/tyre-marks.md). ----
   // One lap of cells (2 m × 0.5 m) in a texture: red = the driven line, green = dark marks.
@@ -757,8 +794,16 @@ export const createGlView = (
   const ground: THREE.Mesh = new THREE.Mesh(groundGeo, snowMat);
   ground.position.copy(centre);
   scene.add(ground);
-  // The sea (Coast, City's harbour): the land is an island round the circuit, the water beyond.
-  if (look.water !== null) {
+  const beach =
+    place === 'coast' ? coastShore(centre, roadSamples, VERGE_M) : null;
+  const surfMat =
+    beach && look.water !== null ? keep(coastWater(look.water, dark)) : null;
+  if (beach && surfMat) {
+    ground.geometry = keep(beach.sand);
+    const sea = new THREE.Mesh(keep(beach.sea), surfMat);
+    sea.position.copy(centre);
+    scene.add(sea);
+  } else if (look.water !== null) {
     const shore = innerRadius + 26;
     const island = keep(new THREE.CircleGeometry(shore, 96));
     island.rotateX(-Math.PI / 2);
@@ -783,25 +828,6 @@ export const createGlView = (
     sea.position.copy(centre);
     sea.position.y -= 0.45;
     scene.add(sea);
-    // Surf where the sand meets the water.
-    const foam = new THREE.Mesh(
-      keep(
-        new THREE.RingGeometry(shore - 1.2, shore + 3.5, 96).rotateX(
-          -Math.PI / 2
-        )
-      ),
-      keep(
-        new THREE.MeshBasicMaterial({
-          color: 0xffffff,
-          transparent: true,
-          opacity: 0.55,
-          depthWrite: false,
-        })
-      )
-    );
-    foam.position.copy(centre);
-    foam.position.y -= 0.3;
-    scene.add(foam);
   }
   const ridge = new THREE.Mesh(
     keep(
@@ -928,7 +954,7 @@ export const createGlView = (
   ]);
   const rockGeo = tint(
     placed(new THREE.IcosahedronGeometry(1, 0), 0, 0.26, 0, 1.35, 0.71, 0.92),
-    new THREE.Color(dark ? 0x515b76 : 0x596a7d)
+    new THREE.Color(place === 'coast' ? 0x968473 : dark ? 0x515b76 : 0x596a7d)
   );
   const railGeo = merged([
     tint(placed(new THREE.BoxGeometry(0.16, 0.24, 3), 0, 0.78, 0), C.roof),
@@ -992,7 +1018,7 @@ export const createGlView = (
       size: number;
       yaw: number;
       radius?: number;
-      /** Scale per axis (buildings: across, up, along), instead of `size`. */
+      /** Building dimensions across, up and along the street. */
       scale?: THREE.Vector3;
       colour?: THREE.Color;
     };
@@ -1017,7 +1043,7 @@ export const createGlView = (
             side,
             distance: first + prng.next() * 12,
             kind,
-            size: 0.74 + prng.next() * 0.46,
+            size: 0.74 + prng.next() * (place === 'coast' ? 0.58 : 0.46),
             yaw: prng.next() * Math.PI * 2,
             radius: 2.6,
           });
@@ -1035,7 +1061,7 @@ export const createGlView = (
             });
         // Coast: a beach hut now and then, and parasols out toward the sea.
         if (place === 'coast') {
-          const hutColours = [0x7cc6e8, 0xf4b7c5, 0xf6dc7a, 0x9fdcb4, 0xffffff];
+          const hutColours = [0x8bcbd9, 0xf2baaa, 0xf0dda0, 0xa2d3b8, 0xfff0db];
           if (prng.next() < 0.45)
             tmpl.push({
               m: stand + 14,
@@ -1043,26 +1069,22 @@ export const createGlView = (
               distance: 11 + prng.next() * 4,
               kind: 'hut',
               size: 1,
-              yaw: Math.PI / 2,
+              yaw: (side * Math.PI) / 2,
               radius: 3.4,
               colour: new THREE.Color(
                 hutColours[prng.int(hutColours.length)] ?? 0xffffff
               ),
             });
-          const shade = [0xe2453a, 0x2f8fd8, 0xf2c230, 0xf26fa8, 0x34b89a];
           if (prng.next() < 0.5)
             for (let k = 0; k < 3; k++)
               tmpl.push({
                 m: stand + 22 + k * 3.6,
                 side,
                 distance: 14 + prng.next() * 5,
-                kind: 'parasol',
+                kind: k % 2 ? 'parasolBlue' : 'parasol',
                 size: 1,
                 yaw: prng.next() * Math.PI * 2,
                 radius: 1.6,
-                colour: new THREE.Color(
-                  shade[prng.int(shade.length)] ?? 0xe2453a
-                ),
               });
         }
       }
@@ -1075,12 +1097,46 @@ export const createGlView = (
           distance: 7.8,
           kind: place === 'coast' ? 'tower' : 'chalet',
           size: 1,
-          yaw: Math.PI / 2,
+          yaw: place === 'coast' ? (side * Math.PI) / 2 : Math.PI / 2,
           radius: 5.5,
         }))
       )
       .find((t) => clearsRoad(roadside(t.m, t.side, t.distance), t.radius!));
     if (hut && place !== 'city') tmpl.push(hut);
+    if (place === 'coast') {
+      const dunes = makeRng(`coast-dunes:${track.seed}`);
+      for (const side of [-1, 1]) {
+        for (let m = 2 + dunes.int(7); m < lapM - 2; m += 7 + dunes.int(8)) {
+          const distance = 4.8 + dunes.next() * 12;
+          for (let i = 0; i < 2; i++)
+            tmpl.push({
+              m: m + i * 1.4,
+              side,
+              distance: distance + dunes.next() * 1.8,
+              kind: 'duneGrass',
+              size: 0.7 + dunes.next() * 0.75,
+              yaw: dunes.next() * Math.PI * 2,
+              radius: 1.25,
+            });
+        }
+      }
+      const groveSide = hut?.side === -1 ? 1 : -1;
+      for (const [m, distance, size] of [
+        [4, 8.6, 1.08],
+        [10, 12.2, 0.82],
+        [25, 10.1, 1.23],
+      ]) {
+        tmpl.push({
+          m: m!,
+          side: groveSide,
+          distance: distance!,
+          size: size!,
+          kind: 'palm',
+          yaw: dunes.next() * Math.PI * 2,
+          radius: 3.6,
+        });
+      }
+    }
     const openingBend = corners[0];
     if (openingBend && place !== 'city') {
       const side = openingBend.dir === 'R' ? -1 : 1;
@@ -1132,8 +1188,8 @@ export const createGlView = (
             m > g.start / S_PER_M - 6 && m < (g.start + g.len) / S_PER_M + 6
         );
       const facades = [
-        0xe9dcc4, 0xd9a07a, 0xf2e3b3, 0xc9d6df, 0xe8c7b8, 0xb9c9b0, 0xf4efe6,
-        0xd6b48c,
+        0xe3cfb1, 0xcd967a, 0xe5c48e, 0xa6bcc0, 0xd6ad9e, 0xa9b8a1, 0xe6ded0,
+        0xc2a182,
       ];
       for (const side of [-1, 1]) {
         for (let m = 1.5; m < lapM - 1.5; m += 3)
@@ -1151,7 +1207,7 @@ export const createGlView = (
             tmpl.push({
               m,
               side,
-              distance: 4.4,
+              distance: 3.75,
               kind: 'lamp',
               size: 1,
               yaw: side > 0 ? 0 : Math.PI,
@@ -1162,35 +1218,38 @@ export const createGlView = (
             tmpl.push({
               m,
               side,
-              distance: 5,
+              distance: 5.55,
               kind: 'planter',
               size: 0.9 + crng.next() * 0.25,
               yaw: crng.next() * Math.PI * 2,
               radius: 1.6,
             });
-        const rows: [number, number, number, number][] = [
-          [6.2, 9, 18, 7],
-          [20, 15, 33, 10],
+        const rows = [
+          { front: 7.8, min: 8.5, storeys: 4, depth: 6.8 },
+          { front: 21, min: 14.5, storeys: 5, depth: 9.5 },
         ];
-        for (const [front, low, high, deep] of rows)
+        for (const { front, min, storeys, depth } of rows)
           for (let m = crng.next() * 6; m < lapM;) {
-            const w = 8 + crng.next() * 8;
-            const d = deep + crng.next() * 5;
-            const h = low + crng.int(Math.round((high - low) / 3) + 1) * 3;
+            const w = 7.5 + crng.next() * 7.5;
+            const d = depth + crng.next() * 3.7;
+            const h = min + crng.int(storeys) * 3;
             tmpl.push({
               m: m + w / 2,
               side,
-              distance: front + d / 2,
-              kind: 'building',
+              distance: front + d / 2 + crng.next() * 1.65,
+              kind:
+                crng.next() < (front < 10 ? 0.64 : 0.31)
+                  ? 'tiledBuilding'
+                  : 'building',
               size: 1,
               yaw: 0,
-              radius: Math.max(w, d) * 0.5,
+              radius: 2.4,
               scale: new THREE.Vector3(d, h, w),
               colour: new THREE.Color(
                 facades[crng.int(facades.length)] ?? 0xe9dcc4
               ),
             });
-            m += w + 1 + crng.next() * 3;
+            m += w + 1.45 + crng.next() * 3;
           }
       }
     }
@@ -1199,6 +1258,43 @@ export const createGlView = (
       const p = roadside(m, t.side, t.distance);
       const yaw = -headingAt(m) + t.yaw;
       return { p, yaw };
+    };
+    const shadowOf = (
+      t: Template,
+      m: number,
+      p: THREE.Vector3
+    ): THREE.Matrix4 | undefined => {
+      if (place !== 'coast') return;
+      const size =
+        t.kind === 'palm'
+          ? 3.0
+          : t.kind === 'hut' || t.kind === 'tower'
+            ? 5.2
+            : t.kind === 'rock' || t.kind === 'agave'
+              ? 1.65
+              : 0;
+      if (!size) return;
+      const at = (move: number, across: number): THREE.Vector3 =>
+        roadside(m + move, t.side, t.distance + across);
+      const along = at(0.65, 0).sub(at(-0.65, 0));
+      const across = at(0, 0.65).sub(at(0, -0.65));
+      const normal = along.cross(across).normalize();
+      if (normal.y < 0) normal.negate();
+      const up = new THREE.Vector3(0, 1, 0);
+      const facing = new THREE.Quaternion()
+        .setFromUnitVectors(up, normal)
+        .multiply(
+          new THREE.Quaternion().setFromAxisAngle(
+            up,
+            Math.atan2(sunDir.x, sunDir.z)
+          )
+        );
+      const center = p.clone().addScaledVector(normal, 0.055);
+      return new THREE.Matrix4().compose(
+        center,
+        facing,
+        new THREE.Vector3(size, 1, size * 1.21).multiplyScalar(t.size)
+      );
     };
     for (const t of tmpl) {
       const copies = [-1, 0, 1, 2, 3]
@@ -1210,6 +1306,31 @@ export const createGlView = (
           const { p, yaw } = positions(t, m);
           const r = t.radius!;
           if (!clearsRoad(p, r)) return true;
+          if (t.scale) {
+            const across = new THREE.Vector3(
+              Math.cos(yaw),
+              0,
+              -Math.sin(yaw)
+            ).multiplyScalar(t.scale.x * 0.54);
+            const along = new THREE.Vector3(
+              Math.sin(yaw),
+              0,
+              Math.cos(yaw)
+            ).multiplyScalar(t.scale.z * 0.54);
+            return [-1, 0, 1].some((x) =>
+              [-1, 0, 1].some(
+                (z) =>
+                  (x !== 0 || z !== 0) &&
+                  !clearsRoad(
+                    p
+                      .clone()
+                      .addScaledVector(across, x)
+                      .addScaledVector(along, z),
+                    r
+                  )
+              )
+            );
+          }
           if (!SECTION.has(t.kind)) return false;
           // The beam is straight even where the verge curves. Check its actual endpoints.
           const axis = new THREE.Vector3(
@@ -1234,22 +1355,22 @@ export const createGlView = (
           matrix.compose(p, q, new THREE.Vector3(t.size, 1, 1));
           boards.push({ m, kind: t.kind, matrix });
         } else {
-          p.y -=
-            t.kind === 'building'
-              ? 0.6
-              : SECTION.has(t.kind) || t.kind === 'chalet' || t.kind === 'hut'
-                ? 0.06
-                : 0.22 * t.size;
+          const shadow = shadowOf(t, m, p);
+          p.y += t.scale
+            ? -0.6
+            : SECTION.has(t.kind) || t.kind === 'chalet' || t.kind === 'hut'
+              ? -0.06
+              : t.kind === 'lamp' || t.kind === 'planter'
+                ? 0.17
+                : t.kind === 'duneGrass'
+                  ? -0.07 * t.size
+                  : -0.22 * t.size;
           matrix.compose(
             p,
             q,
             t.scale ?? new THREE.Vector3().setScalar(t.size)
           );
-          props.push(
-            t.colour
-              ? { m, kind: t.kind, matrix, colour: t.colour }
-              : { m, kind: t.kind, matrix }
-          );
+          props.push({ m, kind: t.kind, matrix, colour: t.colour, shadow });
         }
       }
     }
@@ -1268,6 +1389,14 @@ export const createGlView = (
     return im;
   };
   const propMat = lit();
+  const thinPropMat = new Set<PropKind>([
+    'palm',
+    'agave',
+    'duneGrass',
+    'parasol',
+    'parasolBlue',
+  ]);
+  const foliage = place === 'coast' ? lit({ side: THREE.DoubleSide }) : propMat;
   // Only the kinds this scene uses get a mesh (an empty one would still cost a draw call).
   const used = new Set<PropKind>([...props.map((p) => p.kind), 'chevron']);
   const makers: Record<PropKind, () => [THREE.BufferGeometry, number]> = {
@@ -1281,8 +1410,10 @@ export const createGlView = (
     rail: () => [railGeo, 160],
     palm: () => [palmGeometry(), 300],
     agave: () => [agaveGeometry(), 160],
+    duneGrass: () => [duneGrassGeometry(), 200],
     hut: () => [hutGeometry(), 30],
     parasol: () => [parasolGeometry(), 60],
+    parasolBlue: () => [parasolGeometry(true), 60],
     tower: () => [towerGeometry(), 8],
     fence: () => [fenceGeometry(), 160],
     lamp: () => [lampGeometry(), 80],
@@ -1290,6 +1421,7 @@ export const createGlView = (
     barrier: () => [barrierGeometry(), 520],
     block: () => [blockGeometry(), 260],
     building: () => [buildingGeometry(), 260],
+    tiledBuilding: () => [buildingGeometry(true), 260],
   };
   const pools: Partial<Record<PropKind, THREE.InstancedMesh>> = {};
   const buildingMat = place === 'city' ? keep(buildingMaterial(dark)) : null;
@@ -1297,7 +1429,11 @@ export const createGlView = (
     const [g, n] = makers[kind]();
     const im = instanced(
       g,
-      kind === 'building' && buildingMat ? buildingMat : propMat,
+      (kind === 'building' || kind === 'tiledBuilding') && buildingMat
+        ? buildingMat
+        : thinPropMat.has(kind)
+          ? foliage
+          : propMat,
       n
     );
     // Kinds coloured per instance get their colour buffer from the start (one shader).
@@ -1321,11 +1457,21 @@ export const createGlView = (
       for (const [im, g] of swaps) if (im && g) im.geometry = g;
     });
   // Coast: a lighthouse on the shore, off the end of the start straight's far side.
-  if (place === 'coast' && look.water !== null) {
-    const out = wp(0).sub(centre).setY(0).normalize();
+  if (beach) {
+    const out = wp(0, 54)
+      .sub(centre)
+      .addScaledVector(
+        new THREE.Vector3(Math.sin(startHeading), 0, -Math.cos(startHeading)),
+        170
+      )
+      .setY(0)
+      .normalize();
     const lh = new THREE.Mesh(keep(lighthouseGeometry()), propMat);
-    lh.position.copy(centre).addScaledVector(out, innerRadius + 14);
+    lh.position
+      .copy(centre)
+      .addScaledVector(out, beach.shoreAt(Math.atan2(out.z, out.x)) - 8);
     lh.position.y = VALLEY_Y - 0.2;
+    lh.scale.setScalar(0.52);
     scene.add(lh);
   }
   const boardPool = instanced(boardGeo, boardMat, 80);
@@ -1333,6 +1479,7 @@ export const createGlView = (
   const tmpM = new THREE.Matrix4();
   const fillProps = (m0: number, m1: number): void => {
     for (const im of Object.values(pools)) im.count = 0;
+    if (propShadows) propShadows.count = 0;
     for (const p of props) {
       if (p.m < m0) continue;
       if (p.m > m1) break;
@@ -1341,6 +1488,12 @@ export const createGlView = (
       im.setMatrixAt(im.count, p.matrix);
       if (p.colour) im.setColorAt(im.count, p.colour);
       im.count++;
+      if (
+        p.shadow &&
+        propShadows &&
+        propShadows.count < propShadows.instanceMatrix.count
+      )
+        propShadows.setMatrixAt(propShadows.count++, p.shadow);
     }
     boardPool.count = 0;
     const posts = pools.chevron;
@@ -1358,6 +1511,7 @@ export const createGlView = (
       im.instanceMatrix.needsUpdate = true;
       if (im.instanceColor) im.instanceColor.needsUpdate = true;
     }
+    if (propShadows) propShadows.instanceMatrix.needsUpdate = true;
   };
 
   // ---- Road markings and fixtures near the line and corners. ----
@@ -1642,6 +1796,21 @@ export const createGlView = (
     })
   );
   const shadowGeo = keep(new THREE.PlaneGeometry().rotateX(-Math.PI / 2));
+  const propShadows =
+    place === 'coast' && shadowTex
+      ? instanced(
+          shadowGeo.clone(),
+          keep(
+            new THREE.MeshBasicMaterial({
+              map: shadowTex,
+              transparent: true,
+              depthWrite: false,
+              opacity: dark ? 0.5 : 0.64,
+            })
+          ),
+          200
+        )
+      : null;
   const groundShadow = (width: number, length: number): THREE.Mesh => {
     const shadow = new THREE.Mesh(shadowGeo, shadowMat);
     shadow.scale.set(width, 1, length);
@@ -1777,8 +1946,13 @@ export const createGlView = (
   if (tunnel) {
     const concrete = lit({ flatShading: true, side: THREE.DoubleSide });
     const lampMat = keep(new THREE.MeshBasicMaterial({ color: 0xffe2a6 }));
-    const wallC = new THREE.Color(dark ? 0x77736f : 0x9d988f);
-    const shellC = new THREE.Color(dark ? 0x8a837c : 0xb5aea2);
+    const wallC = new THREE.Color(dark ? 0x797777 : 0xa39e92);
+    const shellC = new THREE.Color(dark ? 0x898185 : 0xb1a699);
+    const tileC = new THREE.Color(0x35646a);
+    const railC = new THREE.Color(0xb2b1a1);
+    const frameC = new THREE.Color(0x6a8081);
+    const housingC = new THREE.Color(0x555c60);
+    const roofGeometry = pools.building?.geometry ?? keep(buildingGeometry());
     /** A strip along the road between m0 and m1 through (lateral, up) points, as triangles. */
     const strip = (
       m0: number,
@@ -1814,14 +1988,18 @@ export const createGlView = (
     const right = (m: number): number => roadRight(m) + KERB_M + 3.4;
     const inner = (m: number): [number, number][] => [
       [left, -0.1],
-      [left, TUNNEL_H],
-      [right(m), TUNNEL_H],
+      [left, TUNNEL_H - 0.65],
+      [left + 0.74, TUNNEL_H],
+      [right(m) - 0.74, TUNNEL_H],
+      [right(m), TUNNEL_H - 0.65],
       [right(m), -0.1],
     ];
     const outer = (m: number): [number, number][] => [
       [left - 1.2, -0.1],
+      [left - 1.2, TUNNEL_H + 1.87],
       [left - 1.2, TUNNEL_H + 2.6],
       [right(m) + 1.2, TUNNEL_H + 2.6],
+      [right(m) + 1.2, TUNNEL_H + 1.87],
       [right(m) + 1.2, -0.1],
     ];
     for (let lap = -1; lap <= 3; lap++) {
@@ -1832,53 +2010,138 @@ export const createGlView = (
         strip(m0, m1, inner, wallC),
         strip(m0, m1, outer, shellC),
       ];
-      // The portals: the face between the inside and the shell at each end.
+      for (const side of [-1, 1]) {
+        const wall = (m: number): number =>
+          side < 0 ? left + 0.027 : right(m) - 0.027;
+        parts.push(
+          strip(
+            m0,
+            m1,
+            (m) => [
+              [wall(m), 0.05],
+              [wall(m), 1.28],
+            ],
+            tileC
+          ),
+          strip(
+            m0,
+            m1,
+            (m) => [
+              [wall(m), 1.28],
+              [wall(m), 1.4],
+            ],
+            railC
+          )
+        );
+      }
+      // The portal's recessed rim follows the chamfer around the opening.
       for (const at of [m0, m1]) {
-        const pos: number[] = [];
-        const a = inner(at).map(([l, u]) => wp(at, l, u));
-        const b = outer(at).map(([l, u]) => wp(at, l, u));
-        for (let i = 0; i + 1 < a.length; i++) {
-          const q = [a[i]!, b[i]!, a[i + 1]!, a[i + 1]!, b[i]!, b[i + 1]!];
-          for (const v of q) pos.push(v.x, v.y, v.z);
+        const face = (
+          innerEdge: THREE.Vector3[],
+          outerEdge: THREE.Vector3[],
+          colour: THREE.Color
+        ): THREE.BufferGeometry => {
+          const pos: number[] = [];
+          for (let i = 0; i + 1 < innerEdge.length; i++) {
+            for (const v of [
+              innerEdge[i]!,
+              outerEdge[i]!,
+              innerEdge[i + 1]!,
+              innerEdge[i + 1]!,
+              outerEdge[i]!,
+              outerEdge[i + 1]!,
+            ])
+              pos.push(v.x, v.y, v.z);
+          }
+          const g = new THREE.BufferGeometry();
+          g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+          g.computeVertexNormals();
+          return tint(g, colour);
+        };
+        const line = inner(at);
+        const rim = line.map(([l, u], i) =>
+          wp(
+            at + (at === m0 ? -0.08 : 0.08),
+            l + (i < 3 ? -0.31 : 0.31),
+            u + (i === 0 || i === 5 ? 0 : 0.33)
+          )
+        );
+        parts.push(
+          face(
+            line.map(([l, u]) => wp(at, l, u)),
+            rim,
+            frameC
+          ),
+          face(
+            rim,
+            outer(at).map(([l, u]) => wp(at, l, u)),
+            shellC
+          )
+        );
+        for (const side of [-1, 1]) {
+          const pillar = wp(
+            at,
+            side < 0 ? left - 0.84 : right(at) + 0.84,
+            3.32
+          );
+          parts.push(
+            tint(
+              new THREE.BoxGeometry(0.23, 6.82, 0.31)
+                .rotateY(-headingAt(at))
+                .translate(...pillar.toArray()),
+              railC
+            )
+          );
         }
-        const g = new THREE.BufferGeometry();
-        g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
-        g.computeVertexNormals();
-        parts.push(tint(g, shellC));
       }
       const group = new THREE.Group();
-      group.add(new THREE.Mesh(keep(merged(parts)), concrete));
-      // Two rows of ceiling lights.
       const lamps: THREE.BufferGeometry[] = [];
       for (let m = m0 + 3; m < m1 - 2; m += 5)
         for (const l of [-3.2, 3.2]) {
-          const p = wp(m, l, TUNNEL_H - 0.12);
+          const p = wp(m, l, TUNNEL_H - 0.18);
+          const yaw = -headingAt(m);
+          parts.push(
+            tint(
+              new THREE.BoxGeometry(0.64, 0.16, 1.78)
+                .rotateY(yaw)
+                .translate(p.x, p.y + 0.07, p.z),
+              housingC
+            )
+          );
           lamps.push(
-            new THREE.BoxGeometry(0.5, 0.12, 1.6)
-              .rotateY(-headingAt(m))
+            new THREE.BoxGeometry(0.43, 0.055, 1.5)
+              .rotateY(yaw)
               .translate(p.x, p.y, p.z)
           );
         }
+      group.add(new THREE.Mesh(keep(merged(parts)), concrete));
       if (lamps.length) group.add(new THREE.Mesh(keep(merged(lamps)), lampMat));
       // The town over the top: a few buildings on the slab.
       if (buildingMat) {
-        const facade = [0xe9dcc4, 0xd9a07a, 0xf2e3b3, 0xc9d6df];
+        const facade = [0xe3cfb1, 0xcd967a, 0xe5c48e, 0xa6bcc0];
+        const buildings = keep(
+          new THREE.InstancedMesh(roofGeometry, buildingMat, 6)
+        );
+        buildings.count = 0;
+        const up = new THREE.Vector3(0, 1, 0);
         for (let k = 0, m = m0 + 4; m < m1 - 6; k++) {
           const w = Math.min(m1 - 2 - m, 9 + (k % 3) * 3);
           const mid = m + w / 2;
           const p = wp(mid, (left + right(mid)) / 2, TUNNEL_H + 2.6);
           const across = right(mid) - left;
-          const box = tint(
-            new THREE.BoxGeometry(across * 0.9, 1, w)
-              .translate(0, 0.5, 0)
-              .scale(1, 8 + (k % 2) * 6, 1)
-              .rotateY(-headingAt(mid))
-              .translate(p.x, p.y, p.z),
-            new THREE.Color(facade[k % facade.length] ?? 0xe9dcc4)
+          buildings.setMatrixAt(
+            k,
+            new THREE.Matrix4().compose(
+              p,
+              new THREE.Quaternion().setFromAxisAngle(up, -headingAt(mid)),
+              new THREE.Vector3(across * 0.9, 8 + (k % 2) * 6, w)
+            )
           );
-          group.add(new THREE.Mesh(keep(box), buildingMat));
+          buildings.setColorAt(k, new THREE.Color(facade[k % facade.length]!));
+          buildings.count++;
           m += w + 1;
         }
+        group.add(buildings);
       }
       scene.add(group);
       fixed.push({ m: m0 - 10, to: m1 + 10, obj: group });
@@ -1891,7 +2154,6 @@ export const createGlView = (
     return p > tunnel.from - before && p < tunnel.to + 1 ? 1 : 0;
   };
   let tunnelDim = 0;
-  let tunnelCam = 0;
   const baseHemi = hemi.intensity;
   const baseSun = sun.intensity;
   fixed.sort((a, b) => a.m - b.m);
@@ -2277,6 +2539,7 @@ export const createGlView = (
         : ex0;
     const dt = Math.max(0, Math.min(0.1, f.time - lastTime));
     lastTime = f.time;
+    if (surfMat) surfMat.uniforms.time!.value = f.time;
     // Size. A pixel budget: a big desktop window draws at a lower ratio so the frame rate holds.
     const budget = Math.sqrt(PIXEL_BUDGET / Math.max(1, w * h));
     const wantPr = Math.max(
@@ -2310,10 +2573,8 @@ export const createGlView = (
 
     const meCar = f.cars.find((c) => c.me);
     const focus = f.camS / S_PER_M - carL / 2;
-    // The tunnel: the light dims inside, and the camera comes down under the ceiling before the
-    // entrance (it sits higher than the roof).
+    // Let the light follow the cars through the tunnel.
     tunnelDim += (inTunnel(focus, 2) - tunnelDim) * ease(0.1, dt);
-    tunnelCam += (inTunnel(focus, 16) - tunnelCam) * ease(0.06, dt);
     hemi.intensity = baseHemi * (1 - 0.55 * tunnelDim);
     sun.intensity = baseSun * (1 - 0.85 * tunnelDim);
     const meS = meCar ? meCar.s : f.camS;
@@ -2329,15 +2590,11 @@ export const createGlView = (
     // A wide screen sits the camera further back and higher, so the car isn't huge and the road
     // ahead fills the width (portrait phones keep the tuned framing).
     const wide = aspect > 1 ? Math.min(1.7, 1 + (aspect - 1) * 0.9) : 1;
+    const backDistance = CAM_BACK * wide;
     let want = new THREE.Vector3(
-      base.x - Math.sin(camHead) * CAM_BACK * wide,
-      hill(focus) +
-        THREE.MathUtils.lerp(
-          CAM_H * wide,
-          Math.min(CAM_H * wide, 4.8),
-          tunnelCam
-        ),
-      base.z + Math.cos(camHead) * CAM_BACK * wide
+      base.x - Math.sin(camHead) * backDistance,
+      hill(focus) + CAM_H * wide,
+      base.z + Math.cos(camHead) * backDistance
     );
     let look = wp(focus + LOOK_M, camLat * 0.6, 0);
     if (f.orbit >= 0 && meCar) {
@@ -2353,6 +2610,22 @@ export const createGlView = (
         at.z + Math.cos(ang) * r
       );
       look = wp(carM + 1.5, latOf(meCar.x), 0.9);
+    }
+    if (tunnel) {
+      // The camera is still under the roof after the car exits. Follow the road through
+      // both portals so the chase angle cannot swing through a wall as the car turns.
+      const cameraM = focus - backDistance;
+      const along =
+        THREE.MathUtils.euclideanModulo(
+          cameraM - tunnel.from + lapM / 2,
+          lapM
+        ) -
+        lapM / 2;
+      const length = tunnel.to - tunnel.from;
+      const follow =
+        THREE.MathUtils.smoothstep(along, -13, -3) *
+        (1 - THREE.MathUtils.smoothstep(along, length + 4, length + 15));
+      if (follow > 0) want.lerp(wp(cameraM, camLat, 4.8), follow);
     }
     if (!camInit) {
       camPos.copy(want);
