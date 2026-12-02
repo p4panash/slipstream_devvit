@@ -23,7 +23,6 @@ import { CustomizeCar } from './CustomizeCar';
 import type { Scene } from './frame';
 import { Leaderboard } from './Leaderboard';
 import { sendHint, sendRun, startRace } from './net';
-import { inSmallPost, openBigWindow } from './expand';
 import type { Platform } from './platform';
 import { guessPlatform, watchPlatform } from './platform';
 import { isMuted, setMuted, sfx, unlock } from './sound';
@@ -626,14 +625,7 @@ export const App = ({ pack, online }: { pack: DayPack; online: boolean }) => {
                 ›
               </button>
             </div>
-            <button
-              type="button"
-              className="btn-race"
-              onClick={(e) => {
-                if (inSmallPost() && openBigWindow(e.nativeEvent)) return;
-                begin();
-              }}
-            >
+            <button type="button" className="btn-race" onClick={begin}>
               <span>Start</span>
             </button>
           </div>
