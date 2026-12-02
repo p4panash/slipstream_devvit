@@ -215,3 +215,28 @@ export const rankedLuck = (seed: string, prefix: string): string =>
 /** Today's seed: the UTC date, so every player in every timezone races the same circuit. */
 export const seedOf = (ms: number): string =>
   new Date(ms).toISOString().slice(0, 10);
+
+// --- What the client accepts from the server (checked by the server's tests too, so the two
+// can't drift: a pack the client refuses drops a Reddit player into the offline glimpse) ---
+
+export const hasKeys = <K extends string>(
+  v: unknown,
+  ks: readonly K[]
+): v is Record<K, unknown> =>
+  typeof v === 'object' && v !== null && ks.every((k) => k in v);
+
+export const isDay = (v: unknown): v is DayPack =>
+  hasKeys(v, ['seed', 'lines', 'house', 'runs', 'me', 'boardSize']) &&
+  Array.isArray(v.house) &&
+  Array.isArray(v.runs);
+
+export const isSummary = (v: unknown): v is Summary =>
+  hasKeys(v, [
+    'seed',
+    'boardSize',
+    'leader',
+    'loggedIn',
+    'myTimeMs',
+    'myRank',
+    'racers',
+  ]);

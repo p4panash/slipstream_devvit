@@ -1,7 +1,7 @@
 // The ranked race rule on the server, against an in-memory Redis: one ranked race a day (the first
 // that finishes and checks out); races after it are practice and are refused.
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
-import { rankedLuck } from '../../shared/api';
+import { isDay, isSummary, rankedLuck } from '../../shared/api';
 import { lineup } from '../../shared/lineup';
 import { expertSkill, houseDrivers, placeField } from '../../shared/pool';
 import { makeDriver } from '../../shared/driver';
@@ -169,9 +169,12 @@ describe('one ranked race a day', () => {
     expect(res.saved).toBe(true);
     expect(res.rank).toBe(1);
     const day = await getDay(SEED);
+    // The client takes it (not the offline glimpse).
+    expect(isDay(day)).toBe(true);
     expect(day.me.ranked?.id).toBe('t2_me.1');
     expect(day.me.rank).toBe(1);
     const sum = await getSummary(SEED);
+    expect(isSummary(sum)).toBe(true);
     expect(sum.myRank).toBe(1);
     expect(sum.loggedIn).toBe(true);
   });

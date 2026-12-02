@@ -8,6 +8,7 @@ import type {
   SubmitResult,
   Summary,
 } from '../shared/api';
+import { hasKeys, isDay, isSummary } from '../shared/api';
 import type { Look } from '../shared/looks';
 import type { Recording } from '../shared/recording';
 
@@ -25,28 +26,6 @@ const getJson = async (url: string, timeoutMs: number): Promise<unknown> => {
     window.clearTimeout(id);
   }
 };
-
-const hasKeys = <K extends string>(
-  v: unknown,
-  ks: readonly K[]
-): v is Record<K, unknown> =>
-  typeof v === 'object' && v !== null && ks.every((k) => k in v);
-
-const isDay = (v: unknown): v is DayPack =>
-  hasKeys(v, ['seed', 'lines', 'house', 'runs', 'spent', 'me', 'boardSize']) &&
-  Array.isArray(v.house) &&
-  Array.isArray(v.runs);
-
-const isSummary = (v: unknown): v is Summary =>
-  hasKeys(v, [
-    'seed',
-    'boardSize',
-    'leader',
-    'loggedIn',
-    'myTimeMs',
-    'myRank',
-    'racers',
-  ]);
 
 const isSubmit = (v: unknown): v is SubmitResult =>
   hasKeys(v, ['saved', 'rank', 'boardSize']);
