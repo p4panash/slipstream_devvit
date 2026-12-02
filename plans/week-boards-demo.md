@@ -22,7 +22,7 @@ made Hard hopeless without the line).
   | ------- | ---------- | ----------- | ------------ | ------------------------------------------ | -------- | --------------- |
   | Mon–Tue | Easy       | shown       | shown        | no double-apex hairpin, wider corners      | fewer    | a little slower |
   | Wed–Thu | Medium     | shown       | none         | as today                                   | as today | as today        |
-  | Fri–Sun | Hard       | none        | none         | double apex and tighter corners more often | more     | faster          |
+  | Fri–Sun | Hard       | none        | none         | double apex and tighter corners more often | more     | as Medium       |
 
   The exact numbers get calibrated with the existing tools (`tools/`, `docs/tuning`) so an Easy
   day isn't trivial and a Hard day stays finishable by an average player.
