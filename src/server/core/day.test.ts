@@ -76,6 +76,11 @@ const fake = vi.hoisted(() => {
       return ms.length;
     },
     zScore: async (k: string, m: string) => zset(k).get(m),
+    zIncrBy: async (k: string, m: string, n: number) => {
+      const v = (zset(k).get(m) ?? 0) + n;
+      zset(k).set(m, v);
+      return v;
+    },
     zRem: async (k: string, ms: string[]) => {
       for (const m of ms) zset(k).delete(m);
       return ms.length;
@@ -124,6 +129,8 @@ const {
   startRun,
   submitRun,
 } = await import('./day');
+
+const { closeDay, getFame, getWeek } = await import('./standings');
 
 const SEED = '2026-12-01';
 const track = makeTrack(SEED);
@@ -322,5 +329,76 @@ describe('moderator resets', () => {
     await saveHint({ platform: 'keys', hint: 'lanes' });
     expect(await resetMyHints()).toBe(2);
     expect((await getDay(SEED)).me.hints).toEqual({ touch: [], keys: [] });
+  });
+});
+
+describe('the week and the hall of fame', () => {
+  /** A day's board as the server keeps it: userId → time, and each run's name. */
+  const board = async (date: string, ids: string[]): Promise<void> => {
+    for (const [i, id] of ids.entries()) {
+      await fake.redis.zAdd(`ss:board:${date}`, {
+        member: id,
+        score: 60_000 + i * 1000,
+      });
+      await fake.redis.hSet(`ss:runs:${date}`, {
+        [id]: JSON.stringify({ name: id.replace('t2_', '') }),
+      });
+    }
+  };
+
+  test('a day closes once: points to its top 10, trophies to its top 3', async () => {
+    // Monday 30 Nov; today (1 Dec) has nobody yet.
+    await board('2026-11-30', ['t2_a', 't2_b', 't2_c', 't2_d']);
+    const week = await getWeek();
+    expect(week.monday).toBe('2026-11-30');
+    expect(week.top.map((r) => [r.name, r.points, r.live])).toEqual([
+      ['a', 25, 0],
+      ['b', 18, 0],
+      ['c', 15, 0],
+      ['d', 12, 0],
+    ]);
+    // Closed by reading the week; closing again does nothing.
+    expect(await closeDay('2026-11-30')).toBe(false);
+    expect((await getWeek()).top[0]?.points).toBe(25);
+    const fame = await getFame();
+    expect(fame.size).toBe(3);
+    expect(fame.top.map((r) => [r.name, r.gold, r.silver, r.bronze])).toEqual([
+      ['a', 1, 0, 0],
+      ['b', 0, 1, 0],
+      ['c', 0, 0, 1],
+    ]);
+  });
+
+  test("today's places count as provisional points", async () => {
+    await board('2026-11-30', ['t2_a', 't2_b', 't2_c', 't2_d']);
+    await board(SEED, ['t2_d', 't2_a']);
+    const week = await getWeek();
+    const d = week.top.find((r) => r.name === 'd');
+    expect(d).toMatchObject({ points: 37, live: 25, wins: 1, podiums: 1 });
+    expect(week.top[0]?.name).toBe('a');
+    expect(week.top[0]).toMatchObject({ points: 43, live: 18 });
+    // Today isn't closed: no trophy for it yet.
+    expect((await getFame()).top.find((r) => r.name === 'd')).toBeUndefined();
+  });
+
+  test("last week's Sunday gives trophies but no points this week", async () => {
+    await board('2026-11-29', ['t2_e']);
+    expect((await getWeek()).size).toBe(0);
+    expect((await getFame()).top[0]).toMatchObject({ name: 'e', gold: 1 });
+  });
+
+  test('a past-date post never closes into the standings', async () => {
+    expect(await closeDay('2026-11-30~hard.city.sunset')).toBe(false);
+    expect(await closeDay('not-a-day')).toBe(false);
+  });
+
+  test('a finished day is final: the pack says so, and a race on it is practice', async () => {
+    const rec = honestRun('t2_me.1', 1);
+    await startRun(SEED);
+    vi.setSystemTime(Date.parse('2026-12-02T00:00:30Z') + rec.timeMs);
+    const res = await submitRun(SEED, rec);
+    expect(res.saved).toBe(false);
+    expect(res.reason).toMatch(/over/);
+    expect((await getDay(SEED)).closed).toBe(true);
   });
 });

@@ -10,6 +10,7 @@ import {
   resetMyRace,
   seedOfMenuPost,
 } from '../core/day';
+import { closeOpenDays } from '../core/standings';
 
 const postUrl = (postId: string): string =>
   `https://reddit.com/r/${context.subredditName ?? ''}/comments/${postId.replace(/^t3_/, '')}`;
@@ -67,8 +68,14 @@ menu.post('/reset-hints', async (c) => {
 
 export const scheduler = new Hono();
 
-/** 00:00 UTC: the new day's circuit gets its post. */
+/** 00:00 UTC: yesterday closes (week points and trophies), and the new day's circuit gets its post. */
 scheduler.post('/daily-post', async (c) => {
+  try {
+    const closed = await closeOpenDays(seedOf(Date.now()));
+    if (closed.length) console.log(`daily-post: closed ${closed.join(', ')}`);
+  } catch (error) {
+    console.error('closing days failed:', error);
+  }
   try {
     const { postId, created } = await postDay(seedOf(Date.now()));
     console.log(`daily-post: ${created ? 'created' : 'exists'} ${postId}`);

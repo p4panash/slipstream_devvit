@@ -18,6 +18,8 @@ export type DayPack = {
   boardSize: number;
   /** Tyre marks: the rubber today's accepted runs laid on the lap (null before any). */
   wear: WearPack | null;
+  /** The day is over (a past date): its board is final and every race is practice. */
+  closed: boolean;
   me: Me;
   /** Reddit avatars (username → image URL) of the players in `runs`, and yours. */
   avatars: Record<string, string>;
@@ -100,6 +102,35 @@ export type BoardRow = {
   timeMs: number;
   me: boolean;
   avatar: string | null;
+};
+
+/** A row of the week's standings or the hall of fame. */
+export type StandingRow = {
+  rank: number;
+  name: string;
+  avatar: string | null;
+  me: boolean;
+  /** The week: points (closed days plus today's provisional), wins, podiums. */
+  points: number;
+  wins: number;
+  podiums: number;
+  /** The week: today's provisional points, included in `points` (0 if not in today's top 10). */
+  live: number;
+  /** The hall of fame: trophies from every closed day. */
+  gold: number;
+  silver: number;
+  bronze: number;
+};
+
+/** This week's standings (Monday to Sunday, UTC) or the hall of fame (all time). */
+export type StandingsView = {
+  which: 'week' | 'fame';
+  /** The week's Monday (the week's view), YYYY-MM-DD. */
+  monday: string;
+  size: number;
+  top: StandingRow[];
+  around: StandingRow[];
+  myRank: number | null;
 };
 
 /** A day's board: the top rows, and the rows around yours. */
@@ -229,6 +260,11 @@ export const isDay = (v: unknown): v is DayPack =>
   hasKeys(v, ['seed', 'lines', 'house', 'runs', 'me', 'boardSize']) &&
   Array.isArray(v.house) &&
   Array.isArray(v.runs);
+
+export const isStandings = (v: unknown): v is StandingsView =>
+  hasKeys(v, ['which', 'monday', 'size', 'top', 'around', 'myRank']) &&
+  Array.isArray(v.top) &&
+  Array.isArray(v.around);
 
 export const isSummary = (v: unknown): v is Summary =>
   hasKeys(v, [

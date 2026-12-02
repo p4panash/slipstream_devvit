@@ -6,9 +6,10 @@ import type {
   HintId,
   HintPlatform,
   SubmitResult,
+  StandingsView,
   Summary,
 } from '../shared/api';
-import { hasKeys, isDay, isSummary } from '../shared/api';
+import { hasKeys, isDay, isStandings, isSummary } from '../shared/api';
 import type { Look } from '../shared/looks';
 import type { Recording } from '../shared/recording';
 
@@ -70,6 +71,13 @@ export const fetchBoard = async (
 ): Promise<BoardView | null> => {
   const v = await getJson(`/api/board?day=${which}`, 8_000);
   return isBoard(v) ? v : null;
+};
+
+export const fetchStandings = async (
+  which: 'week' | 'fame'
+): Promise<StandingsView | null> => {
+  const v = await getJson(`/api/standings?which=${which}`, 8_000);
+  return isStandings(v) ? v : null;
 };
 
 /** A hint's action was done: don't show it on this platform again. Fire and forget. */

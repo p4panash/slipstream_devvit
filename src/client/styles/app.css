@@ -1125,6 +1125,52 @@ button:disabled {
 .lb time {
   font: italic 800 18px/1 var(--font-race);
 }
+.lb-points {
+  font: italic 800 18px/1 var(--font-race);
+  text-align: right;
+}
+.lb-points small {
+  font-size: 12px;
+  color: var(--muted);
+}
+.lb-live {
+  display: block;
+  margin-top: 2px;
+  font: 600 11px/1 var(--font-body);
+  font-style: normal;
+  color: var(--good);
+}
+.lb-medals {
+  display: flex;
+  gap: 4px;
+}
+.lb-medal {
+  display: inline-grid;
+  place-items: center;
+  min-width: 26px;
+  height: 26px;
+  padding: 0 4px;
+  border-radius: 999px;
+  font: italic 800 15px/1 var(--font-race);
+  color: var(--plate-text);
+}
+.lb-medal[data-tier='gold'] {
+  background: var(--gold);
+}
+.lb-medal[data-tier='silver'] {
+  background: var(--silver);
+}
+.lb-medal[data-tier='bronze'] {
+  background: var(--bronze);
+}
+.lb-medal[data-none='1'] {
+  opacity: 0.3;
+}
+.lb-note {
+  margin: 10px 0 0;
+  font-size: 12px;
+  color: var(--muted);
+}
 .lb-gap {
   height: 1px;
   margin: 4px 0;

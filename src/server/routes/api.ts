@@ -9,6 +9,7 @@ import {
   startRun,
   submitRun,
 } from '../core/day';
+import { getFame, getWeek } from '../core/standings';
 
 export const api = new Hono();
 
@@ -66,6 +67,18 @@ api.get('/board', async (c) => {
   } catch (error) {
     console.error('board failed:', error);
     return c.json({ error: 'Could not load the board' }, 500);
+  }
+});
+
+/** This week's standings (`?which=week`) or the hall of fame (`fame`). */
+api.get('/standings', async (c) => {
+  try {
+    return c.json(
+      c.req.query('which') === 'fame' ? await getFame() : await getWeek()
+    );
+  } catch (error) {
+    console.error('standings failed:', error);
+    return c.json({ error: 'Could not load the standings' }, 500);
   }
 });
 

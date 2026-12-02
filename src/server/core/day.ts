@@ -22,6 +22,8 @@ import type { RacingLines } from '../../shared/line';
 import type { Look } from '../../shared/looks';
 import { lookFromString, lookToString, parseLook } from '../../shared/looks';
 import { racingLines } from '../../shared/line';
+import { dayOf } from '../../shared/day';
+import { isClosed } from '../../shared/standings';
 import { houseDrivers } from '../../shared/pool';
 import type { Recording } from '../../shared/recording';
 import type { Track } from '../../shared/track';
@@ -45,7 +47,7 @@ import {
   verifyRun,
 } from '../../shared/verify';
 
-const keys = {
+export const keys = {
   /**
    * The day's precomputed parts (racing lines and the bots' runs). Versioned: v2 when the circuit
    * and the house bots began to follow the day's difficulty (parts cached before would be stale).
@@ -114,16 +116,15 @@ const dayParts = async (seed: string): Promise<Parts> => {
   return parts;
 };
 
-const SEED_RE = /^\d{4}-\d{2}-\d{2}$/;
-
-/** The seed of the post being viewed (stored in its postData), else today's. */
+/** The seed of the post being viewed (stored in its postData), else today's. A date, or a past-date
+ * post's `date~difficulty.place.time`. */
 export const seedForPost = (): string => {
   const data = context.postData;
   const seed =
     typeof data === 'object' && data !== null && 'seed' in data
       ? data.seed
       : null;
-  return typeof seed === 'string' && SEED_RE.test(seed)
+  return typeof seed === 'string' && dayOf(seed).date !== null
     ? seed
     : seedOf(Date.now());
 };
@@ -163,7 +164,9 @@ const cacheAvatar = async (username: string): Promise<string | null> => {
 };
 
 /** Cached avatars for some usernames (missing ones are left out). */
-const avatarsOf = async (names: string[]): Promise<Record<string, string>> => {
+export const avatarsOf = async (
+  names: string[]
+): Promise<Record<string, string>> => {
   const uniq = [...new Set(names)];
   if (!uniq.length) return {};
   const urls = await redis.hMGet(keys.avatars, uniq);
@@ -336,6 +339,7 @@ export const getDay = async (seed: string): Promise<DayPack> => {
     runs,
     boardSize: size,
     wear,
+    closed: isClosed(seed, Date.now()),
     me,
     avatars,
     looks,
@@ -386,10 +390,10 @@ export const getSummary = async (seed: string): Promise<Summary> => {
 const RACERS = 3;
 
 /** How many rows a board shows from the top, and either side of yours further down. */
-const BOARD_TOP = 25;
-const BOARD_AROUND = 2;
+export const BOARD_TOP = 25;
+export const BOARD_AROUND = 2;
 
-const nameOf = (raw: string | undefined | null): string => {
+export const nameOf = (raw: string | undefined | null): string => {
   const v = readJson(raw);
   return typeof v === 'object' &&
     v !== null &&
@@ -535,6 +539,10 @@ export const submitRun = async (
   const claimed = parseRecording(body);
   if (!claimed) return refuse('That run could not be read');
   if (claimed.seed !== seed) return refuse('That run was on another day');
+  if (isClosed(seed, Date.now()))
+    return refuse(
+      'This day is over and its board is final: this one was practice'
+    );
   if (!claimed.id.startsWith(prefixOf(userId)) || claimed.house)
     return refuse('That run is not yours');
   if (typeof (await redis.zScore(keys.board(seed), userId)) === 'number')
@@ -657,7 +665,7 @@ export const seedOfMenuPost = async (): Promise<string> => {
     data !== null &&
     'seed' in data &&
     typeof data.seed === 'string' &&
-    SEED_RE.test(data.seed)
+    dayOf(data.seed).date !== null
   )
     return data.seed;
   const { postId } = context;

@@ -166,7 +166,8 @@ export const App = ({ pack, online }: { pack: DayPack; online: boolean }) => {
     pack.me.ranked !== null || VIEW === 'practice'
   );
   const [saving, setSaving] = useState(false);
-  const nextRanked = loggedIn && !rankedDone;
+  // A finished day (a past date) is final: every race on it is practice.
+  const nextRanked = loggedIn && !rankedDone && !pack.closed;
   // Races this session (for run ids and a fresh draw of strangers each time).
   const [attempts, setAttempts] = useState(pack.me.attempts);
   const [phase, setPhase] = useState<Phase>({ k: 'grid' });
@@ -479,15 +480,17 @@ export const App = ({ pack, online }: { pack: DayPack; online: boolean }) => {
 
   // Tyre marks: how many accepted runs laid rubber today (none: no line).
   const rubberRuns = dayWearRuns();
-  const gridNote = !loggedIn
-    ? 'Log in to race for the board. This one is practice.'
-    : !nextRanked
-      ? rankedRun
-        ? `Your race today is in: #${rankedRank ?? '?'} · ${formatTime(rankedRun.timeMs)}. This one is practice.`
-        : 'Your race today is in. This one is practice.'
-      : realInField === 0
-        ? "No one has raced today yet: you're up against bots. One race counts."
-        : `${realInField} of ${field.length} cars are redditors from earlier today. One race counts.`;
+  const gridNote = pack.closed
+    ? 'This day is over and its board is final. This one is practice.'
+    : !loggedIn
+      ? 'Log in to race for the board. This one is practice.'
+      : !nextRanked
+        ? rankedRun
+          ? `Your race today is in: #${rankedRank ?? '?'} · ${formatTime(rankedRun.timeMs)}. This one is practice.`
+          : 'Your race today is in. This one is practice.'
+        : realInField === 0
+          ? "No one has raced today yet: you're up against bots. One race counts."
+          : `${realInField} of ${field.length} cars are redditors from earlier today. One race counts.`;
 
   return (
     <div className="app" data-phase={phase.k}>

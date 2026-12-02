@@ -53,6 +53,7 @@ export const localPack = async (
     house: day.house,
     runs: day.pool,
     boardSize: day.pool.length,
+    closed: false,
     me: {
       name: null,
       prefix: 'me-',
