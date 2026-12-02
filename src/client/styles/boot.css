@@ -376,6 +376,10 @@
   justify-items: center;
   gap: 8px;
 }
+/* The map and the day's tags under it: one block on a wide post, plain grid rows on a narrow one. */
+.feed-visual {
+  display: contents;
+}
 .feed-map {
   position: relative;
   width: min(420px, 100%);
@@ -469,11 +473,16 @@
   .feed-head .wordmark::after {
     margin-left: 0;
   }
-  .feed-map {
+  .feed-visual {
     grid-column: 1;
     grid-row: 1 / -1;
     align-self: center;
     justify-self: stretch;
+    display: grid;
+    justify-items: center;
+    gap: 14px;
+  }
+  .feed-map {
     width: 100%;
     max-width: 460px;
   }
