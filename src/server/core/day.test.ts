@@ -122,6 +122,7 @@ const {
   getBoard,
   getDay,
   getSummary,
+  postTitle,
   resetMyHints,
   resetMyRace,
   saveHint,
@@ -400,5 +401,26 @@ describe('the week and the hall of fame', () => {
     expect(res.saved).toBe(false);
     expect(res.reason).toMatch(/over/);
     expect((await getDay(SEED)).closed).toBe(true);
+  });
+});
+
+describe('a past race (a moderator picks the date, difficulty, track and time)', () => {
+  const PAST = '2026-11-20~hard.city.sunset';
+
+  test('its title says what it is', () => {
+    expect(postTitle(PAST)).toBe(
+      'Slipstream · Friday 20 November rerun: Hard, City at sunset'
+    );
+    expect(postTitle('2026-12-01')).toBe(
+      "Slipstream · Tuesday 1 December: today's circuit"
+    );
+  });
+
+  test('it stays open to ranked races (a plain past date would be final)', async () => {
+    fake.context.postData = { seed: PAST };
+    const day = await getDay(PAST);
+    expect(day.seed).toBe(PAST);
+    expect(day.closed).toBe(false);
+    expect((await getDay('2026-11-20')).closed).toBe(true);
   });
 });

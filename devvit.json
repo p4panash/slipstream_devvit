@@ -48,6 +48,13 @@
         "endpoint": "/internal/menu/repost-race"
       },
       {
+        "label": "Post a past race",
+        "description": "Slipstream: a race for an earlier date with the difficulty, track and time you pick (its own board)",
+        "location": "subreddit",
+        "forUserType": "moderator",
+        "endpoint": "/internal/menu/post-past-race"
+      },
+      {
         "label": "Reset my race today",
         "description": "Slipstream (testing): take your race off this post's board; your next race is ranked again",
         "location": "post",
@@ -62,6 +69,9 @@
         "endpoint": "/internal/menu/reset-hints"
       }
     ]
+  },
+  "forms": {
+    "pastRace": "/internal/forms/past-race"
   },
   "triggers": {
     "onAppInstall": "/internal/triggers/on-app-install"

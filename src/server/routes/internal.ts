@@ -5,7 +5,18 @@ import type { TaskResponse } from '@devvit/web/server';
 import type { TriggerResponse, UiResponse } from '@devvit/web/shared';
 import { seedOf } from '../../shared/api';
 import {
+  DIFFICULTIES,
+  DIFFICULTY_NAMES,
+  SCENES,
+  SCENE_NAMES,
+  TIMES,
+  TIME_NAMES,
+  customSeed,
+  weekdayDifficulty,
+} from '../../shared/day';
+import {
   postDay,
+  postTitle,
   resetMyHints,
   resetMyRace,
   seedOfMenuPost,
@@ -63,6 +74,136 @@ menu.post('/reset-hints', async (c) => {
   } catch (error) {
     console.error('reset hints failed:', error);
     return c.json<UiResponse>({ showToast: 'Reset failed; see the logs' });
+  }
+});
+
+// --- A race for a past date, with chosen settings (moderators) ---
+
+export const PAST_RACE_FORM = 'pastRace';
+/** How far back the form offers. */
+const PAST_DAYS = 30;
+const WEEKDAY = 'weekday';
+const RANDOM = 'random';
+
+const pastDates = (nowMs: number): string[] =>
+  Array.from({ length: PAST_DAYS }, (_, i) =>
+    seedOf(nowMs - (i + 1) * 86_400_000)
+  );
+
+const shortDate = (date: string): string =>
+  new Date(`${date}T12:00:00Z`).toLocaleDateString('en-GB', {
+    weekday: 'short',
+    day: 'numeric',
+    month: 'short',
+    timeZone: 'UTC',
+  });
+
+/** "Post a past race": asks for the date, difficulty, track and time; `/forms/past-race` posts it. */
+menu.post('/post-past-race', (c) => {
+  const dates = pastDates(Date.now());
+  return c.json<UiResponse>({
+    showForm: {
+      name: PAST_RACE_FORM,
+      form: {
+        title: 'Post a past race',
+        description:
+          'A race for an earlier date, with the settings you pick. It gets its own board, and never counts for the week or the hall of fame.',
+        acceptLabel: 'Post',
+        cancelLabel: 'Cancel',
+        fields: [
+          {
+            type: 'select',
+            name: 'date',
+            label: 'Date',
+            options: dates.map((d) => ({ label: shortDate(d), value: d })),
+            defaultValue: [dates[0] ?? ''],
+          },
+          {
+            type: 'select',
+            name: 'difficulty',
+            label: 'Difficulty',
+            options: [
+              { label: 'That weekday’s', value: WEEKDAY },
+              ...DIFFICULTIES.map((d) => ({
+                label: DIFFICULTY_NAMES[d],
+                value: d,
+              })),
+            ],
+            defaultValue: [WEEKDAY],
+          },
+          {
+            type: 'select',
+            name: 'scene',
+            label: 'Track',
+            options: [
+              { label: 'Random', value: RANDOM },
+              ...SCENES.map((s) => ({ label: SCENE_NAMES[s], value: s })),
+            ],
+            defaultValue: [RANDOM],
+          },
+          {
+            type: 'select',
+            name: 'time',
+            label: 'Time',
+            options: [
+              { label: 'Random', value: RANDOM },
+              ...TIMES.map((t) => ({ label: TIME_NAMES[t], value: t })),
+            ],
+            defaultValue: [RANDOM],
+          },
+        ],
+      },
+    },
+  });
+});
+
+/** A select field's value (Devvit sends a select's choice as a one-item list). */
+const firstOf = (body: unknown, name: string): string | null => {
+  if (typeof body !== 'object' || body === null) return null;
+  const raw: unknown = Reflect.get(body, name);
+  const v: unknown = Array.isArray(raw) ? raw[0] : raw;
+  return typeof v === 'string' ? v : null;
+};
+
+/** The picked value if it's one of `list`, else a random one ("Random"), else `fallback`. */
+const pickOr = <T extends string>(
+  list: readonly T[],
+  v: string | null,
+  fallback: T
+): T =>
+  list.find((x) => x === v) ??
+  list[Math.floor(Math.random() * list.length)] ??
+  fallback;
+
+export const forms = new Hono();
+
+forms.post('/past-race', async (c) => {
+  try {
+    const body: unknown = await c.req.json().catch(() => null);
+    const date = firstOf(body, 'date');
+    if (!date || !pastDates(Date.now()).includes(date))
+      return c.json<UiResponse>({ showToast: 'Pick a date from the list' });
+    const wanted = firstOf(body, 'difficulty');
+    const difficulty =
+      wanted === WEEKDAY || wanted === null
+        ? weekdayDifficulty(date)
+        : pickOr(DIFFICULTIES, wanted, 'medium');
+    const seed = customSeed(
+      date,
+      difficulty,
+      pickOr(SCENES, firstOf(body, 'scene'), 'alpine'),
+      pickOr(TIMES, firstOf(body, 'time'), 'day')
+    );
+    const { postId, created } = await postDay(seed);
+    return c.json<UiResponse>({
+      showToast: created
+        ? `Posted: ${postTitle(seed).replace('Slipstream · ', '')}`
+        : 'That race is already posted',
+      navigateTo: postUrl(postId),
+    });
+  } catch (error) {
+    console.error('past race failed:', error);
+    return c.json<UiResponse>({ showToast: 'Posting failed; see the logs' });
   }
 });
 

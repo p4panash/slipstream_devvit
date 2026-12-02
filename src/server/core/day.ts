@@ -22,7 +22,7 @@ import type { RacingLines } from '../../shared/line';
 import type { Look } from '../../shared/looks';
 import { lookFromString, lookToString, parseLook } from '../../shared/looks';
 import { racingLines } from '../../shared/line';
-import { dayOf } from '../../shared/day';
+import { DIFFICULTY_NAMES, SCENE_NAMES, dayOf } from '../../shared/day';
 import { isClosed } from '../../shared/standings';
 import { houseDrivers } from '../../shared/pool';
 import type { Recording } from '../../shared/recording';
@@ -200,9 +200,11 @@ export const saveLook = async (body: unknown): Promise<boolean> => {
   return true;
 };
 
-/** The day before a seed (YYYY-MM-DD, UTC). */
+/** The day before a seed's date (YYYY-MM-DD, UTC); a past-date post's is the day before its date. */
 export const dayBefore = (seed: string): string =>
-  seedOf(Date.parse(`${seed}T12:00:00Z`) - 24 * 3600 * 1000);
+  seedOf(
+    Date.parse(`${dayOf(seed).date ?? seed}T12:00:00Z`) - 24 * 3600 * 1000
+  );
 
 const yesterdayOf = async (
   seed: string,
@@ -623,15 +625,21 @@ export const submitRun = async (
   return { saved: true, rank: (rank ?? 0) + 1, boardSize: size };
 };
 
-export const postTitle = (seed: string): string => {
-  const d = new Date(`${seed}T12:00:00Z`);
-  const day = d.toLocaleDateString('en-GB', {
+/** A date as "Friday 20 November" (UTC). */
+export const longDate = (date: string): string =>
+  new Date(`${date}T12:00:00Z`).toLocaleDateString('en-GB', {
     weekday: 'long',
     day: 'numeric',
     month: 'long',
     timeZone: 'UTC',
   });
-  return `Slipstream · ${day}: today's circuit`;
+
+export const postTitle = (seed: string): string => {
+  const d = dayOf(seed);
+  const date = d.date ?? seed;
+  return d.custom
+    ? `Slipstream · ${longDate(date)} rerun: ${DIFFICULTY_NAMES[d.difficulty]}, ${SCENE_NAMES[d.scene]} at ${d.time === 'sunset' ? 'sunset' : 'midday'}`
+    : `Slipstream · ${longDate(date)}: today's circuit`;
 };
 
 /** Posts the day's race (once per day unless `again`). Returns the post id. */
