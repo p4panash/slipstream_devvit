@@ -15,8 +15,8 @@ export const TIMES: readonly TimeOfDay[] = ['day', 'sunset'];
  * - Easy (Mon–Tue): the racing line, the brake bands and their BRAKE labels; gentler circuits,
  *   one hazard a lap, slower house bots.
  * - Medium (Wed–Thu): the racing line and the brake bands, no BRAKE labels.
- * - Hard (Fri–Sun): no racing line and no brake bands; tighter circuits, three hazards a lap,
- *   faster house bots.
+ * - Hard (Fri–Sun): no racing line and no brake bands; tighter circuits, up to three hazards a
+ *   lap (house bots as on Medium).
  */
 export type Difficulty = 'easy' | 'medium' | 'hard';
 export const DIFFICULTIES: readonly Difficulty[] = ['easy', 'medium', 'hard'];

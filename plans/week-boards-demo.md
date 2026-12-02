@@ -6,8 +6,8 @@ Proposed 2 Dec 2026, from the user's feedback round after v0.0.14. Decisions the
 **Done 2 Dec** (see HANDOFF "The week"). Changes: Hard days get up to three hazards (about half
 have room for the third); the Yesterday tab went; the local glimpse shows the cast as sample week
 and fame boards; finished days are reopened and closed again by the demo, so real totals stay
-right. Not done: calibration runs of each difficulty with `tools/` (the tests check the order:
-Easy house bots slower, Hard faster).
+right. Tuned (`docs/tuning/difficulty.md`): Hard's house bots now drive as on Medium (a tier faster
+made Hard hopeless without the line).
 
 ## 1. What a day is
 

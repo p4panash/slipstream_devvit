@@ -1,7 +1,8 @@
 import { describe, expect, test } from 'vitest';
 import { S_PER_M } from './physics';
 import { aidsOf, customSeed, dayOf } from './day';
-import { houseDrivers } from './pool';
+import type { SkillTier } from './driver';
+import { houseDrivers, houseTier } from './pool';
 import { makeTrack } from './track';
 
 const dates = (n: number, from = Date.UTC(2026, 9, 5)): string[] =>
@@ -109,25 +110,24 @@ describe('the day', () => {
     expect(hardDoubles).toBeGreaterThan(4);
   });
 
-  test('the house bots are slower on an Easy day and faster on a Hard one', () => {
-    // The same circuit at each difficulty: a custom seed fixes the settings, but the circuit
-    // follows the seed, so compare the median house time across a few days of each.
+  test('the house bots are a tier slower on an Easy day, and as on Medium on a Hard one', () => {
+    expect(houseTier('expert', 'easy')).toBe('quick');
+    expect(houseTier('rookie', 'easy')).toBe('rookie');
+    const tiers: SkillTier[] = ['rookie', 'club', 'quick', 'expert'];
+    for (const t of tiers)
+      expect(houseTier(t, 'hard')).toBe(houseTier(t, 'medium'));
+    // And it shows in the times: Easy house bots are slower per metre than Medium ones.
     const median = (ts: number[]): number =>
       [...ts].sort((a, b) => a - b)[Math.floor(ts.length / 2)] ?? 0;
-    const paceOf = (d: 'easy' | 'medium' | 'hard'): number => {
+    const paceOf = (d: 'easy' | 'medium'): number => {
       const ratios: number[] = [];
       for (const date of ['2026-10-01', '2026-10-02', '2026-10-03']) {
         const t = makeTrack(customSeed(date, d, 'alpine', 'day'));
         const house = houseDrivers(t).map((r) => r.timeMs);
-        // Seconds per km, so different lap lengths compare.
         ratios.push(median(house) / (t.raceLen / S_PER_M));
       }
       return median(ratios);
     };
-    const easy = paceOf('easy');
-    const medium = paceOf('medium');
-    const hard = paceOf('hard');
-    expect(easy).toBeGreaterThan(medium);
-    expect(hard).toBeLessThan(medium);
+    expect(paceOf('easy')).toBeGreaterThan(paceOf('medium'));
   });
 });

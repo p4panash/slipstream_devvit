@@ -48,8 +48,8 @@ barriers and buildings, with a short tunnel where the light drops and the engine
 midday or at sunset. Everyone races the same day, so the leaderboard stays fair.
 
 The week gets harder: Easy on Monday and Tuesday (the racing line and BRAKE marks on the road,
-gentler corners), Medium midweek, Hard from Friday to Sunday (tighter corners, more hazards,
-faster bots, and you find the line yourself).
+gentler corners, slower bots), Medium midweek, Hard from Friday to Sunday (tighter corners,
+more hazards, and you find the line yourself: the crowd's tyre marks are the only clue).
 
 Code: `dayOf` in `src/shared/day.ts`, `src/client/scenes.ts` (looks, the tunnel),
 `src/client/props.ts` (palms, huts, buildings and more, all drawn in code). Tested in

@@ -41,7 +41,7 @@ Plan: `plans/week-boards-demo.md` (the user's choices: 3-step difficulty, Day + 
 - **Difficulty** (Medium is exactly as before):
   - Easy: no chicane or double apex, one hazard a lap, house bots a tier slower; the road shows the racing line, brake bands and BRAKE labels.
   - Medium: the line and bands, no BRAKE labels.
-  - Hard: double apex and chicanes more often, up to three hazards (the third after the crate row, 15 m from the others; about half the Hard days have room for it), house bots a tier faster; no line, no bands, no labels.
+  - Hard: double apex and chicanes more often, up to three hazards (the third after the crate row, 15 m from the others; about half the Hard days have room for it), house bots as on Medium (a tier faster made Hard hopeless in tuning, see `docs/tuning/difficulty.md`); no line, no bands, no labels.
   - Player-facing text never says the aids go at weekends (the user's call): the difficulty chip says it.
   - `ss:parts` is now `ss:parts:v2:{seed}` (lines and house bots cached before were for the old circuits).
 - **Time:** a Sunset day is the dusk scene whatever Reddit's theme (`data-env`); the menus still follow Reddit. `?time=day|sunset` and `?difficulty=` on the local page (`?theme=dark` no longer changes the scene).

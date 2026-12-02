@@ -327,12 +327,17 @@ export const raceBot = (
 
 const TIERS: readonly SkillTier[] = ['rookie', 'club', 'quick', 'expert'];
 
-/** The house bots drive a tier slower on an Easy day and a tier faster on a Hard one. */
+/**
+ * The house bots drive a tier slower on an Easy day. On a Hard day they drive as on a Medium one:
+ * with no racing line to follow, tighter corners and more hazards, faster bots made Hard hopeless
+ * (tuning, 2 Dec: a club player guessing the line was last 42–56% of the time; at Medium pace,
+ * 3–6%, and still finishing about 2 places lower than on a Medium day with the line).
+ */
 export const houseTier = (
   tier: SkillTier,
   difficulty: Difficulty
 ): SkillTier => {
-  const shift = difficulty === 'easy' ? -1 : difficulty === 'hard' ? 1 : 0;
+  const shift = difficulty === 'easy' ? -1 : 0;
   const i = TIERS.indexOf(tier) + shift;
   return TIERS[Math.max(0, Math.min(TIERS.length - 1, i))] ?? tier;
 };
