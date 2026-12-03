@@ -82,7 +82,7 @@ overlay in `src/client/gl.ts`. Tested in `src/shared/wear.test.ts` and
 
 One row of gold boxes per lap. Drive through one for a random item:
 
-- **Ghost:** for 2 seconds you drive through cars, see-through like the ghost racers.
+- **Ghost:** for 2 seconds you drive through cars, cones, oil and traps, see-through like the ghost racers.
 - **Trap:** drop it behind you; whoever hits it spins.
 - **Oil:** drop it behind you; whoever hits it slides a lane over.
 

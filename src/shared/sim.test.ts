@@ -1057,6 +1057,40 @@ describe('items', () => {
     expect(r.me.ghostT).toBe(0);
   });
 
+  test('a Ghost drives through cones, oil and a trap; the trap stays for the next car', () => {
+    const r = createRace(
+      longTrack([
+        { kind: 'cone', lane: 1, at: 300 * S_PER_M, len: S_PER_M },
+        { kind: 'oil', lane: 1, at: 310 * S_PER_M, len: 6 * S_PER_M },
+      ]),
+      [],
+      undefined,
+      1
+    );
+    r.drops.push({
+      kind: 'trap',
+      by: 0,
+      s: 320 * S_PER_M,
+      lane: 1,
+      t: 0,
+      hit: false,
+    });
+    r.me.item = 'ghost';
+    while (r.me.s < 295 * S_PER_M) step(r);
+    const v = r.me.v;
+    step(r, ['T']);
+    while (r.me.s < 330 * S_PER_M) {
+      expect(r.me.ghostT).toBeGreaterThan(0);
+      step(r);
+    }
+    expect(
+      r.log.some((e) => e.k === 'cone' || e.k === 'oil' || e.k === 'trap')
+    ).toBe(false);
+    expect(r.me.lane).toBe(1);
+    expect(r.me.v).toBeGreaterThanOrEqual(v);
+    expect(r.drops[0]?.hit).toBe(false);
+  });
+
   test('oil slides you a lane toward the middle and locks the steering; a car alongside stops the slide', () => {
     const oil = (lane: number): Track =>
       longTrack([{ kind: 'oil', lane, at: 300 * S_PER_M, len: 6 * S_PER_M }]);

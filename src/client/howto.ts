@@ -56,8 +56,8 @@ export const howTo = (p: Platform): HowLine[] => [
     title: 'Boxes',
     text:
       p === 'touch'
-        ? 'Drive through a gold box for a Ghost (drive through cars), a trap or oil, then swipe down to use it.'
-        : 'Drive through a gold box for a Ghost (drive through cars), a trap or oil, then press Enter to use it.',
+        ? 'Drive through a gold box for a Ghost (drive through cars, cones, oil and traps), a trap or oil, then swipe down to use it.'
+        : 'Drive through a gold box for a Ghost (drive through cars, cones, oil and traps), a trap or oil, then press Enter to use it.',
   },
   {
     art: ART_FIELD,

@@ -591,6 +591,7 @@ const rivalRoad = (r: Race, i: number, sPrev: number, meOn: boolean): void => {
       const at = lap * track.lapLen + h.at;
       // A hazard its recording drove over is already in its pace.
       if (
+        v.ghostT === 0 &&
         hazardOn(h, lap) &&
         crossed(at) &&
         occupies(x, h.lane) &&
@@ -600,6 +601,8 @@ const rivalRoad = (r: Race, i: number, sPrev: number, meOn: boolean): void => {
     }
   for (const d of r.drops) {
     if (d.hit || d.by === i || !crossed(d.s) || !occupies(x, d.lane)) continue;
+    // A Ghost drives over it and leaves it for the next car.
+    if (v.ghostT > 0) continue;
     d.hit = true;
     rvHit(r, i, d.kind, meOn);
     if (d.by === -1) log(r, 'spun', i, d.kind);
@@ -1270,7 +1273,7 @@ const mergeIfClosed = (r: Race): void => {
   const me = r.me;
   if (me.lc >= 0 || laneOpen(r.track, me.s, me.lane)) return;
   // Just reached the closing point (where we were a tick ago it was open; closures are on straights).
-  if (laneOpen(r.track, me.s - me.v, me.lane)) {
+  if (me.ghostT === 0 && laneOpen(r.track, me.s - me.v, me.lane)) {
     me.v = Math.floor((me.v * CONE_KEEP) / 100);
     log(r, 'cone');
     fx(r, 'cone');
@@ -1372,8 +1375,8 @@ export const step = (r: Race, keys: readonly InputKey[] = []): void => {
   )
     log(r, 'lap');
 
-  // Hazards (the same spots every lap).
-  for (const h of track.hazards) {
+  // Hazards (the same spots every lap). A Ghost drives through cones and oil.
+  for (const h of me.ghostT > 0 ? [] : track.hazards) {
     for (let lap = 0; lap < 3; lap++) {
       const at = lap * track.lapLen + h.at;
       if (!hazardOn(h, lap)) continue;
@@ -1403,9 +1406,9 @@ export const step = (r: Race, keys: readonly InputKey[] = []): void => {
     }
   });
 
-  // Traps and oil dropped in this race: each one you hit is spent.
+  // Traps and oil dropped in this race: each one you hit is spent; a Ghost drives over them.
   for (const d of r.drops) {
-    if (d.hit || d.by === -1) continue;
+    if (d.hit || d.by === -1 || me.ghostT > 0) continue;
     if (sOld < d.s && me.s >= d.s && occupies(x, d.lane)) {
       d.hit = true;
       if (d.kind === 'oil') {

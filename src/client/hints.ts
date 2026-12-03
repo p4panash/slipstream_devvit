@@ -339,7 +339,7 @@ export const hintHtml = (
           ? [
               touch ? hand('down') : keys(['Enter']),
               touch ? 'Swipe down to use it' : 'Press Enter to use it',
-              'Ghost: drive through cars. Trap or oil: drop it on the cars behind',
+              'Ghost: drive through cars and hazards. Trap or oil: drop it on the cars behind',
             ]
           : [
               touch ? hand('swipe') : keys(['←', '→']),
