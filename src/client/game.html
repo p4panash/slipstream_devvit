@@ -16,37 +16,36 @@
     <!-- Static first paint: shown before any script runs; boot.ts drives the lap and removes it. -->
     <div id="boot" class="boot" role="status" aria-live="polite">
       <div class="floor" aria-hidden="true"></div>
-      <div class="boot-wheel" aria-hidden="true">
-        <svg viewBox="-50 -50 100 100">
-          <circle class="w-tyre" r="48" />
-          <circle class="w-tread" r="44" />
-          <circle class="w-rim" r="31" />
-          <circle class="w-well" r="27" />
-          <g>
-            <path class="w-spoke" d="M-4 -8 L-3 -28 L3 -28 L4 -8 Z" />
-            <path
-              class="w-spoke"
-              d="M-4 -8 L-3 -28 L3 -28 L4 -8 Z"
-              transform="rotate(72)"
-            />
-            <path
-              class="w-spoke"
-              d="M-4 -8 L-3 -28 L3 -28 L4 -8 Z"
-              transform="rotate(144)"
-            />
-            <path
-              class="w-spoke"
-              d="M-4 -8 L-3 -28 L3 -28 L4 -8 Z"
-              transform="rotate(216)"
-            />
-            <path
-              class="w-spoke"
-              d="M-4 -8 L-3 -28 L3 -28 L4 -8 Z"
-              transform="rotate(288)"
-            />
+      <div class="boot-flags" aria-hidden="true">
+        <svg viewBox="-60 -50 120 100">
+          <defs>
+            <pattern
+              id="boot-check"
+              width="12"
+              height="12"
+              patternUnits="userSpaceOnUse"
+            >
+              <rect class="ck-b" width="12" height="12" />
+              <rect class="ck-a" width="6" height="6" />
+              <rect class="ck-a" x="6" y="6" width="6" height="6" />
+            </pattern>
+          </defs>
+          <g class="f-left" transform="translate(28 46) rotate(-24)">
+            <g transform="scale(-1 1)">
+              <path
+                class="f-cloth"
+                d="M0 -88 C14 -94 30 -82 46 -88 L46 -56 C30 -50 14 -62 0 -56 Z"
+              />
+            </g>
+            <rect class="f-pole" x="-2" y="-90" width="4" height="92" rx="2" />
           </g>
-          <circle class="w-hub" r="10" />
-          <circle class="w-nut" r="3.5" />
+          <g class="f-right" transform="translate(-28 46) rotate(24)">
+            <path
+              class="f-cloth"
+              d="M0 -88 C14 -94 30 -82 46 -88 L46 -56 C30 -50 14 -62 0 -56 Z"
+            />
+            <rect class="f-pole" x="-2" y="-90" width="4" height="92" rx="2" />
+          </g>
         </svg>
       </div>
       <h1 class="wordmark"><span>Slip</span><span>stream</span></h1>
