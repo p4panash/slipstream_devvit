@@ -85,7 +85,7 @@ Night races, earned unlocks for your car, and a "Race of Champions" broadcast wh
 
 ## Port declaration
 
-Slipstream is **not a port**. It was built from scratch during the submission period: the first commit is 29 November 2026, and there are 99 commits since.
+Slipstream is **not a port**. It was built from scratch during the submission period: the first commit is 29 November 2026, and there are over 100 commits since.
 
 ---
 
