@@ -40,13 +40,13 @@ Two rules guided every decision: it has to be fun with nobody else around, and a
 
 Every day at 00:01 UTC a new race is posted: one circuit, the same for everyone, three laps, about a minute.
 
-- **Your grid is real redditors.** The five cars around you are other players' races from earlier today, replayed as solid traffic. They hold their recorded line, pull out to pass slower cars and give way rather than drive through you. You draft them, box them in and pass them. On a quiet morning, clearly named bots (PaceBot, BrakeBot and others) fill the empty places. There's one redditor for every four people who have raced, so the grid fills up with real cars as the day goes on.
+- **Other redditors on the grid, more as the day goes on.** Your rivals are other players' races from earlier today, replayed as solid traffic. They hold their recorded line, pull out to pass slower cars and give way rather than drive through you. You draft them, box them in and pass them. One grid place goes to a redditor for every four people who have raced that day, and clearly named house bots (PaceBot, BrakeBot and others) fill the rest. The day's first racers mostly meet bots; from 17 racers on, all five rivals are redditors.
 - **Your race becomes someone else's rival.** Your first finished race each day is the one that counts: it goes on the leaderboard and into later players' grids, wearing the car and paint you picked.
 - **Simple controls.** Swipe to change lane, hold to brake, swipe down to use an item. The car accelerates by itself. The same game works with arrow keys and Space.
 - **Racecraft.** Brake before corners or slide wide. Find the racing line (outside, apex, outside), draft for a slingshot, and use boxes: a **Ghost** to drive through traffic for two seconds, or a **Trap** or **Oil** dropped for whoever's behind you. Rivals use items in your race too.
-- **The leaders, as ghosts.** Today's top three run alongside you as see-through gold, silver and bronze ghosts that never block you, so you can follow the fastest lines.
+- **The leaders, as ghosts.** Once people have raced, today's top three run alongside you as see-through gold, silver and bronze ghosts that never block you, so you can follow the fastest lines.
 - **A new day, a new place.** Each day has its own circuit, built from the date: hairpins, chicanes, S-bends, sweepers, and lanes that open and close. It's set on snowy Alpine passes, on a Coast circuit with palms and beach huts, or on a City street circuit with a tunnel, by day or at sunset. The week runs Easy, Medium, then Hard at the weekend.
-- **The track remembers the day.** Every race that counts lays rubber on the road. By evening a dark line shows where the crowd drove and where it braked.
+- **The track remembers the day.** Every race that counts lays rubber on the road. On a busy day, a dark line builds up where the crowd drove and where it braked.
 - **Boards.** Today by time. This week by points, with each day's top 10 scoring 25, 18, 15 … 1, as at a race weekend. A Hall of fame of daily gold, silver and bronze.
 - **Your car.** Ten low-poly cars, twelve paints and decals (stripes, two-tone, a chequered tail, roundels) in fourteen colours. Other players race against your car, so your look travels with your race.
 
@@ -69,7 +69,7 @@ Every day at 00:01 UTC a new race is posted: one circuit, the same for everyone,
 
 ### Accomplishments that I'm proud of
 
-- Asynchronous multiplayer that feels like a pack race, with every rival a real person's run.
+- Asynchronous multiplayer that feels like a pack race: once the day gets going, your rivals are real people's runs.
 - Anti-cheat by design: every counted race is replayed on the server, and the tyre marks can't be faked.
 - Built from an empty folder to a 3D daily racer on Reddit in under ten days.
 
