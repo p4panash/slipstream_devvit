@@ -6,7 +6,7 @@ Slipstream is a daily lane racer that you play in a Reddit post. Every car on yo
 
 Everyone races the same circuit each day, in a new place and at a new time of day. A race is three laps and lasts about a minute.
 
-**Play on [r/SlipstreamRace](https://www.reddit.com/r/SlipstreamRace/)** · Built for Reddit's Game of the Day hackathon on the [Developer Platform](https://developers.reddit.com/)
+**Play on [r/SlipstreamRace_dev](https://www.reddit.com/r/SlipstreamRace_dev/)** · Built for Reddit's Game of the Day hackathon on the [Developer Platform](https://developers.reddit.com/)
 
 <p align="center">
   <img src="docs/screens/grid-coast.jpg" width="31%" alt="The start grid on a coast circuit at sunset: palm trees, the sea, five rival cars with name tags, and a Start button with a lane picker">
