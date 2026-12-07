@@ -106,6 +106,6 @@
     "build": "vite build"
   },
   "dev": {
-    "subreddit": "slipstreamrace_dev2"
+    "subreddit": "SlipstreamRace_dev"
   }
 }
