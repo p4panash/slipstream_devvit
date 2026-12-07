@@ -17,7 +17,8 @@ A daily racer where every car on your grid is another redditor's race from earli
 ## Try it out
 
 - Subreddit: https://www.reddit.com/r/SlipstreamRace_dev/
-- Today's race: [link to the day's race post]
+- Demo race: https://www.reddit.com/r/SlipstreamRace_dev/comments/1yf2drt/slipstream_monday_7_december_todays_circuit/
+- Demo video: https://youtu.be/G8hZY5oXzPA
 - App listing: https://developers.reddit.com/apps/slipstreamrace
 - Source code: https://github.com/p4panash/slipstream_devvit
 
@@ -90,22 +91,22 @@ Slipstream is **not a port**. It was built from scratch during the submission pe
 
 ## Image gallery captions
 
-1. The grid: today's rivals are other redditors' races. Coast circuit, sunset.
-2. Racing on the Alpine circuit: the racing line painted through the bend, rivals to draft.
-3. A City street circuit at sunset.
+1. How it plays: race today's redditors, draft to fill the bar, change lane to slingshot.
+2. Circuits by day: Coast, City and Alpine.
+3. The same circuits at sunset.
+4. Racing lines: easy days show the line, hard days have none, and the road wears in with today's rubber.
+5. Gold boxes: drive through one for a Ghost, a trap or oil; a Ghost drives straight through cars.
 
-Screenshots are in `docs/screens/`.
+The gallery banners are 2400×1600 (3:2). README screenshots are in `docs/screens/`.
 
 ## Video (under one minute)
 
-| Time | Show | Voice-over or caption |
-|---|---|---|
-| 0–5 s | The feed card with today's circuit and cars lapping it; tap Race | "Every day, a new circuit. Every car on it is a redditor." |
-| 5–15 s | The grid, the start lights, the field leaving the line | "They raced earlier today. Their cars still race." |
-| 15–25 s | Tucked behind a car, the slipstream meter fills, slingshot past | "Draft them." |
-| 25–32 s | Boxed in on a corner; grab a Ghost and drive through | "Get boxed in. Find a way through." |
-| 32–40 s | The gold ghost pulling away; then the finish and "#3 today" | "Chase today's leaders." |
-| 40–50 s | Customize car, then the same car appearing in another player's grid | "Then your race joins the next driver's grid." |
-| 50–60 s | Quick cuts of Alpine, Coast and City at sunset; the week board; the logo | "Slipstream. Catch them." |
+https://youtu.be/G8hZY5oXzPA (57 s)
 
-Load the demo data on the dev subreddit before recording (mod menu, "Load demo data") so the grids and boards are full.
+1. The feed card: today's circuit with cars lapping it.
+2. Every car on the grid is a redditor's race from earlier today.
+3. A new circuit every day: Alpine, Coast or City, by day or at sunset.
+4. Draft, then slingshot: the bar fills behind a car and a lane change fires it.
+5. Easy days show the racing line and where to brake; hard days don't.
+6. The road wears in: the same corner, clean and then laid with the day's rubber.
+7. One race a day counts: the finish, the boards, and your car for the next driver's grid.
