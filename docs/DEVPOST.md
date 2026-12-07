@@ -24,7 +24,7 @@ A daily racer against other redditors' races from earlier today, replayed as sol
 
 ## Built with
 
-devvit, devvit-web, reddit, typescript, react, three.js, webgl, hono, redis, vite, vitest, playwright, web-audio
+devvit, devvit-web, reddit, typescript, react, three.js, webgl, hono, redis, vite, vitest, playwright, web-audio, claude-code, codex
 
 ---
 
@@ -32,7 +32,7 @@ devvit, devvit-web, reddit, typescript, react, three.js, webgl, hono, redis, vit
 
 ### Inspiration
 
-Ghost racers are a staple of daily and async games: you race a see-through replay of someone's best run. But a ghost can't hold you up, so it isn't really a race. I wanted the feeling of a real pack in a game where nobody is online at the same time. What if the recordings were **solid**? Then a stranger's run from this morning changes your race this afternoon. You have to draft them, find a way past, or get stuck behind them on the hairpin.
+Mario Kart and racing games in general: the pack, the fight for the inside line, an item box that turns a race around. Daily and async games usually race you against ghosts, see-through replays of someone's best run. But a ghost can't hold you up, so it isn't really a race. I wanted the feeling of a real pack in a game where nobody is online at the same time. What if the recordings were **solid**? Then a stranger's run from this morning changes your race this afternoon. You have to draft them, find a way past, or get stuck behind them on the hairpin.
 
 Two rules guided every decision: it has to be fun with nobody else around, and a stranger's action has to change your next move.
 
@@ -40,7 +40,8 @@ Two rules guided every decision: it has to be fun with nobody else around, and a
 
 Every day at 00:01 UTC a new race is posted: one circuit, the same for everyone, three laps, about a minute.
 
-- **Other redditors on the grid, more as the day goes on.** Your rivals are other players' races from earlier today, replayed as solid traffic. They hold their recorded line, pull out to pass slower cars and give way rather than drive through you. You draft them, box them in and pass them. One grid place goes to a redditor for every four people who have raced that day, and clearly named house bots (PaceBot, BrakeBot and others) fill the rest. The day's first racers mostly meet bots; from 17 racers on, all five rivals are redditors.
+- **Other redditors on the grid, more as the day goes on.** Your rivals are other players' races from earlier today, replayed as solid traffic: you draft them, box them in and pass them, and they can hold you up on a hairpin. How many depends on how many people have raced today: one grid place for every four racers (1 to 4 racers give one redditor on your grid, 5 to 8 give two, and from 17 racers on all five rivals are redditors). Clearly named house bots (PaceBot, BrakeBot and others) fill the other places, so the day's first racer still gets a full grid.
+- **Winnable whenever you play.** Your rivals are picked from the runs closest to your own pace, with at most one of the day's top five on your grid, and the house bots are matched to your pace too. Whether you race first thing in the morning or late at night, you get a race you can win, and the leaders stay in view as ghosts.
 - **Your race becomes someone else's rival.** Your first finished race each day is the one that counts: it goes on the leaderboard and into later players' grids, wearing the car and paint you picked.
 - **Simple controls.** Swipe to change lane, hold to brake, swipe down to use an item. The car accelerates by itself. The same game works with arrow keys and Space.
 - **Racecraft.** Brake before corners or slide wide. Find the racing line (outside, apex, outside), draft for a slingshot, and use boxes: a **Ghost** to drive through traffic for two seconds, or a **Trap** or **Oil** dropped for whoever's behind you. Rivals use items in your race too.
@@ -52,20 +53,22 @@ Every day at 00:01 UTC a new race is posted: one circuit, the same for everyone,
 
 ### How I built it
 
-- **One deterministic engine on both sides.** The race simulation in `src/shared/` uses only integers, a fixed 60 Hz step and seeded randomness (the linter bans `Math.random`). The client and the server run exactly the same race from the same inputs.
-- **The server replays every counted race** from its inputs, with luck fixed by the day and the player, and keeps it only if it finishes exactly as claimed and no sooner than it could be driven. A race is only about twenty inputs, so it's cheap to store, send and replay.
-- **Circuits from a seed.** Each day's circuit is a closed loop on a 30° grid. Two values are solved so the loop closes exactly and never runs near itself. The day's **racing line** is found by the engine itself (coordinate descent over which lane to take into each corner, driven by a simulated expert) once per day on the server, then cached in Redis, so a phone never runs the search.
-- **Solid traffic that's fair.** A recorded car changes lane only into clear space, never cuts in front of a faster car, and waits behind you rather than drive through you. Time it loses in traffic, it can only make back the way you can: in someone's slipstream. Its finishing time is what it really took.
-- **3D on a phone, in a post.** three.js and WebGL, with only the stretch of road near the camera drawn. Instanced low-poly scenery is refilled as you drive, and a pixel budget keeps big screens smooth. The cars are a CC0 low-poly pack. Decals aren't textures: the paint's shader draws each pattern from the surface's position on the car, so edges stay crisp on every model at no extra cost.
-- **A light feed card.** The post you scroll past is plain HTML and SVG (today's circuit with cars lapping it), with no React or three.js. The 3D game loads only after you tap Race.
-- **Devvit Web** with a Hono server and Redis for runs, boards, tyre marks and looks. Scheduled jobs post each day's race and close yesterday's boards. Vitest covers the engine, the verification and the server (with an in-memory Redis), and a scripted real-time player in headless Chromium plays the actual game.
+I built Slipstream in under ten days with two AI coding agents as pair programmers: **Claude** (Claude Code) on the game and its code, and **Codex** on the 3D modelling. I directed the design and play-tested every build.
+
+- **Devvit Web.** The game runs inside the Reddit post. Reddit hosts the server and stores the runs, leaderboards and tyre marks, and a scheduled job posts each day's race.
+- **The same race everywhere.** Every phone and the server work the race out in exactly the same way, so the server can replay every counted race to check it. That's the anti-cheat, and it's cheap: a whole race is only about twenty taps.
+- **A new circuit every day,** generated from the date. The game finds the day's racing line by driving the circuit itself.
+- **3D in a post,** with three.js, kept light enough for phones. The card you scroll past in the feed is a simple drawing that loads at once; the 3D game loads when you tap Race.
+
+**Credits.** Cars: "Low Poly Cars" by Cosmo (cosmo-art.itch.io), CC0. Roadside trees, rocks, street lights and grandstands: Kenney's Holiday Kit, City Kit Roads and Racing Kit (kenney.nl), CC0. 3D engine: three.js.
 
 ### Challenges I ran into
 
-- **Solid cars can be no fun.** In early builds a slow car at the front of the grid jammed everyone behind it, and a wall of cars side by side on a long corner could hold you up for good. The grid now orders cars so nobody has to cross another, there's no drafting for the first 2.5 seconds, and the Ghost item always gets you through without changing anyone's recording.
-- **Determinism across devices.** Floating-point differences between phones would break server replay, so physics, grip and drafting are all in integer maths, down to the corner geometry (square roots of 3 only).
-- **Fairness for newcomers.** If you race the day's best, you lose every time. Rivals are drawn near your pace, at most one from the top five, so a first race is winnable and the leaders stay visible as ghosts.
-- **Teaching racing in seconds.** The hints appear only at their moment (the first braking point, the first slingshot, the first time you're boxed in), worded for touch or keys, and go away once you've done what they say.
+- **Making recordings react to a race they were never in.** This was the hardest part, and the one that makes the game. A recording is a run from earlier: where a car was and when. In your race, things happen that never happened in it: you sit in front of it on a hairpin, you drop oil in its path, another recording blocks its lane. Played back as it was, it would drive straight through you. It took several rounds to get right. Each recorded car now keeps its recorded pace and line but behaves like a real car in your race: it changes lane only into clear space, waits behind you rather than drive through you, and never cuts in front of a faster car. Time it loses being held up, or to your trap or oil, it can only make back the way you could, in someone's slipstream, so its finishing time is honest. The recording itself never changes, so the next player races the same run.
+- **A race everyone can win, at any time of day.** Racing the day's best means losing every time, and racing an empty track in the morning is no race at all. I went through a lot of ideas before landing on the grid described above: redditors in proportion to how many have raced, drawn from runs near your pace with at most one from the top five, and house bots at your pace in the gaps.
+- **Solid cars can be no fun.** In early builds a slow car at the front of the grid jammed everyone behind it, and a wall of cars side by side could hold you up for good. The grid now orders cars so nobody has to cross another, there's no drafting for the first 2.5 seconds, and the Ghost item always gets you through.
+- **The same race on every phone.** Tiny maths differences between devices would break the server's replay, so the whole race is worked out in whole numbers.
+- **Teaching racing in seconds.** The hints appear only at their moment (the first braking point, the first slingshot, the first time you're boxed in) and go away once you've done what they say.
 
 ### Accomplishments that I'm proud of
 
