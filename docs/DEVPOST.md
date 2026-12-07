@@ -10,9 +10,9 @@ Slipstream
 
 ## Elevator pitch (200 characters max)
 
-A daily racer where every car on your grid is another redditor's race from earlier today: solid traffic you draft, get boxed in by and pass. Then your race joins the next driver's grid.
+A daily racer against other redditors' races from earlier today, replayed as solid cars you draft, get boxed in by and pass. Then your race joins the next driver's grid.
 
-(185 characters)
+(169 characters)
 
 ## Try it out
 
@@ -104,7 +104,7 @@ The gallery banners are 2400×1600 (3:2). README screenshots are in `docs/screen
 https://youtu.be/G8hZY5oXzPA (57 s)
 
 1. The feed card: today's circuit with cars lapping it.
-2. Every car on the grid is a redditor's race from earlier today.
+2. The grid: other redditors' races from earlier today, as solid cars (bots fill any empty places).
 3. A new circuit every day: Alpine, Coast or City, by day or at sunset.
 4. Draft, then slingshot: the bar fills behind a car and a lane change fires it.
 5. Easy days show the racing line and where to brake; hard days don't.
