@@ -16,7 +16,7 @@ A daily racer where every car on your grid is another redditor's race from earli
 
 ## Try it out
 
-- Subreddit: https://www.reddit.com/r/SlipstreamRace/
+- Subreddit: https://www.reddit.com/r/SlipstreamRace_dev/
 - Today's race: [link to the day's race post]
 - App listing: https://developers.reddit.com/apps/slipstreamrace
 - Source code: https://github.com/p4panash/slipstream_devvit
